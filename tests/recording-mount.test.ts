@@ -230,7 +230,11 @@ test("closing a dispatched transcription keeps its possible cost visible", async
   };
   await begin(); click("닫기"); await flush(); assert.match(message(), /비용이 발생할 수/);
   await begin(); select(); await flush(); assert.match(message(), /비용이 발생할 수/);
-  click("닫기"); await begin(); await flush(); assert.match(message(), /확인하지 못했어요.*비용이 발생할 수/);
+  // DP04.10: a transient 503 keeps the saved recording and names the transcription as pending; a recheck is offered a
+  // bounded number of times, after which the result is reported as unknown with its possible cost.
+  click("닫기"); await begin(); await flush(); assert.match(message(), /아직 전사 중/);
+  for (let i = 0; i < 3; i++) { click("전사 다시 확인"); await flush(); }
+  assert.match(message(), /확인하지 못했어요.*비용이 발생할 수/);
   statusCode = 422;
   await begin(); await flush(); assert.match(message(), /길이.*전사.*비용.*없/);
   panel.dispose();

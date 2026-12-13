@@ -2,7 +2,7 @@ import type { EvidenceRef } from "../../contracts/src/artifacts.js";
 import type { StudySummary } from "../../contracts/src/study-summary.js";
 import type { CompiledTokens } from "./slide-design.js";
 import { resolveDeckProfile, type ProfilePin } from "./slide-profile.js";
-import { isText, type Box, type SlideTemplate } from "./slide-template.js";
+import { isText, type Box, type SlideTemplate, type SlotCard, type SlotLabel } from "./slide-template.js";
 import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 
 // SK03.5 (memo H1) and SK03.8+ (memo C*): a course-source DeckSpec rendered through a registered template
@@ -13,11 +13,16 @@ import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 export const MINIMAL_REPORT_REVISION = SLIDE_TEMPLATES["minimal-report"]!.revision;
 export interface ReportSource { key: string; title: string; artifactId: string; revisionId: string; locator: string }
 export interface ReportBullet { text: string; sources: readonly string[] }
+/** A source-bound number (SK03.9): its value, unit and label come from the cited source, never from the template. */
+export interface DataPoint { label: string; value: number; unit: string; source: string }
+export interface DataChart { kind: "bar"; label: string; unit: string; bars: readonly DataPoint[] }
 export type ReportSlide =
   | { id: string; type: "cover"; kicker: string; title: string; subtitle: string; meta: string }
   | { id: string; type: "section"; index: string; title: string; desc: string }
   | { id: string; type: "content"; kicker: string; title: string; bullets: readonly ReportBullet[] }
-  | { id: string; type: "closing"; title: string; sources: readonly string[] };
+  | { id: string; type: "closing"; title: string; sources: readonly string[] }
+  | { id: string; type: "data"; title: string; stats: readonly DataPoint[]; chart: DataChart; takeaway: string };
+const MAX_STATS = 3, MIN_BARS = 2, MAX_BARS = 6;
 export interface ReportDeckSpec {
   profile: ProfilePin;
   /** A key of SLIDE_TEMPLATES; the revision pins that template's exact geometry. */
@@ -122,6 +127,21 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
         for (const k of b.sources) { if (!keys.has(k)) throw new Error(`unknown source ${k}`); cited.add(k); }
       }
     }
+    if (slide.type === "data") {
+      // Scoped admission: stats and charts render only where the template defines a data slide.
+      if (!template.slides.data) throw new Error(`template ${template.id} does not admit data slides`);
+      if (!slide.stats.length || slide.stats.length > MAX_STATS) throw new Error(`a data slide holds 1..${MAX_STATS} stats`);
+      const { bars } = slide.chart;
+      if (slide.chart.kind !== "bar" || bars.length < MIN_BARS || bars.length > MAX_BARS)
+        throw new Error(`a data slide charts ${MIN_BARS}..${MAX_BARS} bars`);
+      if (!slide.takeaway.trim() || !slide.chart.label.trim()) throw new Error("a data slide states its chart label and a one-line takeaway");
+      if (bars.some(b => b.unit !== slide.chart.unit || b.value < 0)) throw new Error("chart bars share the chart unit and start from zero");
+      for (const p of [...slide.stats, ...bars]) {
+        if (!Number.isFinite(p.value) || !p.label.trim() || !p.unit.trim()) throw new Error("every data point has a finite value, a unit and a label");
+        if (!keys.has(p.source)) throw new Error(`unknown source ${p.source}`);
+        cited.add(p.source);
+      }
+    }
   }
   const listed = deck.slides.flatMap(s => s.type === "closing" ? s.sources : []);
   if (deck.slides.some(s => s.type === "closing" && (!s.sources.length || s.sources.length > MAX_CLOSING_SOURCES)))
@@ -142,7 +162,9 @@ export type ReportSlot =
   | { kind: "text"; name: string; box: Box; type: string; color: string; text: string }
   | { kind: "rule"; name: string; box: Box; color: string }
   | { kind: "bullets"; name: string; box: Box; type: string; color: string; bullets: readonly ReportBullet[] }
-  | { kind: "sources"; name: string; box: Box; type: string; color: string; sources: readonly ReportSource[] };
+  | { kind: "sources"; name: string; box: Box; type: string; color: string; sources: readonly ReportSource[] }
+  | { kind: "stats"; name: string; box: Box; type: string; color: string; label: SlotLabel; card: SlotCard; stats: readonly DataPoint[] }
+  | { kind: "chart"; name: string; box: Box; type: string; color: string; label: SlotLabel; mark: string; chart: DataChart };
 
 export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlot[] {
   const template = templateOf(deck.template), defs = template.slides[slide.type];
@@ -158,10 +180,15 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
       const n = String(deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "content").length).padStart(2, "0");
       return { kind: "text", ...base, text: n };
     }
-    if (def.slot === "footer" && slide.type === "content") {
+    if (def.slot === "stats" && slide.type === "data")
+      return { kind: "stats", ...base, label: def.label ?? { style: def.style, color: def.color }, card: def.card ?? { fill: def.on, radius: "radius-none" }, stats: slide.stats };
+    if (def.slot === "chart" && slide.type === "data" && def.mark !== undefined)
+      return { kind: "chart", ...base, label: def.label ?? { style: def.style, color: def.color }, mark: def.mark, chart: slide.chart };
+    if (def.slot === "footer" && (slide.type === "content" || slide.type === "data")) {
       // Grouped by source so the footer stays one line: "출처 · title: [1] p. 1, [2] p. 2".
       const byTitle = new Map<string, string[]>();
-      for (const k of new Set(slide.bullets.flatMap(b => b.sources)))
+      const keys = slide.type === "content" ? slide.bullets.flatMap(b => b.sources) : [...slide.stats, ...slide.chart.bars].map(p => p.source);
+      for (const k of new Set(keys))
         byTitle.set(source(k).title, [...byTitle.get(source(k).title) ?? [], `[${k.slice(1)}] ${source(k).locator}`]);
       return { kind: "text", ...base, text: "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ") };
     }
@@ -171,8 +198,14 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
   });
 }
 
+const role = (style: string, color: string, plain: string) =>
+  `font:var(--slide-${style}-${script(plain)}-font);letter-spacing:var(--slide-${style}-${script(plain)}-tracking);color:var(--slide-${color});`;
+const num = (p: DataPoint) => `${p.value.toLocaleString("en-US")} ${p.unit}`;
+
 function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
   const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
+  const point = (p: DataPoint, inner: string, style = "") =>
+    `<div class="point" data-point data-source="${esc(p.source)}" data-value="${p.value}"${style && ` style="${style}"`}>${inner}</div>`;
   const text = (s: Exclude<ReportSlot, { kind: "rule" }>, inner: string, plain: string) => `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}`
     + `font:var(--slide-${s.type}-${script(plain)}-font);letter-spacing:var(--slide-${s.type}-${script(plain)}-tracking);color:var(--slide-${s.color});">${inner}</div>`;
   const slots = reportSlots(slide, deck).map(s => {
@@ -183,6 +216,18 @@ function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
         `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ul>`, s.bullets.map(b => b.text).join(""));
       case "sources": return text(s, `<ol class="sources">${s.sources.map(src => `<li data-source="${esc(src.key)}">[${esc(src.key.slice(1))}] `
         + `${esc(src.title)} · ${esc(src.locator)} · ${esc(src.artifactId)}@${esc(src.revisionId)}</li>`).join("")}</ol>`, s.sources.map(src => src.title).join(""));
+      case "stats": return text(s, `<div class="stats">${s.stats.map(p => point(p, `<span class="value">${esc(num(p))}</span>`
+        + `<span class="label" style="${role(s.label.style, s.label.color, p.label)}">${esc(p.label)}${cite(p.source)}</span>`,
+        `background:var(--slide-${s.card.fill});border-radius:var(--slide-${s.card.radius})`)).join("")}</div>`, "0");
+      case "chart": {
+        // One series: the bar color carries no meaning on its own; every bar has its category and value as text.
+        const { chart } = s, max = Math.max(...chart.bars.map(b => b.value)) || 1;
+        return text(s, `<div class="chart" role="img" aria-label="${esc(`${chart.label} (${chart.unit})`)}">`
+          + `<div class="chart-label" style="${role(s.label.style, s.label.color, chart.label)}">${esc(chart.label)} (${esc(chart.unit)})</div>`
+          + chart.bars.map(b => point(b, `<span class="bar-label">${esc(b.label)}${cite(b.source)}</span><span class="track">`
+            + `<span class="bar" style="width:${(b.value / max * 100).toFixed(2)}%;background:var(--slide-${s.mark})"></span></span>`
+            + `<span class="bar-value">${esc(num(b))}</span>`)).join("") + "</div>", chart.bars.map(b => b.label).join(""));
+      }
     }
   }).join("");
   const bg = templateOf(deck.template).background[slide.type];
@@ -202,8 +247,16 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
     + `.slot{position:absolute;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}`
     + `ul,ol{list-style:none;display:flex;flex-direction:column;gap:var(--slide-gap)}li{padding-left:20px;text-indent:-20px}`
     + `.sources{gap:var(--slide-gap-small)}ul li::before{content:"–";display:inline-block;width:20px;text-indent:0;color:var(--slide-ink-subtle)}`
-    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`;
+    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`
+    + (deck.slides.some(s => s.type === "data") ? DATA_CSS : "");
   return `<!doctype html><html lang="ko" data-template="${deck.template}" data-template-revision="${esc(deck.templateRevision)}"`
     + ` data-profile="${esc(deck.profile.contractVersion)}@${deck.profile.sha256}"><head><meta charset="utf-8"><title>${esc(cover?.title ?? "deck")}</title>`
     + `<style>${css}</style></head><body>${deck.slides.map(s => renderSlide(s, deck)).join("")}</body></html>`;
 }
+// SK03.9 data slides: equal stat cards on the column grid (no shadow), tabular digits, direct-labelled bars from zero.
+const DATA_CSS = `.stats{display:grid;grid-template-columns:repeat(${MAX_STATS},1fr);gap:var(--slide-gutter);height:100%}`
+    + `.stats .point{display:flex;flex-direction:column;justify-content:center;gap:var(--slide-gap-small);padding:0 var(--slide-gutter)}`
+    + `.value,.bar-value{font-variant-numeric:tabular-nums}.label .cite,.bar-label .cite{margin-left:2px}`
+    + `.chart{display:flex;flex-direction:column;justify-content:center;gap:var(--slide-gap-small);height:100%}`
+    + `.chart .point{display:grid;grid-template-columns:270px 1fr 172px;gap:var(--slide-gutter);align-items:center}`
+    + `.track{height:20px;border-left:1px solid var(--slide-hairline)}.bar{display:block;height:100%}.bar-value{text-align:right}`;
