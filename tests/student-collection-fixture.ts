@@ -11,6 +11,8 @@ import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-en
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import { TimetableStore } from "../workers/collector/src/timetable.js";
 import { createCanvasSource } from "../workers/collector/src/canvas-source.js";
+import { digestService } from "../workers/digest/src/index.js";
+import { ObjectAudit } from "../packages/vault/src/object-audit.js";
 import { RULES, rawOf } from "./canvas-raw.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import { persistentFixtureBucket } from "./student-overview-fixture.js";
@@ -37,7 +39,9 @@ export function studentCollectionFixture() {
       { term: COLLECTION_TERM, courseCode: "SYN-101", section: "01", service: "canvas", sourceId: "synthetic-source-101" },
       { term: COLLECTION_TERM, courseCode: "SYN-102", section: "01", service: "canvas", sourceId: "synthetic-source-102" },
     ] });
-  const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket, LMS_VERIFY: { async verify(tenantId, userId) {
+  // The calendar reads through the digest service binding, as in production; tests may still replace DIGEST.
+  const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket,
+    DIGEST: { fetch: request => digestService.fetch(request, { OBJECTS: objects, AUDIT: new ObjectAudit(objects) }) }, LMS_VERIFY: { async verify(tenantId, userId) {
     // Authentication does not pre-populate the product's timetable or collected originals.
     const key = scope(tenantId, userId); fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
     return { status: "verified" as const };
