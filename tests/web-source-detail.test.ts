@@ -210,3 +210,49 @@ test("a saved citation lands on its exact UTF-16 span of the pinned original, an
   const plain = await view(undefined as never);
   assert.equal(plain.marks.length, 0); assert.match(plain.host.textContent, /원문을 불러왔어요\./);
 });
+
+// DP04.27: 이 결과로 답변 생성 after the session ended, or with the student's own key refused (passages_only
+// reauth_required). The query and results stay; the expiry is the shared state; the key refusal names the key.
+function askFixture(answer: () => Response) {
+  const doc = new FixtureDocument(), section = doc.root;
+  const asks: Record<string, unknown>[] = [];
+  mountCourseSearch(section as unknown as HTMLElement, async (url, options) => {
+    const input = JSON.parse(String(options?.body)) as Record<string, unknown>;
+    if (url === "/api/student/course-search") return Response.json({ mode: "lexical", matches: [{
+      ref: { ...source, tenantId: "synthetic-owner", anchor: { kind: "span", start: 0, end: 10 } }, title, excerpt: "짧은 검색 발췌",
+    }] });
+    assert.equal(url, "/api/student/notebooks"); asks.push(input);
+    return answer();
+  });
+  const find = (tag: string, text?: string) => {
+    const item = section.all(e => e.tagName === tag && (text === undefined || e.text === text))[0];
+    assert.ok(item, `missing ${tag}: ${text ?? ""}`); return item;
+  };
+  const ask = async () => {
+    section.dispatchEvent(new CustomEvent(NOTEBOOK_SELECTION_EVENT, { detail: pin })); find("input").value = "공지";
+    find("form").dispatchEvent(new Event("submit", { cancelable: true })); await tick();
+    find("button", "이 결과로 답변 생성").click(); await tick(); await tick();
+  };
+  return { section, asks, find, ask };
+}
+const quote = "전체 본문입니다.";
+const passage = { evidence: { tenantId: "synthetic-owner", ...source, anchor: { kind: "span", start: 0, end: quote.length } }, quote, stale: false };
+
+test("DP04.27: an expired session on 답변 생성 keeps the query and results and shows the shared expired state", async () => {
+  const f = askFixture(() => new Response(null, { status: 401 }));
+  await f.ask();
+  assert.equal(f.asks.length, 1);
+  assert.match(f.section.textContent, /로그인이 만료되었어요/);
+  assert.ok(f.find("button", "다시 로그인"));
+  assert.equal(f.find("input").value, "공지"); assert.equal(f.find("input").disabled, false);
+  assert.ok(f.section.textContent.includes(title), "the results stay on screen");
+});
+
+test("DP04.27: an own-key refusal on 답변 생성 names the key and links to its settings, keeping the cited passages", async () => {
+  const f = askFixture(() => Response.json({ status: "passages_only", reason: "reauth_required", passages: [passage] }));
+  await f.ask();
+  assert.match(f.section.textContent, /게이트웨이 키가 거부되었거나 취소/);
+  assert.equal(f.find("a", "키 설정 열기").href, "#settings");
+  assert.ok(f.section.textContent.includes(quote));
+  assert.equal(f.asks.length, 1, "no retry loop");
+});
