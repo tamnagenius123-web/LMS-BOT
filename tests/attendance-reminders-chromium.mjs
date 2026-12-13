@@ -3,6 +3,9 @@
 // a window set by keyboard alone schedules rows; an unconfirmed attendance row names its status as not confirmed; rows
 // are recorded as shown; 확인했어요 by keyboard records the acknowledgment; the DP04.27 expired state keeps window edits;
 // U64: after the deadline moves, the route lists only the new reminder, and the pane shows the new date, not the old one.
+// U83: with 오늘 left open (page clock installed), a reminder that comes due appears without a reload, read by exactly one
+// list at its opening time (the route's nextOpensAt) and never by polling; showing the tab again re-lists once; after
+// 확인했어요 by keyboard, focus stays in the same row, or goes to the pane heading when that row is gone.
 //   node apps/web/build.mjs && node --import tsx tests/attendance-reminders-chromium.mjs
 // Synthetic data only; nothing leaves the page's origin.
 import assert from "node:assert/strict";
@@ -49,6 +52,80 @@ async function open(browser, width) {
   const pane = page.getByRole("region", { name: "출석·마감 알림" });
   await pane.waitFor();
   return { context, page, pane, state, errors };
+}
+
+/** U83: 오늘 kept open. The route says when the next reminder opens; the test flips `opened` when the clock passes it. */
+async function stayOpen(browser, width) {
+  const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, serviceWorkers: "block" });
+  await mountLiveApp(context, { html, origin });
+  const later = reminder("deadline:quiz:1440", "deadline", null, "2026-09-16T10:10:00+09:00", "2026-09-15T10:10:00+09:00");
+  const state = { lists: 0, opened: false, drop: false, ackGate: null };
+  const receipts = () => [
+    ...(state.drop ? [] : [{ reminder: reminder("deadline:hw:1440", "deadline", null), emittedAt: "x", shownAt: "t", acknowledgedAt: null }]),
+    ...(state.opened ? [{ reminder: later, emittedAt: "x", shownAt: null, acknowledgedAt: null }] : [])];
+  await context.route("**/api/student/attendance-reminders", async route => {
+    const command = JSON.parse(route.request().postData() ?? "{}");
+    if (command.action === "list") {
+      state.lists++;
+      return route.fulfill({ json: { setting: { windows: [{ kind: "deadline", leadMinutes: 1440 }], updatedAt: null },
+        receipts: receipts(), nextOpensAt: state.opened ? null : later.opensAt } });
+    }
+    const receipt = receipts().find(r => r.reminder.key === command.key);
+    if (command.action === "acknowledge" && state.ackGate) await state.ackGate;
+    return route.fulfill({ json: { ...receipt, shownAt: "t", ...(command.action === "acknowledge" && { acknowledgedAt: "t-ack" }) } });
+  });
+  const page = await context.newPage(), errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.clock.install({ time: NOW }); // 09:40 KST; the quiz reminder opens at 10:10 KST
+  await page.goto(origin + "/?onboarding=0#today");
+  const pane = page.getByRole("region", { name: "출석·마감 알림" });
+  const rows = pane.getByRole("list", { name: "알림", exact: true }).locator("li");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 1);
+  const navigations = await page.evaluate(() => performance.getEntriesByType("navigation").length);
+
+  // Nothing polls before the opening: 29 minutes pass with one list.
+  await page.clock.runFor(29 * 60_000);
+  assert.equal(state.lists, 1, `${width}: no re-list before the next opening (${state.lists})`);
+  // The opening passes: one list, and the new row is on screen without a reload.
+  state.opened = true;
+  await page.clock.runFor(2 * 60_000);
+  await pane.getByText(/9\/16\(수\) 10:10 마감/).waitFor({ timeout: 5000 });
+  assert.equal(state.lists, 2, `${width}: exactly one list at the opening (${state.lists})`);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation").length), navigations, "no reload");
+  // With nothing left to open, an hour passes with no list.
+  await page.clock.runFor(60 * 60_000);
+  assert.equal(state.lists, 2, `${width}: no polling once nothing is scheduled to open (${state.lists})`);
+
+  // Showing the tab again re-lists once.
+  const flip = v => page.evaluate(v => { Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+    Object.defineProperty(document, "hidden", { value: v === "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+  await flip("hidden"); await flip("visible");
+  await page.waitForTimeout(300);
+  assert.equal(state.lists, 3, `${width}: one list when the tab is shown again (${state.lists})`);
+
+  // 확인했어요 by keyboard: focus stays in the same row.
+  const quiz = pane.locator('[data-rm-key="deadline:quiz:1440"]');
+  await quiz.getByRole("button", { name: "확인했어요" }).focus();
+  await page.keyboard.press("Enter");
+  await quiz.getByText("확인함").waitFor();
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[data-rm-key="deadline:quiz:1440"]')), true,
+    `${width}: focus stays in the acknowledged row, not on <body>`);
+
+  // The row goes away while the acknowledgment is saving (a re-list dropped it): focus goes to the pane heading.
+  let release; state.ackGate = new Promise(r => { release = r; });
+  const hw = pane.locator('[data-rm-key="deadline:hw:1440"]');
+  await hw.getByRole("button", { name: "확인했어요" }).focus();
+  await page.keyboard.press("Enter");
+  state.drop = true;
+  await flip("hidden"); await page.clock.runFor(31_000); await flip("visible");
+  await hw.waitFor({ state: "detached" });
+  release();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "c-rm-h", `${width}: focus moves to the pane heading when the row is gone`);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log(`ok ${width} stay-open`);
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -124,6 +201,7 @@ try {
     if (process.env.REMINDER_SHOTS) await s.pane.screenshot({ path: `${process.env.REMINDER_SHOTS}/reminders-${width}.png` });
     await s.context.close();
     console.log(`ok ${width}`);
+    await stayOpen(browser, width);
   }
-  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, at 1440 and 390.");
+  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, a reminder due while 오늘 stays open, focus after 확인했어요, at 1440 and 390.");
 } finally { await browser.close(); }
