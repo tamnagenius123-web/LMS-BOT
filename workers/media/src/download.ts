@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
@@ -14,6 +13,8 @@ import { hashValue } from "../../../packages/core/src/collection.js";
 import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { mediaBytesKey } from "../../../packages/vault/src/object-parts.js";
+import { objectStoreBytes, type MediaBytesPort } from "./media-bytes.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
@@ -35,11 +36,6 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // resolution, which only ever names the documented direct MP4.
 
 const FIXED_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
-const sha256Hex = (body: Uint8Array): string => createHash("sha256").update(body).digest("hex");
-// Percent-encoded like the vault's own key parts, so a tenant id can never
-// be read as a key separator in the media object space either.
-const mediaObjectKey = (tenantId: string, sha256: string): string =>
-  `media-bytes/${encodeURIComponent(tenantId)}/${sha256}`;
 
 // Production download port: the runtime's fixed `fetch` (curl) command and
 // nothing else — no shell, no cookie forwarding, the measured UA. The sandbox
@@ -84,6 +80,8 @@ export const ffprobeMediaProbe = (sandbox: CommandSandbox): MediaProbePort => ({
 
 export interface MediaDownloadDeps {
   vault: VaultStore; objects: ObjectStorePort;
+  // How bytes reach storage; defaults to whole-buffer writes through `objects` (LV03 slice 3).
+  bytes?: MediaBytesPort;
   download: DownloadPort; probe: MediaProbePort;
   workdir: string; now(): string; release: string;
 }
@@ -92,7 +90,8 @@ const prepareArtifactId = (d: Pick<VideoResolution, "courseKey" | "itemId">): st
 const bundleArtifactId = (d: DownloadPrepareData): string => `media-bundle/${d.courseKey}/${d.itemId}`;
 
 export class MediaDownloadStore {
-  constructor(private readonly deps: MediaDownloadDeps) {}
+  private readonly bytes: MediaBytesPort;
+  constructor(private readonly deps: MediaDownloadDeps) { this.bytes = deps.bytes ?? objectStoreBytes(deps.objects); }
 
   async prepare(input: PrepareDownloadInput): Promise<PrepareDownloadOutput> {
     const stored = await this.deps.vault.readRevision(input.resolution) as Artifact<VideoResolution> | null;
@@ -114,30 +113,25 @@ export class MediaDownloadStore {
       const prev = head.artifact.data as DownloadPrepareData;
       if (prev.sourceUrl === detail.sourceUrl) {
         rejectedStaging = await this.rejection(input.tenantId, prev);
-        const staged = rejectedStaging ? null : await this.deps.objects.get(prev.objectKey);
-        if (staged && staged.etag === prev.sha256 && staged.body.length === prev.byteSize)
+        const stagedSize = rejectedStaging || prev.objectKey !== mediaBytesKey(input.tenantId, prev.sha256)
+          ? null : await this.bytes.size(prev.objectKey);
+        if (stagedSize === prev.byteSize)
           return { status: "prepared", prepare: artifactRef(head.artifact), detail: prev };
       }
     }
     const scratch = await mkdtemp(join(this.deps.workdir, "u36-prepare-"));
-    let bytes: Uint8Array;
+    let staged: { objectKey: string; sha256: string; byteSize: number };
     try {
       const dest = join(scratch, "download.bin");
       const transfer = await this.deps.download.download(detail.sourceUrl, dest);
       if (transfer) return { status: "timed_out", timeoutMs: transfer.timeoutMs,
         reason: `timed_out: the download was killed at its ${transfer.timeoutMs / 1000} s limit — nothing was staged` };
-      bytes = await readFile(dest);
+      staged = await this.bytes.stage(input.tenantId, dest);
     } finally { await rm(scratch, { recursive: true, force: true }); }
-    const sha256 = sha256Hex(bytes);
-    const objectKey = mediaObjectKey(input.tenantId, sha256);
-    if (!(await this.deps.objects.putIfMatch(objectKey, bytes, null))) {
-      const existing = await this.deps.objects.get(objectKey);
-      if (!existing || existing.etag !== sha256)
-        throw new Error(`staged object integrity mismatch at ${objectKey}`);
-    }
+    const { objectKey, sha256, byteSize } = staged;
     const data: DownloadPrepareData = { itemId: detail.itemId, courseKey: detail.courseKey,
       contentId: detail.contentId, tenantPath: detail.tenantPath, sourceUrl: detail.sourceUrl,
-      objectKey, byteSize: bytes.length, sha256, ...(rejectedStaging ? { rejectedStaging } : {}) };
+      objectKey, byteSize, sha256, ...(rejectedStaging ? { rejectedStaging } : {}) };
     const ref = await this.publish({ tenantId: input.tenantId, artifactId, kind: "DownloadPrepare",
       courseKey: detail.courseKey, weekKey: stored.weekKey, state: "partial",
       method: "media download prepare (F3-R3)", data, inputRefs: [artifactRef(input.resolution)],
@@ -152,34 +146,30 @@ export class MediaDownloadStore {
     const prep = stored.data;
     let failure: string | null = null;
     let original: MediaOriginal | null = null;
-    const staged = await this.deps.objects.get(prep.objectKey);
-    if (!staged) {
-      failure = `staged object missing: ${prep.objectKey}`;
-    } else {
-      const actualSha = sha256Hex(staged.body);
-      if (actualSha !== prep.sha256 || staged.body.length !== prep.byteSize) {
+    const scratch = await mkdtemp(join(this.deps.workdir, "u36-probe-"));
+    try {
+      const path = join(scratch, "staged.bin");
+      const staged = await this.bytes.fetchTo(prep.objectKey, path);
+      if (!staged) {
+        failure = `staged object missing: ${prep.objectKey}`;
+      } else if (staged.sha256 !== prep.sha256 || staged.byteSize !== prep.byteSize) {
         failure = `staged bytes hash mismatch: prepare recorded sha256 ${prep.sha256} (${prep.byteSize} bytes), `
-          + `staged object hashes to ${actualSha} (${staged.body.length} bytes)`;
+          + `staged object hashes to ${staged.sha256} (${staged.byteSize} bytes)`;
       } else {
-        const scratch = await mkdtemp(join(this.deps.workdir, "u36-probe-"));
-        try {
-          const path = join(scratch, "staged.bin");
-          await writeFile(path, staged.body);
-          const outcome = await this.deps.probe.probeFile(path);
-          if (outcome.status === "ok")
-            original = { objectKey: prep.objectKey, sha256: prep.sha256, byteSize: prep.byteSize,
-              durationSeconds: outcome.durationSeconds, formatName: outcome.formatName, probe: "ok" };
-          else if (outcome.status === "capability_absent")
-            // The bytes are hash-verified; only the duration check could not
-            // run in this runtime. That absence is recorded on the bundle
-            // itself — downstream stages see probe: "capability_absent" and
-            // no duration, never an invented one.
-            original = { objectKey: prep.objectKey, sha256: prep.sha256, byteSize: prep.byteSize,
-              durationSeconds: null, formatName: null, probe: "capability_absent" };
-          else failure = `probe found no readable duration: ${outcome.reason}`;
-        } finally { await rm(scratch, { recursive: true, force: true }); }
+        const outcome = await this.deps.probe.probeFile(path);
+        if (outcome.status === "ok")
+          original = { objectKey: prep.objectKey, sha256: prep.sha256, byteSize: prep.byteSize,
+            durationSeconds: outcome.durationSeconds, formatName: outcome.formatName, probe: "ok" };
+        else if (outcome.status === "capability_absent")
+          // The bytes are hash-verified; only the duration check could not
+          // run in this runtime. That absence is recorded on the bundle
+          // itself — downstream stages see probe: "capability_absent" and
+          // no duration, never an invented one.
+          original = { objectKey: prep.objectKey, sha256: prep.sha256, byteSize: prep.byteSize,
+            durationSeconds: null, formatName: null, probe: "capability_absent" };
+        else failure = `probe found no readable duration: ${outcome.reason}`;
       }
-    }
+    } finally { await rm(scratch, { recursive: true, force: true }); }
     const data: MediaBundleData = { itemId: prep.itemId, courseKey: prep.courseKey,
       contentId: prep.contentId, original, audio: null, failure };
     const artifactId = bundleArtifactId(prep);

@@ -113,3 +113,15 @@ test("a collection round records the settled route and cost on the TF01 run, or 
     }
   }
 });
+
+test("a student proposal call over the BAZE gateway also carries its settled cost; no receipt crosses", async t => {
+  const f = baze(t);
+  await f.secret.studentAiKeyConnect(owner, owner, STUDENT_KEY);
+  const result = await f.secret.generateStudentProposal(owner, owner,
+    request({ requestId: "proposal-cost-1", task: "summary-notes", effort: ROUTES["summary-notes"] }));
+  const [receipt] = f.db.sql.rows("SELECT accounted_usd, native_amount FROM paid_receipts");
+  assert.equal(result.settled?.route, "ssu-baze");
+  assert.equal(result.settled?.settledUSD, Number(receipt!.accounted_usd));
+  assert.equal(result.settled?.native?.amount, Number(receipt!.native_amount));
+  assert.ok(!JSON.stringify(result.settled).includes(STUDENT_KEY));
+});
