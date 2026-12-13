@@ -18,6 +18,7 @@ import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory, type StudentConnectionEnv } from "./student-connection.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { readInboxSnapshot } from "./student-inbox-snapshot.js";
 import { sourceLink } from "./student-source-detail.js";
 import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
@@ -71,11 +72,10 @@ const MAX_SCAN_LOOKBACK = 8;
 /** U57: item IDs the school no longer lists for this exact course source, from the latest complete from-start scan.
  *  A round that could not list the course (partial, re-auth, failure) proves nothing, so earlier rounds are read back
  *  until one has a complete scan. Without one, nothing is treated as removed. The stored revisions are never touched. */
-async function removedItemIds(vault: VaultStore, owner: { tenantId: string; userId: string }, namespace: string,
-  connections: NonNullable<Connections>, target: { courseKey: string; sourceId: string }): Promise<(itemId: string) => boolean> {
-  const status = await connections.connectionStatus(owner.tenantId, owner.userId);
-  const receipt = parseStudentCollectionResult(status.record?.collectionResult);
+export async function removedItemIds(vault: VaultStore, owner: { tenantId: string; userId: string },
+  receipt: StudentCollectionResult | null, target: { courseKey: string; sourceId?: string }): Promise<(itemId: string) => boolean> {
   if (!receipt) return () => false;
+  const namespace = await collectionNamespace(owner);
   const roundArtifact = (roundId: string) => `${namespace}/collection/${encodeURIComponent(roundId)}`;
   if (receipt.snapshotRef.tenantId !== owner.tenantId || receipt.snapshotRef.artifactId !== roundArtifact(receipt.roundId))
     throw new UnavailableNotice(409);
@@ -84,7 +84,7 @@ async function removedItemIds(vault: VaultStore, owner: { tenantId: string; user
     const snapshot = await readInboxSnapshot(vault, owner, ref);
     if (!snapshot) throw new UnavailableNotice(409);
     const scan = snapshot.data.results.find(result => result.target.courseKey === target.courseKey &&
-      result.target.sourceId === target.sourceId)?.snapshot.completeScanIds;
+      (target.sourceId === undefined || result.target.sourceId === target.sourceId))?.snapshot.completeScanIds;
     if (scan) { const listed = new Set(scan); return itemId => !listed.has(itemId); }
     // The receipt names the round this one was compared with; older snapshots may name their own predecessor.
     const previous = step === 0 ? receipt.baselineRoundId ?? snapshot.data.previousRoundId : snapshot.data.previousRoundId;
@@ -260,7 +260,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     }
     if (intent.action === "dates") {
       if (!connections) return reply({}, 503);
-      const removed = await removedItemIds(vault, owner, namespace, connections, target);
+      const status = await connections.connectionStatus(owner.tenantId, owner.userId);
+      const removed = await removedItemIds(vault, owner, parseStudentCollectionResult(status.record?.collectionResult), target);
       await authorize();
       const sources = checked.flatMap<object>(source => !source ? [] : removed(source.data.itemId)
         // U57: the school deleted it. The stored revision stays cited, but it proposes no body date and no LMS 마감.

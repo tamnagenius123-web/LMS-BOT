@@ -61,10 +61,12 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
     const runId = "study-round:" + await hashValue([owner.tenantId, owner.userId, pack.courseKey, pack.weekKey, pack.members.map(refKey)]);
     const latest = await studyIntentKey(owner, pack.courseKey, pack.weekKey);
     const current = await currentStudyIntent(objects, latest);
+    const key = "study-round/completed/" + runId;
+    // U78: a week offered again with the same members (a transcript week in a later round) was already built: no write.
+    if (current?.runId === runId && await objects.get(key)) continue;
     if (current && (current.sequence > sequence || (current.sequence === sequence && current.runId !== runId))) continue;
     if (current?.sequence !== sequence && !await objects.putIfMatch(latest,
       new TextEncoder().encode(JSON.stringify({ sequence, runId })), current?.etag ?? null)) { complete = false; continue; }
-    const key = "study-round/completed/" + runId;
     if (await objects.get(key)) continue;
     const view = readbackSchema.safeParse(await overview.readOverview(owner.tenantId, owner.userId));
     if (!view.success || view.data.status !== "ready") { complete = false; continue; }

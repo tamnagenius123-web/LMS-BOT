@@ -68,6 +68,7 @@ export class UserSecretAuthority {
   workspaceRecord(...args: Parameters<WorkspaceAuthority["workspaceRecord"]>) { return this.workspace.workspaceRecord(...args); }
   workspaceReadThread(...args: Parameters<WorkspaceAuthority["workspaceReadThread"]>) { return this.workspace.workspaceReadThread(...args); }
   workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
+  workspaceAttempt(...args: Parameters<WorkspaceAuthority["workspaceAttempt"]>) { return this.workspace.workspaceAttempt(...args); }
   workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
   workspacePick(...args: Parameters<WorkspaceAuthority["workspacePick"]>) { return this.workspace.workspacePick(...args); }
@@ -254,7 +255,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
   | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
-  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick" | "workspaceExportSlides">;
+  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick" | "workspaceExportSlides" | "workspaceAttempt">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

@@ -46,6 +46,8 @@ const BLOCK_KINDS: readonly StudyBodyBlock["kind"][] =
 // The unit-writer schema is the existing F5 house format (ORIGINALS_FIELDS §5).
 const HOUSE_FORMAT = Object.freeze({
   revision: "study-page/F5-v1",
+  // U78: appended only when the unit has a transcript source; a unit without one is sent the instructions above unchanged.
+  transcriptInstructions: " A transcript source lists its segments with their times: a professor-interpretation block quoting a transcript cites the one segment that contains the words, as {\"kind\":\"time\",\"startSeconds\":<segment start>,\"endSeconds\":<segment end>}.",
   unitInstructions: "You are a bounded unit writer for a study page. Write one unit from the supplied sources only. Return only JSON: {\"cue\":\"...\",\"blocks\":[{\"kind\":\"quote|professor-interpretation|generated-interpretation|body\",\"text\":\"...\",\"locator\":\"...\",\"evidence\":{\"artifactId\":\"...\",\"revisionId\":\"...\",\"anchor\":{\"kind\":\"body\"}}}],\"summary\":\"...\",\"readCheck\":\"...\",\"selfTest\":[{\"question\":\"...\",\"answer\":\"...\",\"evidence\":{...}}],\"checkpoints\":[{\"text\":\"...\",\"evidence\":{...}}],\"markers\":[{\"kind\":\"core-sentence|memorization|evidence|emphasis|keyword|exam-point\",\"text\":\"...\",\"evidence\":{...}}]}. Quote and professor-interpretation blocks copy the source text verbatim. Every evidence ref names one of this unit's sources at its exact revision. core-sentence and emphasis markers are allowed only from the supplied professor list; when it is null, emit none.",
 });
 const RENDERING_NOTE =
@@ -214,12 +216,15 @@ export class StudyPageBuildStore {
     for (const plan of plans) {
       const sources = plan.memberIds.map(id => byId.get(id)!);
       const raw = (await this.call(input, buildCacheKey, "study-unit", `unit/${plan.unitId}`,
-        HOUSE_FORMAT.unitInstructions,
+        HOUSE_FORMAT.unitInstructions + (sources.some(m => m.kind === "Transcript") ? HOUSE_FORMAT.transcriptInstructions : ""),
         { stage: "unit", unitId: plan.unitId, header: plan.header,
           expectedSelfTest: plan.expectedSelfTest, expectedCheckpoints: plan.expectedCheckpoints,
           professorList,
           sources: sources.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId,
-            locator: sourceLocator(m), text: sourceText(m) ?? "" })) },
+            locator: sourceLocator(m), text: sourceText(m) ?? "",
+            // U78 (F5-R6): the spoken times, so the professor's words can be cited where they were said.
+            ...(m.kind === "Transcript" ? { segments: ((m.data as TranscriptData).segments ?? [])
+              .map(({ startSeconds, endSeconds, text }) => ({ startSeconds, endSeconds, text })) } : {}) })) },
         4096, calls)).parsed;
       units.push(assembleUnit(input.tenantId, plan, sources, parseUnit(raw)));
     }
