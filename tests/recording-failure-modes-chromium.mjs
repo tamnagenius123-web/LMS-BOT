@@ -104,8 +104,10 @@ try {
       await t.context.close();
     }
 
-    // 4) a changed recording (409) or an expired login (401) is not retried as if it could work.
-    for (const [mode, copy] of [["409", /녹음이 바뀌어/], ["401", /사용할 수 없|로그인/]]) {
+    // 4) a changed recording (409) or an expired login (401) is not retried as if it could work. Since DP04.27 (90d0d3fd)
+    // a 401 is the shared expired state beside the status line (로그인이 만료되었어요 + 다시 로그인), the status names the
+    // possible cost, and the saved recording stays for the same 전사 button after sign-in.
+    for (const [mode, copy] of [["409", /녹음이 바뀌어/], ["401", /비용이 발생할 수 있어요/]]) {
       const t = await open(width);
       await t.section.getByRole("button", { name: "녹음 파일 열기" }).click();
       await t.status.filter({ hasText: /WAV 파일을 선택해 주세요/ }).waitFor();
@@ -117,6 +119,12 @@ try {
       await t.status.filter({ hasNotText: /전사 처리 중/ }).waitFor();
       assert.match(await t.status.textContent(), copy, `${width} transcribe ${mode}`);
       assert.equal(await t.section.getByRole("button", { name: "전사 다시 확인" }).count(), 0);
+      assert.equal(await t.section.locator("[data-recording-transcript]").textContent(), "", `${width} transcribe ${mode}: no transcript that was not received`);
+      if (mode === "401") {
+        await t.section.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
+        assert.equal(await t.section.getByRole("button", { name: "다시 로그인" }).count(), 1, `${width} transcribe 401: offers sign-in`);
+        assert.ok(await t.section.getByRole("button", { name: "전사 비용 사용에 동의하고 시작" }).isVisible(), `${width} transcribe 401: the saved recording is kept for the same button`);
+      }
       await noLeak(t.page, `${width} transcribe ${mode}`);
       await t.context.close();
     }

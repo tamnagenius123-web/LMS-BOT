@@ -17,8 +17,14 @@ export interface SavedAssignmentNote { courseId: string; noteId: string; revisio
 // Reopening an exact original in this document reuses its generation admission after a lost reply.
 const admissions = new WeakMap<Document, Map<string, string>>();
 
+// U73: while a request is still being written (202), the same request is re-sent to read the stored record (never a new
+// model call: the server admitted it once), every POLL_MS up to POLL_LIMIT times; then the button returns with that request.
+const POLL_MS = 5_000, POLL_LIMIT = 24;
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, originalBody: string,
-  isCurrent: () => boolean, openSavedNote: (ref: SavedAssignmentNote) => void, fetcher: typeof fetch = fetch): () => void {
+  isCurrent: () => boolean, openSavedNote: (ref: SavedAssignmentNote) => void, fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = pause): () => void {
   const doc = parent.ownerDocument, section = doc.createElement("section"), preview = doc.createElement("div");
   const generate = doc.createElement("button"), save = doc.createElement("button"), open = doc.createElement("button");
   const status = doc.createElement("p");
@@ -87,6 +93,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) })
       .finally(() => paidActionFinished(doc)); // U75: today's usage is read again, whatever the answer
+    if (response.status === 202) throw new DraftRequestError(202); // U73: still being written
     if (!response.ok) {
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
       // draft, so only the refinement stops (DP04.9). A save conflict (DP04.33) keeps the draft too: the note it makes
@@ -169,7 +176,23 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     const requestId = requests.get(key) ?? crypto.randomUUID(), retryOf = requests.get("retry-of:" + key);
     requests.set(key, requestId);
     try {
-      const data = await post("", { requestId, ...retryOf ? { retryOf } : {} });
+      let data: unknown;
+      for (let poll = 0; ; poll++) {
+        try { data = await post("", { requestId, ...retryOf ? { retryOf } : {} }); break; }
+        catch (error) {
+          if (!(error instanceof DraftRequestError && error.status === 202) || !current()) throw error;
+          // U73: the first call is still running on the server. Say so, and read the stored record again with the same
+          // request until it is done; a second paid call is never offered while it is being written.
+          if (poll >= POLL_LIMIT) {
+            status.textContent = "아직 끝나지 않았어요. 잠시 뒤 다시 누르면 같은 요청으로 확인해요 (새 유료 호출 아님).";
+            generate.disabled = false;
+            return;
+          }
+          status.textContent = "아직 만드는 중이에요. 끝나면 여기에 보여 드려요 (같은 요청이라 새 유료 호출은 없어요).";
+          await wait(POLL_MS);
+          if (!current()) return;
+        }
+      }
       if (!current()) return;
       const parsed = checkedDraft(data);
       draft = parsed;

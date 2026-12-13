@@ -119,7 +119,22 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
           pending: false, moreError: false, capped: pages >= 8 && !!next.cursor };
       }
     } else { pages = 1; comparisonPages = 1; inbox = read; }
+    refreshDatesFor(inbox);
     emit();
+  }
+  /** U52.1: an inbox read resumes admitted classification before it lists, so it can label a class-cancellation that a
+   *  date read started earlier has not carried. Then the dates are read once more (once per account), so 휴강 shows
+   *  without a reload; a cancellation the dates already carry asks for nothing. */
+  let datesRefreshed = false;
+  function refreshDatesFor(read: StudentInboxRead | null) {
+    if (datesRefreshed || read?.kind !== "ready" || !dateRead) return;
+    const key = (courseKey: string, artifactId: string, revisionId: string) => JSON.stringify([courseKey, artifactId, revisionId]);
+    const carried = new Set(courseDates?.state === "ready" ? (courseDates.cancellations ?? []).map(c => key(c.courseKey, c.artifactId, c.revisionId)) : []);
+    const missing = read.value.courses.some(c => c.items.some(item => !carried.has(key(c.courseKey, item.artifactId, item.revisionId))
+      && !!item.classification?.categories.some(x => x.kind === "class-cancellation")));
+    if (!missing) return;
+    datesRefreshed = true;
+    dateRead.abort(); dateRead = undefined; courseDates = undefined; syncDates();
   }
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
@@ -127,7 +142,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     epoch++; connectionRequest++; usageGeneration++; usage = undefined;
     proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
-    overview = null; connection = null; resetInbox(); clearDates(); emit();
+    overview = null; connection = null; resetInbox(); clearDates(); datesRefreshed = false; emit();
   };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
