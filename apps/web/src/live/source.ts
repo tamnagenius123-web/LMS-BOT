@@ -33,7 +33,18 @@ export interface LiveController extends LiveSource {
   /** DP03.3: the connection section's handle, once student-live has mounted (live/boot.ts; the source is made first), and
    *  student-live's timetable re-read (refresh() calls it; repair R15). */
   attach(connection: ConnectionHandle, rereadTimetable?: () => void): void;
+  /** DP04.5: the browser lost the network. Nothing stored is cleared; the snapshot says offline, every read is held, and
+   *  an answer that failed for lack of network never replaces what was read before. */
+  offline(): void;
+  /** The network is back (bindLiveConnectivity calls it once the events settle): reads the connection, the section and
+   *  the timetable once, keeping what is on screen until they answer. Nothing when it was not offline. */
+  online(): Promise<void>;
+  /** core reads `offline` through the spread snapshot (core/live-model.ts LiveModelInput.offline). */
+  snapshot(): LiveSnapshot & { offline?: true };
 }
+
+/** How long the network must stay up before the reconnect read (a flapping connection sends no request storm). */
+export const RECONNECT_SETTLE_MS = 1_500;
 
 /** Anything but a parsed view is 'unavailable': the screen says the state could not be read, never 'unconnected'. */
 export function toLiveConnection(read: ConnectionRead): StudentConnectionView | "unavailable" {
@@ -48,6 +59,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
+  // staleAfterSuspend: the page was hidden while offline. Nothing can change the session without a network, so the clear
+  // that suspend() does is put off until the network is back while the page is still hidden (then nothing on screen is
+  // lost), or until a resume with the network up.
+  let offline = false, staleAfterSuspend = false;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   let connectionRequest = 0, inboxRequest = 0, pages = 0, inbox: StudentInboxRead | null = null;
   let pendingInbox: AbortController | null = null;
@@ -60,7 +75,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear();
     comparisonPages = 0; comparisonCursors.clear(); };
   async function readInboxPage(cursor?: string, comparisonCursor?: string): Promise<void> {
-    if (!loadInbox || pendingInbox || changing || suspended) return;
+    if (!loadInbox || pendingInbox || changing || suspended || offline) return;
     const mine = inboxRequest, controller = new AbortController(), previous = inbox?.kind === "ready" ? inbox : null;
     pendingInbox = controller;
     if (previous) { inbox = { ...previous, ...(comparisonCursor ? { comparisonPending: true, comparisonMoreError: false }
@@ -130,7 +145,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     get connection() { return handle; },
     attach(connection, reread) { handle = connection; rereadTimetable = reread ?? null; },
     refresh() {
-      if (changing || suspended) return;
+      if (offline || changing || suspended) return;
       // Cleared first (the epoch fences any answer from before), then the connection, the section and the timetable are
       // read again; the overview comes back through student-live's fence (overview()).
       clear();
@@ -139,17 +154,17 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       rereadTimetable?.();
     },
     calendarPage(mode) {
-      if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
+      if (changing || suspended || offline || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       if (mode === "first" && calendar.page) return;
       void calendar.load(mode === "comparisons" ? "comparisons" : mode === "next");
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
+    snapshot: () => ({ ...(offline && { offline: true as const }), overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
       ...(calendar.page && { appliedCalendar: calendar.page }),
       ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
       ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
-        || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;
+        || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended || offline) return;
       const ticket = ++draftGeneration;
       const page = await readDraftPage(fetcher, cursor);
       if (ticket !== draftGeneration) return;
@@ -171,6 +186,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;
+      // A timetable read that failed while offline says nothing about the stored timetable.
+      if (offline && next.status === "unavailable" && overview) return;
       if (next.status === "sign_in_required" || next.status === "reauth_required" || next.status === "forbidden") {
         resetInbox();
         draftGeneration++; drafts = null;
@@ -191,6 +208,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     },
     async load() {
       if (suspended) return;
+      if (offline) return;
       const mine = epoch, request = ++connectionRequest, current = ++usageGeneration;
       resetInbox();
       usage = { status: "loading" };
@@ -203,6 +221,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       });
       const read = await loadConnection();
       if (mine !== epoch || request !== connectionRequest || suspended || changing) return;
+      // The network went away while the read was out: a failed answer keeps the stored connection.
+      if (offline && read.kind === "unavailable" && connection !== null) return;
       if (read.kind === "sign_in_required") {
         usageGeneration++;
         usage = { status: "signed-out" };
@@ -221,26 +241,61 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       } else if (inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
     },
     async refreshLectureComparisons() {
-      if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
+      if (changing || suspended || offline || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       const hadCalendar = !!calendar.page;
       resetInbox(); calendar.clear(); emit();
       await Promise.all([readInboxPage(), hadCalendar ? calendar.load() : undefined]);
     },
     async loadProposalProgress() {
       const mine = ++proposalRead;
+      if (offline) return;
       if (changing || suspended || connection === null || connection === "unavailable" || connection.verification.status !== "verified"
         || overview?.status === "sign_in_required" || overview?.status === "forbidden") { proposalProgress = undefined; return; }
       const result = await readProposalProgress();
       if (mine === proposalRead && !changing && !suspended) { proposalProgress = result; emit(); }
     },
-    suspend() { suspended = true; clear(); },
+    offline() {
+      if (offline) return;
+      offline = true;
+      emit();
+    },
+    async online() {
+      if (!offline) return;
+      offline = false;
+      if (suspended && staleAfterSuspend) { staleAfterSuspend = false; clear(); return; }
+      staleAfterSuspend = false; // shown again while still offline: the network was down the whole time
+      emit();
+      if (changing || suspended) return;
+      // Read again without clearing first: the stored reads stay on screen until the fresh answers replace them.
+      handle?.reload();
+      rereadTimetable?.();
+      await source.load();
+    },
+    suspend() {
+      suspended = true;
+      if (offline) staleAfterSuspend = true; else clear();
+    },
     resume() {
       if (!suspended) return;
       suspended = false;
+      if (offline) return;
+      if (staleAfterSuspend) { staleAfterSuspend = false; clear(); }
       void source.load();
     },
   };
   return source;
+}
+
+/** DP04.5: the browser's online/offline events. Offline is said at once (a page that loads offline says so before any
+ *  read fails); online waits until the network has stayed up for RECONNECT_SETTLE_MS, so flapping sends one read. */
+export function bindLiveConnectivity(win: Window, source: Pick<LiveController, "offline" | "online">) {
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  win.addEventListener("offline", () => { clearTimeout(settle); settle = undefined; source.offline(); });
+  win.addEventListener("online", () => {
+    clearTimeout(settle);
+    settle = setTimeout(() => { settle = undefined; void source.online(); }, RECONNECT_SETTLE_MS);
+  });
+  if (win.navigator.onLine === false) source.offline();
 }
 
 /** A tab may return to a cookie changed by a different tab, including without a page navigation. */

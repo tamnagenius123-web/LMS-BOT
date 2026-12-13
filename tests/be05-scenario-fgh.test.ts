@@ -209,11 +209,22 @@ test("BE05 Scenario H: consent gates capture, the recording persists while trans
   assert.equal(f.calls.length, 2);
 });
 
-test("BE05 Scenario H: the rolling fragments are stitched into one final transcript",
-  { todo: "red: the recording route returns overlapping per-window fragments only; no final stitch exists for recordings (issue #972)" },
-  async t => {
-    const f = await recording(t); f.grant();
-    const pin = await (await f.upload()).json();
-    const result = await (await f.transcribe(pin)).json();
-    assert.equal(typeof result.transcript?.text, "string", "a final stitched transcript accompanies the fragments");
-  });
+// Issue #972: the recording route returns the final stitch beside the rolling fragments (U39 assembly rule).
+test("BE05 Scenario H: the rolling fragments are stitched into one final transcript", async t => {
+  const f = await recording(t); f.grant();
+  const pin = await (await f.upload()).json();
+  const result = await (await f.transcribe(pin)).json();
+  const { transcript } = result;
+  assert.equal(transcript.status, "complete");
+  assert.deepEqual(transcript.completeness, { expected: 2, present: [0, 1], missing: [] });
+  // The fixture provider times only each fragment's first word, so the 2-second overlap cannot be cut safely:
+  // both window texts stay verbatim and the seam is named rather than guessed.
+  assert.equal(transcript.text, result.fragments.map((x: { text: string }) => x.text).join("\n\n"));
+  assert.deepEqual(transcript.untrimmedSeams, [1]);
+  assert.deepEqual(transcript.segments.map((s: { transcript: unknown }) => s.transcript),
+    result.fragments.map((x: { transcript: unknown }) => x.transcript), "each segment traces to its stored fragment");
+  assert.deepEqual(transcript.segments.map((s: { startSeconds: number; endSeconds: number }) => [s.startSeconds, s.endSeconds]), [[0, 29], [29, 32]]);
+  // A repeated request rebuilds the same stitch from the stored fragments without paying again.
+  assert.deepEqual(await (await f.transcribe(pin)).json(), result);
+  assert.equal(f.calls.length, 2);
+});
