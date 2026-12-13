@@ -3,7 +3,8 @@
 //   node --import tsx tests/dp04-9-drafts-lectures-chromium.mjs        (synthetic data only, 1440 and 390)
 // Drafts: a generate refused for lost sign-in (401) or permission (403) says so instead of vanishing; 503, timeout and
 // offline keep a working retry with the same request. BK11.1: used-up credits, the rate limit and another tab's generation
-// each say which, with their own action. Lectures: 503, timeout and offline name the failure and offer a
+// each say which, with their own action. U73: a draft still being written says so and is picked up with the same
+// request, never called failed. Lectures: 503, timeout and offline name the failure and offer a
 // 재시도 that works once the network heals; a highlight frame whose image fails shows its honest fallback.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -125,6 +126,35 @@ try {
         } finally { await context.close(); }
       });
     }
+    // U73: the first call is still being written on the server (202). Reopening and retrying says so, polls the same
+    // request, and shows the draft when it is done; it is never called failed and never offers a second paid call.
+    await check(`${width} draft still being written: reopened and retried, it says so and picks the draft up with one request`, async () => {
+      const bodies = [];
+      let done = false;
+      const { context, page } = await open(width, (method, path, body) => {
+        if (path !== "/api/student/assignment-drafts") return undefined;
+        bodies.push(body);
+        return done ? [200, DRAFT] : [202, { code: "draft_in_progress" }];
+      });
+      try {
+        let section = await draftSection(page);
+        await generate(section).click();
+        await section.getByText(/아직 만드는 중이에요/).waitFor();
+        assert.equal(await generate(section).isDisabled(), true, "no second paid click while it is being written");
+        // Closing the source view disposes the section; reopening it and pressing again reuses the same request.
+        await page.keyboard.press("Escape");
+        section = await draftSection(page);
+        await generate(section).click();
+        await section.getByText(/아직 만드는 중이에요/).waitFor();
+        const text = await section.innerText();
+        assert.doesNotMatch(text, /실패한 채로 닫혔어요|새 요청으로 초안을 만들어요/);
+        done = true;
+        await section.getByText(DRAFT.body).waitFor({ timeout: 15_000 });
+        assert.ok(bodies.length >= 3, `polled the stored record (${bodies.length} requests)`);
+        assert.ok(bodies.every(b => b.requestId === bodies[0].requestId && b.retryOf === undefined), "one request, never a new paid one");
+        assert.equal(leaked(await bodyText(page)), false);
+      } finally { await context.close(); }
+    });
     for (const mode of ["503", "timeout", "offline"]) {
       await check(`${width} lectures ${mode}: named with 재시도, which works after healing; nothing leaks`, async () => {
         const { context, net, page } = await open(width);

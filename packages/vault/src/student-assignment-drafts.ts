@@ -11,11 +11,18 @@ type Pin = AssignmentDraft["draft"];
 type Source = Pin & {title: string; body: string};
 type Owner = {tenantId: string; userId: string};
 type Authorize = () => Promise<void>;
+// 202 (U73): this request is still being written (its model call is in flight); polling the same request picks it up.
 export class AssignmentDraftError extends Error {
-  constructor(readonly status: 404 | 409 | 422 | 503) { super("assignment draft unavailable"); }
+  constructor(readonly status: 202 | 404 | 409 | 422 | 503) { super("assignment draft unavailable"); }
 }
+// U73: how long a pending admission may be a call still in flight. The generation providers time out at 120 s
+// (packages/providers/src/baze.ts, terra.ts); five times that covers rate-limiter waits and settlement. A pending
+// admission older than this (a worker that died mid-call), or one stored before U73 without a time, is closed (409).
+export const PENDING_LIMIT_MS = 10 * 60_000;
 const admission = z.discriminatedUnion("phase", [
-  z.strictObject({phase: z.literal("pending"), scope: z.string()}),
+  z.strictObject({phase: z.literal("pending"), scope: z.string(), at: z.string().optional()}),
+  // U73: the model call failed after admission; the request is closed and a retry is a new paid request.
+  z.strictObject({phase: z.literal("failed"), scope: z.string(), at: z.string()}),
   z.strictObject({phase: z.literal("generated"), scope: z.string(), generated: assignmentModelDraftSchema, at: z.string()}),
   z.strictObject({phase: z.literal("ready"), scope: z.string(), draftHash: z.string()}),
 ]);
@@ -25,7 +32,7 @@ const draftId = (hash: string) => "assignment-draft/" + hash;
 
 export class StudentAssignmentDrafts {
   private readonly vault: VaultStore;
-  constructor(private readonly objects: ObjectStorePort, private readonly owner: Owner) {
+  constructor(private readonly objects: ObjectStorePort, private readonly owner: Owner, private readonly now: () => number = Date.now) {
     this.vault = new VaultStore(objects);
   }
 
@@ -67,8 +74,8 @@ export class StudentAssignmentDrafts {
     if (!row) {
       if (beforeAdmission && !await beforeAdmission()) throw new AssignmentDraftError(503);
       await authorize();
-      const claimed = await this.objects.putIfMatch(key,encode({phase:"pending",scope}),null);
-      if (claimed) {
+      const claimed = await this.objects.putIfMatch(key,encode({phase:"pending",scope,at:new Date(this.now()).toISOString()}),null);
+      if (claimed) try {
         await authorize();
         const result = await model.generate({tenantId:this.owner.tenantId, requestId: requestKey + "/form-draft",
           task:"form-draft", effort:ROUTES["form-draft"], maxOutputTokens:3500,
@@ -83,12 +90,21 @@ export class StudentAssignmentDrafts {
         await authorize();
         const staged = {phase:"generated",scope,generated:parsed.data,at:new Date().toISOString()};
         if (!await this.objects.putIfMatch(key,encode(staged),claimed.etag)) throw new AssignmentDraftError(409);
+      } catch (error) {
+        // U73: the call failed after admission. Close the request explicitly so a retry is told it failed, not that it is
+        // still being written. Best effort: if this write is lost, the pending admission closes once it is stale.
+        await this.objects.putIfMatch(key,encode({phase:"failed",scope,at:new Date(this.now()).toISOString()}),claimed.etag).catch(() => null);
+        throw error;
       }
       row = await this.objects.get(key);
     }
     if (!row) throw new AssignmentDraftError(503);
     const record = admission.parse(JSON.parse(new TextDecoder().decode(row.body)));
-    if (record.scope !== scope || record.phase === "pending") throw new AssignmentDraftError(409);
+    if (record.scope !== scope || record.phase === "failed") throw new AssignmentDraftError(409);
+    if (record.phase === "pending") {
+      const since = record.at ? Date.parse(record.at) : NaN;
+      throw new AssignmentDraftError(Number.isFinite(since) && this.now() - since <= PENDING_LIMIT_MS ? 202 : 409);
+    }
     if (record.phase === "ready") return this.read(courseId,source,record.draftHash,authorize,undefined,base);
     const data = {scope,generated:record.generated}, draftHash = await hashValue(data);
     const sourceRef = {tenantId:this.owner.tenantId,...pinOf(source)};
