@@ -895,3 +895,52 @@ export async function classTimesSteps({ page, must, go }) {
     assert.match(text, new RegExp("수업 시각 · " + cite.source), text);
   });
 }
+
+// ---------- U52: 휴강 from a notice body (DP04.30 lane) ----------
+import { digestService } from "../workers/digest/src/index.ts";
+import { ObjectAudit as CancelAudit } from "../packages/vault/src/object-audit.ts";
+import { authorityName as cancelAuthority } from "../workers/gateway/src/durable/authority-scope.ts";
+
+/** A notice on TIMED_COURSE's source whose BODY cancels Monday 2099-01-05 (the page's 오늘). */
+export const CANCEL_NOTICE = { itemId: "notice-901", kind: "notice", title: "합성 실험설계 안내",
+  body: "2099년 1월 5일 수업은 휴강합니다. 보강은 따로 알려 드려요.", modifiedAt: "2099-01-02T00:00:00Z" };
+const CANCEL_SPAN = "수업은 휴강합니다";
+/** The digest service with a synthetic classifier that reads the body only: a body that says 휴강합니다 is
+ *  class-cancellation (the span quoted from it); any other body is general. Titles never reach it. */
+export function classifyingDigest(objects) {
+  const model = { async generate(req) {
+    const { body } = JSON.parse(req.input), at = body.indexOf(CANCEL_SPAN);
+    const categories = at >= 0 ? [{ kind: "class-cancellation", start: at, end: at + CANCEL_SPAN.length }] : [{ kind: "general", start: 0, end: 2 }];
+    return { provider: "openai", model: "synthetic", effort: req.effort, text: JSON.stringify({ categories, urgency: { level: "unspecified", spans: [] } }),
+      receipt: { providerRequestId: "synthetic", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+  } };
+  return { fetch: request => digestService.fetch(request, { OBJECTS: objects, AUDIT: new CancelAudit(objects), MODEL: model, MODEL_PROFILE_REVISION: "journey" }) };
+}
+/** Funds the student's notice classification (domain-paid readiness), as armQuiz does for generation. */
+export async function armNoticeClassification(fixture, cookieValue) {
+  const owner = await fixture.owner("__Host-lms-session=" + cookieValue);
+  const secrets = fixture.env.USER_SECRET, secret = secrets.get(secrets.idFromName(await cancelAuthority("secret", owner.tenantId)));
+  secret.domainPaidReady = async () => true;
+}
+/** U52: the class the notice body cancels is drawn 휴강 on its occurrence (Today and the week grid), citing the span. */
+export async function classCancelStep({ page, must, go }) {
+  const name = TIMED_COURSE.title;
+  await must("today (U52): the class the notice body cancels is drawn 휴강 at its time and cites the body span", async () => {
+    await page.reload();
+    await go(page, "today");
+    const why = page.locator('#c-trail [data-lms-region="classes"] [data-cancel-why]', { hasText: name });
+    await why.waitFor({ timeout: 20_000 });
+    assert.match((await why.innerText()).replace(/\s+/g, " "), new RegExp(`휴강 ${name} · 본문 “${CANCEL_SPAN}”`));
+    const block = page.locator('#c-trail .tl .cls', { hasText: name });
+    assert.match(await block.getAttribute("class"), /\bcancel\b/);
+  });
+  await must("calendar (U52): the week grid keeps the class at 10:30, drawn 휴강, and its popover quotes the span", async () => {
+    await go(page, "calendar");
+    await page.locator("#c-cal-tab-week").click();
+    const event = page.locator('.week .col[data-day="0"] .event', { hasText: name });
+    await event.locator(".tag", { hasText: "휴강" }).waitFor();
+    await event.click();
+    assert.equal(await page.locator(".ev-pop mark").innerText(), CANCEL_SPAN);
+    await page.keyboard.press("Escape");
+  });
+}
