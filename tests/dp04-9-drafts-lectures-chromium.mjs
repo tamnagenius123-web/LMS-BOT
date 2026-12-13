@@ -2,7 +2,8 @@
 // over the shared helper (tests/live-failure-injection.mjs). Build first (node apps/web/build.mjs), then:
 //   node --import tsx tests/dp04-9-drafts-lectures-chromium.mjs        (synthetic data only, 1440 and 390)
 // Drafts: a generate refused for lost sign-in (401) or permission (403) says so instead of vanishing; 503, timeout and
-// offline keep a working retry with the same request. Lectures: 503, timeout and offline name the failure and offer a
+// offline keep a working retry with the same request. BK11.1: used-up credits, the rate limit and another tab's generation
+// each say which, with their own action. Lectures: 503, timeout and offline name the failure and offer a
 // 재시도 that works once the network heals; a highlight frame whose image fails shows its honest fallback.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -84,6 +85,43 @@ try {
           await generate(section).click();
           await section.getByText(DRAFT.body).waitFor();
           assert.ok(bodies.length >= 1 && bodies.every(b => b.requestId === bodies[0].requestId), "the retry reuses the paid request");
+        } finally { await context.close(); }
+      });
+    }
+    // BK11.1: each own-key outcome has its own sentence and action, none of them the daily cap's (BK04.1, 한도) wording.
+    await check(`${width} draft generate credits used up: its sentence and 키 설정 열기, no retry`, async () => {
+      const { context, page } = await open(width, (method, path) =>
+        path === "/api/student/assignment-drafts" ? [424, { code: "ai_key_refused", reason: "credits_exhausted" }] : undefined);
+      try {
+        const section = await draftSection(page);
+        await generate(section).click();
+        await section.getByText(/크레딧을 다 썼어요/).waitFor();
+        assert.equal(await section.getByRole("link", { name: "키 설정 열기" }).count(), 1);
+        assert.equal(await generate(section).isDisabled(), true, "no retry until the credits change");
+        assert.doesNotMatch(await section.innerText(), /한도|만들고 있어요|다시 시도할 수 있어요/);
+      } finally { await context.close(); }
+    });
+    for (const [reason, named] of [["rate_limited", /요청이 많아 잠시 막았어요/], ["busy_elsewhere", /다른 탭이나 기기에서 AI 생성이 진행 중이에요/]]) {
+      await check(`${width} draft generate ${reason}: named with its wait, then a new request works`, async () => {
+        const bodies = [];
+        const { context, page } = await open(width, (method, path, body) => {
+          if (path !== "/api/student/assignment-drafts") return undefined;
+          bodies.push(body);
+          return bodies.length === 1 ? [429, { code: "ai_generation_wait", reason, retryAfterSeconds: 2 }] : [200, DRAFT];
+        });
+        try {
+          const section = await draftSection(page);
+          await generate(section).click();
+          await section.getByText(named).waitFor();
+          await section.getByText("2초 뒤에 다시 시도할 수 있어요.").waitFor();
+          assert.equal(await generate(section).isDisabled(), true, "held for the wait");
+          assert.doesNotMatch(await section.innerText(), /한도|키 설정 열기/);
+          await section.getByText(/이제 다시 시도할 수 있어요/).waitFor({ timeout: 5000 });
+          await generate(section).click();
+          await section.getByText(DRAFT.body).waitFor();
+          assert.equal(bodies.length, 2);
+          assert.notEqual(bodies[1].requestId, bodies[0].requestId, "nothing was charged: the retry is a new request");
+          assert.equal(leaked(await bodyText(page)), false);
         } finally { await context.close(); }
       });
     }

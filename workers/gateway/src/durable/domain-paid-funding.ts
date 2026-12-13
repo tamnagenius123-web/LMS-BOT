@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { domainTasks, type DomainPaidAction, type DomainModelAction, type DomainReply } from "../../../../packages/contracts/src/domain-paid.js";
-import { ModelFault, PaidCallActive, type ModelRequest, type ModelResult, type PaidMeter } from "../../../../packages/contracts/src/model.js";
+import { ModelFault, OwnKeyLimited, PaidCallActive, type ModelRequest, type ModelResult, type PaidMeter } from "../../../../packages/contracts/src/model.js";
 import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
 import { TenantProviderFactory } from "../../../../packages/providers/src/provider-factory.js";
@@ -43,7 +43,7 @@ const unavailable = () => new ModelFault("budget_wait", "domain funding unavaila
 export async function paidReply<T>(run: () => Promise<T>, dispatched: () => boolean = () => false): Promise<DomainReply<T>> {
   try { return { ok: true, value: await run() }; }
   catch (error) { return { ok: false, code: error instanceof PaidCallActive ? "paid_call_active"
-    : error instanceof ModelFault ? error.code : dispatched() ? "outcome_unknown" : "budget_wait" }; }
+    : error instanceof OwnKeyLimited ? error.limit : error instanceof ModelFault ? error.code : dispatched() ? "outcome_unknown" : "budget_wait" }; }
 }
 export class DomainPaidFunding {
   constructor(private readonly sql: SqlPort, private readonly env: Readonly<Record<string, string | undefined>>,

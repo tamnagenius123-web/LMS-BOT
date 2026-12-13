@@ -1,11 +1,13 @@
 import { ACCOUNT_CHANGED_EVENT } from "./account-signal.js";
-import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./session-expired.js";
+import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./session-expired.js";
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
-class DraftRequestError extends Error { constructor(readonly status: number) { super("draft unavailable"); } }
+class DraftRequestError extends Error {
+  constructor(readonly status: number, readonly stop: OwnKeyStop | null = null) { super("draft unavailable"); }
+}
 
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
@@ -55,11 +57,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     status.textContent = message; section.replaceChildren(status);
   }
   /** The step stopped for the session or the key (DP04.27); true when handled. The control comes back for the retry,
-   *  which reuses the same request id; a refused key does not (nothing changes until the key does). */
+   *  which reuses the same request id; a refused key does not (nothing changes until the key does). BK11.1: used-up
+   *  credits do not either; a wait gives the control back once it has passed, for a new request (callers reset it). */
   function stopped(error: unknown, control: HTMLButtonElement): boolean {
     if (!(error instanceof DraftRequestError)) return false;
     if (isSessionExpired(error)) { status.replaceChildren(expiredBlock(doc)); control.disabled = false; return true; }
-    if (error.status === 424) { status.replaceChildren(...ownKeyRefusedNodes(doc)); return true; }
+    if (error.stop) { status.replaceChildren(...ownKeyRefusedNodes(doc, error.stop, control)); return true; }
     return false;
   }
   /** DP04.33: a save answered 409. The note this draft makes already exists and was edited elsewhere (another tab or
@@ -88,7 +91,8 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       // A gone draft still withdraws the dialog. TF01.3: a spent first request (409) does not; the generate step offers a
       // new request in the same logical run instead.
       // DP04.27: an expired session (401) withdraws nothing: the drafts stay, the step says so (see stopped()).
-      if (await isOwnKeyRefused(response)) throw new DraftRequestError(424);
+      const stop = await ownKeyStop(response);
+      if (stop) throw new DraftRequestError(response.status, stop);
       if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
       else if (response.status === 404) dispose();
       throw new DraftRequestError(response.status);
@@ -169,6 +173,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       mountRating(firstRating, parsed.runId);
       status.textContent = "초안과 원문 근거를 검토한 뒤 노트로 저장할 수 있어요.";
     } catch (error) {
+      if (error instanceof DraftRequestError && error.stop) requests.set(key, crypto.randomUUID()); // nothing was charged
       if (!current() || stopped(error, generate)) return;
       // TF01.3: 409 means this request already failed after admission and is closed; it is never sent again. The next
       // click is a new paid request in the same logical run (retryOf names the first), and only the student starts it.
@@ -213,6 +218,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       mountRating(refinedRating, next.runId);
       status.textContent = "두 초안과 원문 근거를 비교한 뒤 원하는 초안을 노트로 저장할 수 있어요.";
     } catch (error) {
+      if (error instanceof DraftRequestError && error.stop) refineId = "";
       if (!current() || stopped(error, refine)) return;
       if (error instanceof DraftRequestError && error.status === 409) {
         // The same request would conflict again: no retry, and the first draft stays savable.
