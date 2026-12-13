@@ -58,15 +58,15 @@ test("Drive uploads the exact bytes with their metadata in one multipart request
 
 test("Gmail reads exactly the selected thread with sender, subject, plain body and send time", async () => {
   const google = fake(() => Response.json({ id: "t-1", messages: [{ id: "m-1", threadId: "t-1", internalDate: "1765584000000",
-    payload: { mimeType: "multipart/alternative", headers: [{ name: "From", value: "\"Prof. Kim\" <kim@ssu.ac.kr>" },
+    payload: { mimeType: "multipart/alternative", headers: [{ name: "From", value: "\"Prof. Kim\" <kim@example.edu>" },
       { name: "Subject", value: "중간고사 안내" }],
       parts: [{ mimeType: "text/html", body: { data: b64("<p>x</p>") } }, { mimeType: "text/plain", body: { data: b64("다음 주 화요일 시험") } }] } }] }));
   const gmail = new GmailHttp(google.fetch);
-  assert.deepEqual(await gmail.readThread(token, "t-1"), [{ messageId: "m-1", threadId: "t-1", senderAddress: "kim@ssu.ac.kr",
+  assert.deepEqual(await gmail.readThread(token, "t-1"), [{ messageId: "m-1", threadId: "t-1", senderAddress: "kim@example.edu",
     senderName: "Prof. Kim", subject: "중간고사 안내", body: "다음 주 화요일 시험", sentAt: "2025-12-13T00:00:00.000Z" }]);
   assert.equal(google.calls[0]!.url.pathname, "/gmail/v1/users/me/threads/t-1");
   assert.equal(google.calls[0]!.url.searchParams.get("format"), "full");
-  await assert.rejects(gmail.readCourseMessages(token, "course", ["kim@ssu.ac.kr) OR (anyone"]),
+  await assert.rejects(gmail.readCourseMessages(token, "course", ["kim@example.edu) OR (anyone"]),
     (e: unknown) => e instanceof GoogleApiError && e.code === "invalid_sender_addresses");
   assert.equal(google.calls.length, 1);
 });
@@ -100,7 +100,7 @@ function draftStore() {
 
 test("Gmail drafts round-trip exactly and refuse header injection; there is no send path", async () => {
   const google = draftStore(), gmail = new GmailHttp(google.fetch);
-  const message = { to: ["kim@ssu.ac.kr", "ta@ssu.ac.kr"], subject: "과제 제출 관련 문의", body: "교수님 안녕하세요.\n질문이 있습니다.", threadId: "t-1" };
+  const message = { to: ["kim@example.edu", "ta@example.edu"], subject: "과제 제출 관련 문의", body: "교수님 안녕하세요.\n질문이 있습니다.", threadId: "t-1" };
   const created = await gmail.createDraft(token, message);
   assert.equal(created.draftId, "d-1");
   assert.deepEqual(await gmail.getDraft(token, "d-1"), { ...message, draftId: "d-1" });
