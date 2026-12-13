@@ -17,15 +17,15 @@ STATUSES = {"draft", "active", "superseded", "archived"}
 ID_RE = re.compile(r"^lms\.[a-z0-9][a-z0-9._-]{0,61}$")
 ANCHOR_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SKIP_DIRS = {".git", ".github", "__pycache__"}
+INVENTORY_ONLY_PREFIXES = ("audit/", "ui-research/", "sk03-design/", "ui/")
 EXCLUDED_PREFIXES = (
     "original/",
+    "astra-round4-original/",
+    "astra-sk03-original/",
     "demo-snippets/",
     "roadmap-progress/",
-    "audit/",
-    "ui-research/",
-    "sk03-design/",
+    *INVENTORY_ONLY_PREFIXES,
 )
-INVENTORY_ONLY_PREFIXES = ("audit/", "ui-research/", "sk03-design/")
 
 class DuplicateKeyError(ValueError):
     pass

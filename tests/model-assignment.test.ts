@@ -3,6 +3,7 @@ import test from "node:test";
 import { ModelFault } from "../packages/contracts/src/model.js";
 import type { ModelCatalogEntry } from "../packages/contracts/src/model-routing.js";
 import { profileOf } from "../packages/contracts/src/model-profile.js";
+import type { TaskCapabilityEvidence } from "../packages/contracts/src/task-capability.js";
 import type { ProviderConnection } from "../packages/contracts/src/provider-connection.js";
 import { planEffort } from "../packages/core/src/effort-policy.js";
 import { assignModel, availableGenerationRoutes, dispatchAssigned } from "../packages/providers/src/model-assignment.js";
@@ -13,20 +14,28 @@ import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 const aa = (variant: string, ii: number) => ({ intelligenceIndex: ii, variant, sourceUrl: "https://artificialanalysis.ai/models/x", retrievedAt: "2026-11-30" });
 const entry = (o: Partial<ModelCatalogEntry>): ModelCatalogEntry => ({ route: "openai-api-key", modelId: "m", priced: true,
   inputPriceUsdPerMillion: 1, outputPriceUsdPerMillion: 4, priceBasis: { kind: "unmeasured" }, aa: aa("M (High)", 50), ...o });
+// Every synthetic model holds MR03 essay-draft evidence at high, so these cases isolate the MR02 checks.
+const essay = (e: ModelCatalogEntry): TaskCapabilityEvidence => ({ taskType: "essay-draft", subShape: null, taskTypeVersion: "1.0.0",
+  benchmarkName: "essay-fixture", benchmarkVersion: "1", benchmarkSource: "lms-bot-fixture-suite", score: 0.8, sampleCount: 40,
+  evaluationSetHash: "a".repeat(64), measuredEffortVariant: "high", modelId: e.modelId, providerRoute: e.route, modelRevision: "r",
+  observedAt: "2026-12-13", confidenceInterval: { low: 0.7, high: 0.9, level: 0.95 }, evidenceStatus: "measured",
+  provenance: { reference: "synthetic", commit: "b".repeat(40), retrievedAt: "2026-12-13" }, calibration: null });
+const evidenced = (e: ModelCatalogEntry) => profileOf(e, [essay(e)]);
 const profiles = [
-  profileOf(entry({ modelId: "pricey", inputPriceUsdPerMillion: 5, outputPriceUsdPerMillion: 20 })),
-  profileOf(entry({ modelId: "cheap" })),
-  profileOf(entry({ modelId: "cheap-but-weak", inputPriceUsdPerMillion: 0.1, outputPriceUsdPerMillion: 0.4, aa: aa("W (High)", 20) })),
-  profileOf(entry({ modelId: "cheap-wrong-variant", inputPriceUsdPerMillion: 0.1, outputPriceUsdPerMillion: 0.4, aa: aa("V (Low)", 60) })),
-  profileOf(entry({ route: "ssu-baze", modelId: "baze-cheapest", inputPriceUsdPerMillion: 0.01, outputPriceUsdPerMillion: 0.01 })),
-  profileOf(entry({ route: "anthropic-api-key", modelId: "no-adapter", inputPriceUsdPerMillion: 0.01, outputPriceUsdPerMillion: 0.01 })),
+  evidenced(entry({ modelId: "pricey", inputPriceUsdPerMillion: 5, outputPriceUsdPerMillion: 20 })),
+  evidenced(entry({ modelId: "cheap" })),
+  evidenced(entry({ modelId: "cheap-but-weak", inputPriceUsdPerMillion: 0.1, outputPriceUsdPerMillion: 0.4, aa: aa("W (High)", 20) })),
+  evidenced(entry({ modelId: "cheap-wrong-variant", inputPriceUsdPerMillion: 0.1, outputPriceUsdPerMillion: 0.4, aa: aa("V (Low)", 60) })),
+  evidenced(entry({ route: "ssu-baze", modelId: "baze-cheapest", inputPriceUsdPerMillion: 0.01, outputPriceUsdPerMillion: 0.01 })),
+  evidenced(entry({ route: "anthropic-api-key", modelId: "no-adapter", inputPriceUsdPerMillion: 0.01, outputPriceUsdPerMillion: 0.01 })),
 ];
 const conn = (connectionId: string, provider: ProviderConnection["provider"], status: ProviderConnection["status"] = "active"): ProviderConnection => ({
   connectionId, tenantId: "tenant-a", userId: "user-a", provider, credentialKind: "api-key", secretRef: `ref-${connectionId}`,
   credentialVersion: 3, status, capabilityObservations: {}, pricingRevision: null, routeRevision: 1 });
 const connections = [conn("c-openai", "openai"), conn("c-baze", "ssu-baze"), conn("c-anthropic", "anthropic", "paused")];
 const request = { plan: planEffort({ workClass: "assignment", difficulty: "normal", stakes: "normal", failedAttempts: 0, evidenceConflict: false }),
-  requirement: { suite: "aa-intelligence-index", minScore: 45 }, shape: { inputTokens: 10_000, maxOutputTokens: 2_000 } };
+  requirement: { suite: "aa-intelligence-index", minScore: 45 },
+  capability: { taskType: "essay-draft", subShape: null, benchmarkName: "essay-fixture", minScore: 0.5 } as const, shape: { inputTokens: 10_000, maxOutputTokens: 2_000 } };
 
 test("only resolved generation routes are available, each with its connection", () => {
   assert.deepEqual(availableGenerationRoutes(connections).map(r => [r.route, r.connectionId]), [["openai-api-key", "c-openai"], ["ssu-baze", "c-baze"]]);
