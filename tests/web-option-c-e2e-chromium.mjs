@@ -259,7 +259,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.doesNotMatch(await section.innerText(), /제출했|제출 완료/);
     });
     await snap(page, "draft");
-    await refineTarget({ target, dialog });
+    await refineTarget({ must, s, dialog, reply });
     await must("overlay: Esc closes 원문 보기", async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
