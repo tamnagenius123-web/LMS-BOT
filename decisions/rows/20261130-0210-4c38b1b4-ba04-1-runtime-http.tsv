@@ -1,0 +1,1 @@
+2026-11-30 02:10 KST	BA04.1: add a bounded private runtime HTTP intake	Accept only a server-verified issued slice and supported operation; verify status and health through loopback	dots / Codex W1	BROWSER_AGENT_ROADMAP_ADDENDUM.md BA04.1; tests/runtime-server.test.ts
