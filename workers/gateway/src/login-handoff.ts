@@ -1,13 +1,15 @@
 import { z } from "zod";
-import type { HandoffOwner, HandoffView, LoginHandoff } from "../../../packages/contracts/src/login-handoff.js";
+import {
+  HANDOFF_REASONS, type HandoffOwner, type HandoffReason, type HandoffView, type LoginHandoff,
+} from "../../../packages/contracts/src/login-handoff.js";
 import { cancelHandoff, handoffState, openHandoff, resumeHandoff } from "../../../packages/core/src/login-handoff.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentConnect, type StudentConnectionEnv } from "./student-connection.js";
 
-// School-login handoff routes (issue #833, BA09-lite). A connection or
-// collection response that says the student must finish the school
-// login opens a lease; the student finishes it on the school site and
-// resumes. Resume re-runs the existing connection handler with the
+// School-login handoff routes (issue #833, BA09-lite). A student told to
+// finish the school login opens a lease (POST), and a reauth_required
+// collection fault opens one for a connected student; the student
+// finishes the login on the school site and resumes. Resume re-runs the existing connection handler with the
 // submitted proof, in request memory only, and closes the lease only
 // when that handler reports a verified connection. While live LMS
 // verification is unbound (#814) resume reports that outcome and the
@@ -78,40 +80,66 @@ function view(h: LoginHandoff | null, nowMs: number): HandoffView {
   return { state: handoffState(h, nowMs), handoffId: h.handoffId, reason: h.reason, detail: h.detail, openedAt: h.openedAt, deadline: h.deadline };
 }
 
-// Wraps the connect and collect handlers: their response is returned
-// unchanged, and a needs_user_action state or a reauth_required
-// collection fault opens (or reuses) the student's lease.
+// Opens (or reuses) the caller's lease. A caller without an application
+// session gets a fresh handoff cookie; the cookie is returned so the
+// caller can set it.
+async function openFor(request: Request, env: LoginHandoffEnv, store: HandoffStorePort, reason: HandoffReason,
+  detail: string, nowMs: number): Promise<{ lease: LoginHandoff; token: string | null }> {
+  let where = await locate(request, env);
+  let token: string | null = null;
+  if (!where) {
+    token = randomHex();
+    where = { key: `pending:${await sha256Hex(token)}`, owner: { kind: "pending" }, token };
+  }
+  const existing = await store.read(where.key);
+  const lease = openHandoff(existing, { handoffId: crypto.randomUUID(), owner: where.owner, reason, detail, nowMs });
+  if (lease !== existing) await store.write(where.key, lease);
+  return { lease, token };
+}
+
+// Wraps the collect handler: its response is returned unchanged, and a
+// reauth_required collection fault opens (or reuses) the connected
+// student's lease. The connect handler is deliberately not wrapped: an
+// unverified connection attempt writes no durable state and sets no
+// cookie (#753, #806), so a student who must finish the school login
+// opens the lease explicitly with handleLoginHandoffOpen.
 export function withLoginHandoff(handler: Handler, now: () => number = Date.now): Handler {
   return async (request, env) => {
     const probe = request.clone();
     const response = await handler(request, env);
     const store = env.LOGIN_HANDOFFS;
     if (!store || response.status !== 200) return response;
-    const body = await response.clone().json().catch(() => null) as
-      { state?: string; verification?: { reason?: string | null }; collection?: { fault?: string; reason?: string | null } } | null;
-    const reason = body?.state === "needs_user_action" ? "needs_user_action"
-      : body?.collection?.fault === "reauth_required" ? "reauth_required" : null;
-    if (!reason) return response;
+    const body = await response.clone().json().catch(() => null) as { collection?: { fault?: string; reason?: string | null } } | null;
+    if (body?.collection?.fault !== "reauth_required") return response;
     try {
-      let where = await locate(probe, env);
-      let token: string | null = null;
-      if (!where) {
-        token = randomHex();
-        where = { key: `pending:${await sha256Hex(token)}`, owner: { kind: "pending" }, token };
-      }
-      const nowMs = now();
-      const existing = await store.read(where.key);
-      const detail = (reason === "needs_user_action" ? body?.verification?.reason : body?.collection?.reason) ?? "";
-      const lease = openHandoff(existing, { handoffId: crypto.randomUUID(), owner: where.owner, reason, detail, nowMs });
-      if (lease !== existing) await store.write(where.key, lease);
-      if (!token) return response;
-      const headers = new Headers(response.headers);
-      headers.append("set-cookie", handoffCookie(token));
-      return new Response(response.body, { status: response.status, headers });
+      // Only a student with an application session reaches collection; never mint a pending owner here.
+      if ((await locate(probe, env))?.owner.kind !== "session") return response;
+      await openFor(probe, env, store, "reauth_required", body.collection.reason ?? "", now());
+      return response;
     } catch {
-      return response; // The connection outcome stands; the lease can be opened on the next outcome.
+      return response; // The collection outcome stands; the lease can be opened on the next outcome.
     }
   };
+}
+
+const openSchema = z.strictObject({ reason: z.enum(HANDOFF_REASONS).optional(), detail: z.string().max(500).optional() });
+
+// POST: the student chooses to finish the school login themselves after
+// a needs_user_action outcome. Opening grants no read authority.
+export async function handleLoginHandoffOpen(request: Request, env: LoginHandoffEnv, now: () => number = Date.now): Promise<Response> {
+  const url = new URL(request.url);
+  if (!sameOriginPost(request, url)) return json({ status: "forbidden" }, 403);
+  const store = env.LOGIN_HANDOFFS;
+  if (!store) return json({ status: "unavailable" }, 503);
+  const body = openSchema.safeParse(await request.json().catch(() => ({})));
+  if (!body.success) return json({ status: "bad_request" }, 400);
+  try {
+    const nowMs = now();
+    const { lease, token } = await openFor(request, env, store, body.data.reason ?? "needs_user_action", body.data.detail ?? "", nowMs);
+    return json({ status: "open", handoff: view(lease, nowMs) }, 200, token ? { "set-cookie": handoffCookie(token) } : {});
+  } catch {
+    return json({ status: "unavailable" }, 503);
+  }
 }
 
 export async function handleLoginHandoffStatus(request: Request, env: LoginHandoffEnv, now: () => number = Date.now): Promise<Response> {
