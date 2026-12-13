@@ -2,7 +2,8 @@ import { z } from "zod";
 import { sameTenantRef, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import { CollectedSourceQueue } from "./collected-source-queue.js";
-import type { ApplyCalendarOutput, CalendarEventData, ExtractDateCandidatesOutput, ListCalendarEventsOutput, NoticeDateDigestData } from "../../../packages/contracts/src/digest.js";
+import type { ApplyCalendarOutput, CalendarEventData, DecideCalendarEventOutput, ExtractDateCandidatesOutput, ListCalendarEventsOutput,
+  NoticeDateDigestData, ReadCalendarEventOutput } from "../../../packages/contracts/src/digest.js";
 import type { AuditPort, GatewayResult } from "../../../packages/contracts/src/gateway.js";
 import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
@@ -23,6 +24,12 @@ type Owner = { tenantId: string; userId: string };
 type Overview = NonNullable<OverviewEnv["STUDENT_OVERVIEW"]>;
 const list = z.strictObject({ action: z.literal("list"), requestId: browserRefSchema, cursor: z.string().min(1).max(4096).optional(),
   comparisonCursor: z.string().min(1).max(4096).optional() });
+// DP04.34: the student's confirm, dismiss and undo on a proposed event, naming the exact revision they were shown.
+const eventRef = z.strictObject({ artifactId: z.string().min(1).max(1024), revisionId: z.string().min(1).max(128) });
+const decide = z.strictObject({ action: z.enum(["confirm", "dismiss", "undo"]), requestId: browserRefSchema, event: eventRef,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const intentSchema = z.union([list, decide]);
+type DecideIntent = z.infer<typeof decide>;
 const reply = (status: number, value: unknown = {}) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 
 export class StudentCalendar {
@@ -38,9 +45,9 @@ export class StudentCalendar {
     this.queue = new CollectedSourceQueue("student-calendar", this.objects, this.vault, this.latestReceipt);
   }
 
-  private async action<T>(owner: Owner, id: string, fields: object): Promise<T> {
+  private async action<T>(owner: Owner, id: string, fields: object, requestId: string = crypto.randomUUID()): Promise<T> {
     const response = await this.digest.fetch(new Request("https://digest.internal/actions", {
-      method: "POST", body: JSON.stringify({ ...owner, actionId: id, requestId: crypto.randomUUID(), input: { ...owner, ...fields } }),
+      method: "POST", body: JSON.stringify({ ...owner, actionId: id, requestId, input: { ...owner, ...fields } }),
     }));
     const result = await response.json() as GatewayResult<T>;
     if (!response.ok || !result.ok) throw new Error("calendar service unavailable");
@@ -100,9 +107,31 @@ export class StudentCalendar {
     const comparisons = await readStudentLectureNotices({ bucket: this.bucket, owner, overview: this.overview,
       authorize, receipt: () => this.latestReceipt(owner), cursor: comparisonCursor });
     const lectureComparisons = await comparisons.fence() ? comparisons.page : { items: [], cursor: null, state: "unavailable" as const };
-    const visible = await Promise.all(page.events.map(async event => await this.visibleEvent(owner, event, authorize) ? event : null));
+    const visible = await Promise.all(page.events.map(async (event, i) => {
+      if (!await this.visibleEvent(owner, event, authorize)) return null;
+      // DP04.34: the head revision the student is shown, and their decision on it (tenant stays server-side).
+      const head = page.heads?.[i];
+      return { ...event, ref: head ? { artifactId: head.event.artifactId, revisionId: head.event.revisionId } : null,
+        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false };
+    }));
     await authorize();
     return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
+  }
+
+  /** DP04.34: one confirm, dismiss or undo. The event must still be readable by its owner through a visible source; the
+   *  digest stores the decision beside the event, and the student's request key makes a repeated press idempotent. */
+  async decide(owner: Owner, intent: DecideIntent, authorize: () => Promise<void>): Promise<{ status: number; body: unknown }> {
+    const event = { tenantId: owner.tenantId, ...intent.event };
+    const read = await this.action<ReadCalendarEventOutput>(owner, "calendar-apply.read", { event });
+    if (read.status === "found" && !await this.visibleEvent(owner, read.detail, authorize)) return { status: 404, body: {} };
+    await authorize();
+    const result = await this.action<DecideCalendarEventOutput>(owner, "calendar-decision.decide",
+      { runId: intent.requestId, event, decision: intent.action, ...(intent.date ? { date: intent.date } : {}) },
+      "calendar-decision:" + await hashValue([owner.userId, intent.requestId]));
+    if (result.status === "decided") return { status: 200, body: { status: "decided", decision: result.detail } };
+    if (result.status === "moved") return { status: 409, body: { status: "moved",
+      current: result.current && { artifactId: result.current.artifactId, revisionId: result.current.revisionId } } };
+    return { status: 422, body: { status: "refused", reason: result.reason } };
   }
 }
 
@@ -116,7 +145,7 @@ export async function handleStudentCalendar(request: Request, sessions: BrowserA
     const session = await readAppSession(token, sessions);
     if (!session) return reply(401);
     if (!mayManageOwnStudentMemory(session) || !session.enabledCapabilities.includes("read-source")) return reply(403);
-    const intent = list.safeParse(await request.json().catch(() => null));
+    const intent = intentSchema.safeParse(await request.json().catch(() => null));
     if (!intent.success) return reply(400);
     if (!calendar || !audit) return reply(503);
     const owner = { tenantId: session.tenantId, userId: session.userId };
@@ -125,7 +154,7 @@ export async function handleStudentCalendar(request: Request, sessions: BrowserA
       if (!live || live.tenantId !== owner.tenantId || live.userId !== owner.userId ||
         !mayManageOwnStudentMemory(live) || !live.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
     };
-    const actionId = "student.calendar.list";
+    const actionId = intent.data.action === "list" ? "student.calendar.list" : "student.calendar.decide";
     const admission = await dispatchAction(session, { actionId, pluginId: "student-calendar", tenantId: owner.tenantId,
       requestId: "calendar:" + await hashValue([owner.userId, intent.data.requestId]), resourceRefs: [], input: intent.data }, {
       id: actionId, capabilities: ["read-source"], manifest: { id: "student-calendar", version: "1", contractVersion: "1",
@@ -134,6 +163,10 @@ export async function handleStudentCalendar(request: Request, sessions: BrowserA
       nonReplayable: true, execute: authorize,
     }, audit, () => new Date().toISOString());
     if (!admission.ok) return reply(admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
+    if (intent.data.action !== "list") {
+      const decided = await calendar.decide(owner, intent.data, authorize);
+      return reply(decided.status, decided.body);
+    }
     return reply(200, await calendar.page(owner, intent.data.cursor, authorize, intent.data.comparisonCursor));
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }
