@@ -9,7 +9,10 @@ const savedNotePin = courseNoteSchema.pick({ courseId: true, noteId: true, revis
 type SavedNote = z.infer<typeof savedNotePin>;
 type Navigation = { kind: "new" } | { kind: "read"; noteId: string } | { kind: "course"; courseId: string }
   | ({ kind: "saved" } & SavedNote);
-export type CourseListState = "ready" | "loading" | "hidden" | "account";
+// "signed-out": the session ended and a sign-in may follow; a typed note is held, not shown, until the sign-in is
+// known. "same-account": that sign-in was verified as the same account (U72), so the held note may come back under the
+// new session's context. "account": a different or unknown account; everything held is discarded.
+export type CourseListState = "ready" | "loading" | "hidden" | "signed-out" | "same-account" | "account";
 const entry = z.object({ note: courseNoteSchema });
 
 export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = fetch) {
@@ -55,6 +58,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   const capture = () => ({ course: committedCourse, context, opened, retry, title: title.value,
     body: body.value, button: save.textContent });
   let parked: ReturnType<typeof capture> | null = null;
+  let signIn: "waiting" | "confirmed" | null = null; // a note parked across a sign-out, and whether its account came back
   let enrolled = new Set<string>();
 
   function clearPending() {
@@ -83,15 +87,22 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   }
   function setCourses(rows: readonly StudentCourse[], state: CourseListState = "ready") {
     enrolled = new Set(rows.map(row => row.id));
-    if ((state === "hidden" || state === "loading") && dirty && context) parked = capture();
-    if (state === "account" || (state === "ready" && !rows.some(row => row.id === parked?.course))) parked = null;
+    if ((state === "hidden" || state === "loading" || state === "signed-out") && dirty && context) { parked = capture(); signIn = null; }
+    if (state === "signed-out" && parked) signIn = "waiting";
+    if (state === "same-account" && signIn === "waiting") signIn = "confirmed";
+    // A list no same-account sign-in confirmed (another tab, another account) never gets a note held across a sign-out.
+    if (state === "account" || (state === "ready" && (signIn === "waiting" || !rows.some(row => row.id === parked?.course)))) {
+      parked = null;
+      signIn = null;
+    }
     clear();
     courses.replaceChildren(new Option("과목 선택", ""));
     for (const row of rows) courses.add(new Option(row.name, row.id));
     section.hidden = !rows.length;
     if (state === "ready" && parked) {
       courses.value = committedCourse = parked.course;
-      context = parked.context;
+      // The new session's course context differs, and the old one would be refused; the list hands out the new one.
+      context = signIn === "confirmed" ? "" : parked.context;
       load();
     }
   }
@@ -182,12 +193,13 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       more.hidden = !cursor;
       fresh.hidden = false;
       status.textContent = list.children.length ? "" : "아직 이 과목에 저장한 노트가 없어요.";
-      if (parked && parked.context === result.context && parked.course === committedCourse) {
+      if (parked && (parked.context === result.context || signIn === "confirmed") && parked.course === committedCourse) {
         ({ opened, retry } = parked);
         title.value = parked.title;
         body.value = parked.body;
         save.textContent = parked.button;
         parked = null;
+        signIn = null;
         form.hidden = false;
         dirty = true;
         status.textContent = "저장하지 않은 초안을 다시 열었어요.";
@@ -198,6 +210,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   function applyNavigation(target: Navigation) {
     clearPending();
     parked = null;
+    signIn = null;
     if (target.kind === "saved") {
       clear();
       courses.value = committedCourse = target.courseId;

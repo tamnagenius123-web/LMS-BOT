@@ -97,8 +97,9 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     if (current !== generation || suspended || doc.hidden) return;
     retry.disabled = false;
     if (result.status !== "ready") {
-      // The editor is already hidden. A failed read cannot establish that the student lost the course.
-      if (result.status !== "unavailable") setNoteCourses?.([], "account");
+      // The editor is already hidden. A failed read cannot establish that the student lost the course. An expired session
+      // holds a typed note until a sign-in says whose it is (U72); any other answer drops it.
+      if (result.status !== "unavailable") setNoteCourses?.([], result.status === "sign_in_required" ? "signed-out" : "account");
       status.textContent = messages[result.status];
       return;
     }
@@ -126,7 +127,7 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     }
     status.replaceChildren(list, time, notices.panel);
   };
-  const clear = (state: "hidden" | "account") => {
+  const clear = (state: "hidden" | "signed-out") => {
     ++generation;
     notices.clear();
     setNoteCourses?.([], state);
@@ -144,7 +145,7 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
   doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) resume(); });
   return {
     refresh,
-    changing() { accountChanging = true; clear("account"); },
+    changing() { accountChanging = true; clear("signed-out"); },
     changed() { accountChanging = false; return refresh(); },
   };
 }
@@ -235,7 +236,8 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
     else if (overview.status === "ready") files?.verified();
     options.onOverview?.(overview);
   });
-  const timetable = mountStudentTimetable(status, retry, fence.read, mountCourseNotes(notes));
+  const noteCourses = mountCourseNotes(notes);
+  const timetable = mountStudentTimetable(status, retry, fence.read, noteCourses);
   const recordingSection = doc.createElement("section");
   recordingSection.className = "live-memory";
   recordingSection.setAttribute("aria-label", "녹음 및 전사");
@@ -262,6 +264,9 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
       const answer = connection.submission()?.answer;
       if (answer && !(answer.state === "connected" && answer.verification.status === "verified")) return;
       changing();
+      // U72: a course note held across the sign-in comes back only for the same account; anything else discards it.
+      // Until the connection says whether the verified answer is the same account, every sign-in counts as another.
+      noteCourses([], "account");
     }
     files?.changed();
     memoryReview.changed();
