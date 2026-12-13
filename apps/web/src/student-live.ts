@@ -52,6 +52,7 @@ import { mountEpisodeHistory } from "./memory/history.js";
 import { mountCourseSearch } from "./memory/course-search.js";
 import { mountNotebookSources } from "./memory/notebooks.js";
 import { mountCourseNotes, type CourseListState } from "./course-notes.js";
+import { mountRecordingFiles } from "./voice/recording-files.js";
 import { mountStudentRecording } from "./voice/recording-mount.js";
 import type { RecordingPorts } from "./voice/recording-coordinator.js";
 
@@ -199,15 +200,22 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
   mountCourseSearch(memory);
   const notes = doc.createElement("section");
   preferences.before(notes);
-  const fence = options.onOverview ? fenceOverview(loadStudentOverview, options.onOverview) : null;
-  const timetable = mountStudentTimetable(status, retry, fence ? fence.read : loadStudentOverview, mountCourseNotes(notes));
+  let files: ReturnType<typeof mountRecordingFiles> | undefined;
+  const fence = fenceOverview(loadStudentOverview, overview => {
+    if (overview.status === "sign_in_required" || overview.status === "forbidden") files?.invalidate();
+    else if (overview.status === "ready") files?.verified();
+    options.onOverview?.(overview);
+  });
+  const timetable = mountStudentTimetable(status, retry, fence.read, mountCourseNotes(notes));
   const recordingSection = doc.createElement("section");
   recordingSection.className = "live-memory";
   recordingSection.setAttribute("aria-label", "녹음 및 전사");
   memory.after(recordingSection);
-  const recording = mountStudentRecording(recordingSection, options.recording);
+  files = options.recording ? undefined : mountRecordingFiles(recordingSection);
+  const recording = files ?? mountStudentRecording(recordingSection, options.recording);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   const connection = mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+    files?.changed();
     memoryReview.changed();
     clearHistory();
     notebooks.changed();
@@ -220,7 +228,7 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
     clearHistory();
     notebooks.changing();
     timetable.changing();
-    fence?.invalidate();
+    fence.invalidate();
     options.onAccount?.("changing");
   });
   void timetable.refresh();

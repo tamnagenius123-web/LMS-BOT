@@ -229,6 +229,84 @@ export interface ModelAssignment {
   costKeyUsdPerMillion: number;
 }
 
+// Owner pin for the SSU BAZE generation route (BK11; owner directive
+// 2026-12-13: "deepseek 최신버전 flash, glm 5.3 flash를 high 사고수준으로").
+// A pin is owner policy and OVERRIDES TIER_BARS explicitly: neither
+// model clears the high bar (deepseek-v4.1-flash II 32.4, glm-5.3-flash
+// II 27.74, both < 45), and the bars themselves stay unchanged for the
+// automatic policy. Every BAZE call sends reasoning_effort "high"
+// whatever the task tier; the tier only picks the model. Speech is not
+// pinned here: BAZE serves no lecture-stt.
+// `requestCapHonored` is measured (2026-12-13): deepseek-v4.1-flash
+// stops at max_tokens (reasoning included); glm-5.3-flash ignores both
+// max_tokens and max_completion_tokens, so its admission bound must use
+// the model card's max_output_tokens instead of the request bound.
+// `reasoningHeadroomTokens`: at reasoning_effort high, reasoning tokens
+// are inside completion_tokens and deepseek stops at max_tokens, so a
+// caller's text budget alone can be spent entirely on reasoning
+// (measured: 40/40 reasoning, empty reply). The port sends max_tokens =
+// the caller's budget + this headroom and counts both in admission.
+// Measured reasoning shares on 2026-12-13: 89 of 573, 102 of 112, 26 of
+// 29, 561 of 562 (glm, uncapped). 4096 covers them with margin at about
+// US$0.005 of extra admission bound on deepseek.
+export interface BazeOwnerPinModel {
+  modelId: string;
+  requestCapHonored: boolean;
+  cardMaxOutputTokens: number;
+}
+
+export interface BazeOwnerPin {
+  route: "ssu-baze";
+  reasoningEffort: "high";
+  reasoningHeadroomTokens: number;
+  tierModels: Readonly<Record<DifficultyTier, string>>;
+  models: readonly BazeOwnerPinModel[];
+  overridesTierBars: true;
+}
+
+export const BAZE_OWNER_PIN: BazeOwnerPin = {
+  route: "ssu-baze",
+  reasoningEffort: "high",
+  reasoningHeadroomTokens: 4096,
+  tierModels: { low: "glm-5.3-flash", medium: "deepseek-v4.1-flash", high: "deepseek-v4.1-flash" },
+  models: [
+    { modelId: "deepseek-v4.1-flash", requestCapHonored: true, cardMaxOutputTokens: 384_000 },
+    { modelId: "glm-5.3-flash", requestCapHonored: false, cardMaxOutputTokens: 131_072 },
+  ],
+  overridesTierBars: true,
+};
+
+export interface OwnerPinnedAssignment {
+  status: "owner_pinned";
+  assignment: ModelAssignment;
+  bar: number;
+  clearsBar: boolean;
+  reason: string;
+}
+
+// Resolves the BAZE owner pin for one tier against the catalog. The
+// result always names the bar and whether the pinned model clears it,
+// so an override is a visible policy outcome, never a silent change of
+// the bar. Refuses (null) when the pinned model is not a priced,
+// AA-measured catalog entry on the BAZE route.
+export function resolveBazeOwnerPin(
+  catalog: readonly ModelCatalogEntry[], tier: DifficultyTier,
+): OwnerPinnedAssignment | null {
+  const modelId = BAZE_OWNER_PIN.tierModels[tier];
+  const entry = catalog.find(e => e.route === "ssu-baze" && e.modelId === modelId);
+  const cost = entry ? costKeyUsdPerMillion(entry) : null;
+  if (!entry || entry.aa === null || cost === null) return null;
+  const bar = TIER_BARS[tier], ii = entry.aa.intelligenceIndex, clearsBar = ii >= bar;
+  return {
+    status: "owner_pinned",
+    assignment: { route: "ssu-baze", modelId, tier, effort: BAZE_OWNER_PIN.reasoningEffort, intelligenceIndex: ii, costKeyUsdPerMillion: cost },
+    bar, clearsBar,
+    reason: clearsBar
+      ? `owner pin ${modelId} clears the ${tier} bar (II ${ii} >= ${bar})`
+      : `owner pin ${modelId} overrides the ${tier} bar (II ${ii} < ${bar}); the bar is unchanged for automatic assignment`,
+  };
+}
+
 export type AssignmentResult =
   | { status: "assigned"; assignment: ModelAssignment }
   // No candidate cleared the tier bar. The strongest measured, priced
