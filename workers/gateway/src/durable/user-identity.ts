@@ -3,8 +3,8 @@ import { currentAppSession } from "../browser-auth.js";
 import { isAppTenant } from "./authority-scope.js";
 import type { UserRuntimeStubLike } from "./user-runtime-do.js";
 
-type RuntimeFences = Pick<UserRuntimeStubLike, "setSessionFence" | "revokeSessionFences">;
-type IdentityStub = Pick<UserIdentityAuthority, "bind" | "beginConnection" | "readSession" | "putSession" | "revokeOwnerSessions">;
+type RuntimeFences = Pick<UserRuntimeStubLike, "setSessionFence" | "revokeSessionFences" | "revokeSessionFence">;
+type IdentityStub = Pick<UserIdentityAuthority, "bind" | "beginConnection" | "readSession" | "putSession" | "revokeOwnerSessions" | "revokeSession">;
 export interface UserIdentityNamespace {
   idFromName(name: string): { toString(): string };
   get(id: { toString(): string }): IdentityStub;
@@ -73,6 +73,17 @@ export class UserIdentityAuthority {
 
   revokeOwnerSessions(tenantId: string, userId: string, expectedEpoch?: number): Promise<number> {
     return this.serialize(() => this.revokeSessions(tenantId, userId, expectedEpoch));
+  }
+
+  /** Signs one browser out (DP04.32): its fence first (fail closed: the row stays live until a retry succeeds), then its
+   *  row, kept as a tombstone so the digest can never be regranted. No epoch bump: the owner's other devices stay in. */
+  revokeSession(tenantId: string, digest: string): Promise<void> {
+    return this.serialize(async () => {
+      this.validateDigest(digest);
+      if (!await this.owner(tenantId)) throw new Error("identity unavailable");
+      await this.runtime.revokeSessionFence(digest);
+      this.sql.run("UPDATE identity_sessions SET revoked = 1 WHERE digest = ?", digest);
+    });
   }
 
   private async bindOwner(tenantId: string, userId: string): Promise<number> {
