@@ -16,6 +16,11 @@ const refusal: Record<string, string> = {
   recording_unavailable: "저장된 녹음을 찾지 못했어요.",
 };
 
+interface Reply {
+  reason?: string; replayed?: boolean;
+  occurrence?: { courseKey?: string; date?: string; dayOfWeek?: Weekday; meetings?: { periodText: string }[] };
+}
+
 export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch) {
   const doc = root.ownerDocument;
   const group = doc.createElement("fieldset"); group.setAttribute("data-recording-attribution", "");
@@ -29,8 +34,9 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
   group.append(legend, course, date, days, submit, status);
   root.append(group);
 
-  let recording: ArtifactRef | undefined, courses: Course[] = [], operation: AbortController | undefined;
-  const ready = () => !!recording && !!course.value && !!date.value;
+  // One saved file, or every saved segment of one live recording: all get the same course meeting.
+  let recordings: readonly ArtifactRef[] = [], courses: Course[] = [], operation: AbortController | undefined;
+  const ready = () => recordings.length > 0 && !!course.value && !!date.value;
   function paint(message: string, editable: boolean) {
     status.textContent = message;
     course.disabled = date.disabled = !editable;
@@ -62,36 +68,46 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
     } catch { if (!op.signal.aborted) paint("과목 목록을 불러오지 못했어요.", false); }
   }
   async function attribute() {
-    if (!recording || !ready()) return;
+    if (!ready()) return;
     if (offline()) { paint("오프라인이에요. 연결되면 다시 시도해 주세요.", true); return; }
-    const op = operation = new AbortController();
+    const op = operation = new AbortController(), targets = recordings, total = targets.length;
+    // A retry resends every segment: the route replays ones it already attributed.
+    const partial = (done: number) => total > 1 && done > 0 ? ` (${total}개 구간 중 ${done}개 지정됨)` : "";
     paint("수업을 지정하고 있어요.", false);
+    let body: Reply | null = null, replayed = true, done = 0;
     try {
-      const response = await send("/api/student/recordings/attribute", { method: "POST", credentials: "same-origin",
-        cache: "no-store", headers: { "content-type": "application/json" }, signal: op.signal,
-        body: JSON.stringify({ recording, selection: { courseKey: course.value, date: date.value } }) });
-      if (op.signal.aborted) return;
-      const body = await response.json().catch(() => null);
-      if (op.signal.aborted) return;
-      if (response.status === 401 || response.status === 403) { paint("다시 로그인한 뒤 지정해 주세요.", false); return; }
-      if (!response.ok) { paint(refusal[body?.reason] ?? "수업을 지정하지 못했어요.", true); return; }
+      for (const recording of targets) {
+        const response = await send("/api/student/recordings/attribute", { method: "POST", credentials: "same-origin",
+          cache: "no-store", headers: { "content-type": "application/json" }, signal: op.signal,
+          body: JSON.stringify({ recording, selection: { courseKey: course.value, date: date.value } }) });
+        if (op.signal.aborted) return;
+        body = await response.json().catch(() => null);
+        if (op.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) { paint("다시 로그인한 뒤 지정해 주세요." + partial(done), false); return; }
+        if (!response.ok) { paint((refusal[body?.reason ?? ""] ?? "수업을 지정하지 못했어요.") + partial(done), true); return; }
+        replayed &&= body?.replayed === true; done++;
+      }
       const name = courses.find(item => item.id === body?.occurrence?.courseKey)?.name ?? "";
-      const periods = (body?.occurrence?.meetings ?? []).map((m: { periodText: string }) => m.periodText).join(", ");
-      const when = `${body?.occurrence?.date} (${dayName[body?.occurrence?.dayOfWeek as Weekday] ?? ""}) ${periods}`.trim();
-      paint(`${name} ${when} 수업으로 ${body?.replayed ? "이미 지정돼 있어요." : "지정했어요."}`, false);
-    } catch { if (!op.signal.aborted) paint("수업 지정을 확인하지 못했어요.", true); }
+      const periods = (body?.occurrence?.meetings ?? []).map(m => m.periodText).join(", ");
+      const when = `${body?.occurrence?.date} (${(body?.occurrence?.dayOfWeek ? dayName[body.occurrence.dayOfWeek] : "")}) ${periods}`.trim();
+      paint(`${name} ${when} 수업으로 ${replayed ? "이미 지정돼 있어요." : "지정했어요."}` + (total > 1 ? ` (${total}개 구간)` : ""), false);
+    } catch { if (!op.signal.aborted) paint("수업 지정을 확인하지 못했어요." + partial(done), true); }
   }
   course.addEventListener("change", () => paint(status.textContent ?? "", true));
   date.addEventListener("change", () => paint(status.textContent ?? "", true));
   submit.addEventListener("click", () => { if (!submit.disabled) void attribute(); });
 
   function hide() {
-    operation?.abort(); operation = undefined; recording = undefined; courses = [];
+    operation?.abort(); operation = undefined; recordings = []; courses = [];
     course.replaceChildren(); date.value = ""; group.hidden = true; paint("", false);
   }
   hide();
   return {
-    show(saved: ArtifactRef) { hide(); recording = saved; group.hidden = false; void load(); },
+    show(saved: ArtifactRef | readonly ArtifactRef[]) {
+      hide(); recordings = Array.isArray(saved) ? [...saved] : [saved as ArtifactRef];
+      if (!recordings.length) return;
+      group.hidden = false; void load();
+    },
     hide,
   };
 }

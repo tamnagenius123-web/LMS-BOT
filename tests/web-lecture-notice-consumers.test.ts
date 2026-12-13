@@ -35,7 +35,7 @@ test("stored comparisons join the inbox and board tray without replacing origina
   assert.equal(value.inbox.length, 4); assert.equal(value.board.tray.length, 4);
   assert.equal(value.inboxRead?.count, null, "original cursor still makes the original total unknown");
   const html = studentInboxHtml(value);
-  assert.match(html, /영상에서만 언급된 날짜/); assert.match(html, /2026-12-02T01:00:00Z/);
+  assert.match(html, /영상에서만 언급된 날짜/); assert.match(html, /12\/2\(수\) 10:00 기준/); // DP04.5 #962: KST wording, never the raw ISO
   assert.match(html, /00:12–00:18/); assert.match(html, /비교 대기/); assert.match(html, /전사 시각 미확인/);
   assert.match(html, /서면 공지에 같은 날짜 있음/); assert.match(html, /&lt;img/); assert.doesNotMatch(html, /<img|동일한 행사/);
   assert.equal((html.match(/data-student-inbox-source=/g) ?? []).length, 1, "only written originals use the existing body dialog");

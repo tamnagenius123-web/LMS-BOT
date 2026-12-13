@@ -80,7 +80,8 @@ export function agentState(m: ViewModel): AgentState {
   if (m.source !== "live") return { tone: "ok", word: "제안 가능", reason: a.reason };
   if (m.loading || a.state === "loading") return { tone: "checking", word: "확인 중", reason: a.reason || "에이전트 상태를 확인하고 있어요" };
   if (a.state === "ok") return { tone: "ok", word: "제안 요청 가능", reason: a.reason };
-  return { tone: "unavailable", word: "연결 전", reason: a.reason };
+  // core says which: generation read but not ready (준비 전) or no agent read at all (연결 전); the word follows it
+  return { tone: "unavailable", word: /준비 전/.test(a.reason) ? "준비 전" : "연결 전", reason: a.reason };
 }
 
 /** What the agent is doing right now, from the model (never a made-up transcription); the ⌘J panel's 지금 line. */
