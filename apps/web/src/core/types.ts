@@ -577,6 +577,8 @@ export interface AppContext {
   ui: {
     announce(message: string): void;
     renderStudyDrafts?(host: HTMLElement): boolean;
+    /** SK06.1: live only. Renders the cold-start next-study list into `host` and returns its disposer; false in preview. */
+    renderNextStudy?(host: HTMLElement): false | (() => void);
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */
     renderReadback(host: HTMLElement): void;
     /** Resolved theme after system preference. */
