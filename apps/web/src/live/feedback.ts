@@ -29,14 +29,15 @@ export async function sendRating(submission: RatingSubmission, fetcher: typeof f
   } catch { return "unavailable"; }
 }
 
-// The student's current study drafts that carry the run that built them.
-export async function loadRatableDrafts(fetcher: typeof fetch = fetch): Promise<RatableDraft[]> {
+// The student's current study drafts that carry the run that built them. null when the list could not be read: an
+// unknown is never reported as "nothing to rate" (DP04.9).
+export async function loadRatableDrafts(fetcher: typeof fetch = fetch): Promise<RatableDraft[] | null> {
   try {
     const response = await post("/api/student/study-drafts", { action: "list", requestId: "rating-" + crypto.randomUUID() }, fetcher);
-    if (!response.ok) return [];
+    if (!response.ok) return null;
     const drafts = (await response.json() as { drafts?: unknown }).drafts;
-    if (!Array.isArray(drafts)) return [];
+    if (!Array.isArray(drafts)) return null;
     return drafts.flatMap(d => typeof d?.title === "string" && typeof d?.runId === "string" && d.runId
       ? [{ title: d.title, runId: d.runId }] : []);
-  } catch { return []; }
+  } catch { return null; }
 }
