@@ -51,13 +51,16 @@ function mediaBinding(objects: MemoryObjectStore, scripted: Record<string, (e: E
     return mediaService.fetch(request, { OBJECTS: objects, AUDIT: audit });
   } } };
 }
+// LV10: the student's timetable lists the synthetic course, so its video may be advanced.
+const overview = { async readOverview() { return { ...owner, status: "ready", updatedAt: null,
+  courses: [{ id: target.courseKey, name: "합성 과목", schedule: null, room: null }] }; } };
 const ref = (artifactId: string): ArtifactRef => ({ tenantId: owner.tenantId, artifactId, revisionId: "r-" + artifactId });
 
 test("a collected video item resolves for real and stops at the unbound runtime host; other items start nothing", async () => {
   const objects = new MemoryObjectStore();
   const { receipt, video } = await collect(objects);
   const media = mediaBinding(objects);
-  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt);
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { overview });
   await pipeline.run(authority, authorize, receipt);
   assert.deepEqual(media.calls, ["media-resolve.resolve"], "only the video item reaches media, once");
   const cursor = await pipeline.read(owner, video);
@@ -89,7 +92,7 @@ test("with a host bound, the cursor walks every step to the stitched transcript"
     "media-stitch.stitch": e => { seen.push(e.input); return { status: "complete", transcript: ref("transcript") }; },
   });
   const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt,
-    { host, speechProfile: { id: "synthetic-profile" } as never });
+    { host, speechProfile: { id: "synthetic-profile" } as never, overview });
   await pipeline.run(authority, authorize, receipt);
   assert.deepEqual(hostCalls, ["media-download.prepare", "media-download.complete", "media-audio.extract"]);
   assert.deepEqual(media.calls, ["media-resolve.resolve", "media-transcribe.transcribe", "media-stitch.stitch"]);
@@ -114,7 +117,7 @@ test("a budget wait maps to the OR05 waiting_budget state and resumes on a later
       : { status: "waiting_budget", bundle: ref("bundle"), chunks: [], accountedUSD: 0, reason: "daily cap reached" },
     "media-stitch.stitch": () => ({ status: "complete", transcript: ref("transcript") }),
   });
-  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: { id: "p" } as never });
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: { id: "p" } as never, overview });
   await pipeline.run(authority, authorize, receipt);
   const waiting = await pipeline.read(owner, video);
   assert.deepEqual([waiting?.step, waiting?.state, waiting?.reason], ["transcribe", "waiting_budget", "waiting_budget: daily cap reached"]);
@@ -129,13 +132,13 @@ test("an unbound media action blocks instead of failing, and a refused dispatch 
   const objects = new MemoryObjectStore();
   const { receipt, video } = await collect(objects);
   const unbound = { fetch: async () => Response.json({ ok: false, code: "worker_unavailable" }, { status: 503 }) };
-  const pipeline = new LectureMediaPipeline(objects, unbound, async () => receipt);
+  const pipeline = new LectureMediaPipeline(objects, unbound, async () => receipt, { overview });
   await pipeline.run(authority, authorize, receipt);
   assert.deepEqual([(await pipeline.read(owner, video))?.state, (await pipeline.read(owner, video))?.reason],
     ["blocked_source", "media-resolve.resolve: worker_unavailable"]);
   const objects2 = new MemoryObjectStore();
   const second = await collect(objects2);
   const refused = { fetch: async () => Response.json({ ok: false, code: "forbidden" }, { status: 403 }) };
-  await new LectureMediaPipeline(objects2, refused, async () => second.receipt).run(authority, authorize, second.receipt);
+  await new LectureMediaPipeline(objects2, refused, async () => second.receipt, { overview }).run(authority, authorize, second.receipt);
   assert.equal((await new LectureMediaPipeline(objects2, refused, async () => null).read(owner, second.video))?.state, "failed");
 });

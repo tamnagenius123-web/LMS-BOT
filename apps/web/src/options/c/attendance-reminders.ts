@@ -1,0 +1,128 @@
+// Option C 「크롬」 — 오늘 · 출석·마감 알림 (U33a, F3-R14): the student's in-service reminders and the windows that
+// schedule them. With no window set, the pane says no reminder is scheduled (the spec gives no default). A row reminds;
+// it never acts: an attended item has no row, an unconfirmed one names its status as not confirmed. A row is recorded as
+// shown when painted and as acknowledged by 확인했어요. An expired session shows the shared DP04.27 block and keeps the
+// window edits in memory for the same button. Live only, in its own host, built once per Today build.
+import type { ReminderReceipt, ReminderWindow } from "../../../../../packages/contracts/src/attendance-reminder.js";
+import { markReminder, readReminders, type ReminderRead } from "../../live/attendance-reminders.js";
+import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
+import { esc, statusTag } from "./kit.js";
+
+const STYLE = `
+.rm-pane{margin:0 0 16px;padding:12px 16px;overflow-wrap:anywhere;word-break:keep-all}
+.rm-pane ul{list-style:none;margin:8px 0 0;padding:0}
+.rm-pane .rm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line,#d9dce3)}
+.rm-pane .rm-row .grow{flex:1 1 240px;min-width:0}
+.rm-pane .rm-win{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}
+.rm-pane label{display:flex;flex-direction:column;gap:2px;font-size:.85rem}
+.rm-pane button,.rm-pane select,.rm-pane input{min-height:44px}
+.rm-pane input{width:7em}
+`;
+
+const KIND = { attendance: "출석", deadline: "마감" } as const;
+const DAY = ["일", "월", "화", "수", "목", "금", "토"];
+const lead = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}일 전` : minutes % 60 === 0 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
+function due(r: ReminderReceipt["reminder"]): string {
+  const [date = "", time = ""] = r.dueAt.split("T");
+  const d = new Date(date + "T00:00:00Z");
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DAY[d.getUTCDay()]})${r.dueTimeStated ? " " + time.slice(0, 5) : " · 시간 미기재"} 마감`;
+}
+
+/** The row's words. An attendance reminder names the observed state; unconfirmed is never worded as attended or absent. */
+export function reminderWords(r: ReminderReceipt["reminder"], courseName: (key: string) => string): string {
+  const what = r.kind === "deadline" ? "마감 알림"
+    : r.attendanceState === "not-attended" ? "출석 알림 · 결석으로 표시되어 있어요" : "출석 알림 · 출석 미확인 (출석 표시를 확인하지 못했어요)";
+  return `${what} · ${courseName(r.courseKey)} · ${due(r)} · ${lead(r.leadMinutes)} 알림`;
+}
+
+export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (key: string) => string; fetcher?: typeof fetch }) {
+  if (!document.getElementById("c-rm-style")) {
+    const style = document.createElement("style"); style.id = "c-rm-style"; style.textContent = STYLE; document.head.append(style);
+  }
+  const fetcher = o.fetcher ?? fetch;
+  let draft: ReminderWindow[] | null = null, read: ReminderRead | "checking" = "checking", expired = false;
+  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="sess-row"><h2 class="t-ui grow" id="c-rm-h">출석·마감 알림</h2>
+    <span class="t-cap muted">알림만 보여 줘요 · 출석 처리는 하지 않아요</span></div><div data-rm-body></div><div data-rm-expired></div>
+    <div data-rm-windows></div></section>`;
+  const body = host.querySelector<HTMLElement>("[data-rm-body]")!, windowsHost = host.querySelector<HTMLElement>("[data-rm-windows]")!;
+  const expiredHost = host.querySelector<HTMLElement>("[data-rm-expired]")!;
+  bindSignIn(expiredHost);
+
+  const paintExpired = () => { expiredHost.innerHTML = expired ? EXPIRED_HTML : ""; };
+  function paintBody() {
+    if (read === "checking") { body.innerHTML = `<p class="t-cap" role="status">${statusTag("run", "확인 중")}</p>`; return; }
+    if (read.status !== "ready") { body.innerHTML = read.status === "expired" ? "" : `<p class="t-cap muted">지금은 알림을 확인할 수 없어요.</p>`; return; }
+    if (!read.setting.windows.length) { body.innerHTML = `<p class="t-cap" data-rm-none>알림 시간을 정하지 않아 예약된 알림이 없어요. 아래에서 알림 시간을 정해 주세요.</p>`; return; }
+    if (!read.receipts.length) { body.innerHTML = `<p class="t-cap muted" data-rm-empty>지금 알릴 것이 없어요.</p>`; return; }
+    body.innerHTML = `<ul aria-label="알림">${read.receipts.map(r => `<li class="rm-row" data-rm-key="${esc(r.reminder.key)}">
+      <span class="grow">${esc(reminderWords(r.reminder, o.courseName))}</span>${r.acknowledgedAt
+        ? statusTag("ok", "확인함") : `<button type="button" class="btn btn-sm" data-rm-ack="${esc(r.reminder.key)}">확인했어요</button>`}</li>`).join("")}</ul>`;
+  }
+  function paintWindows() {
+    const ready = read !== "checking" && read.status === "ready";
+    if (!ready && !draft) { windowsHost.innerHTML = ""; return; }
+    const list = draft ?? (read !== "checking" && read.status === "ready" ? [...read.setting.windows] : []);
+    draft ??= list;
+    windowsHost.innerHTML = `<h3 class="t-ui">알림 시간</h3>${list.length ? `<ul aria-label="알림 시간">${list.map((w, i) =>
+      `<li class="rm-row"><span class="grow">${KIND[w.kind]} ${lead(w.leadMinutes)}</span><button type="button" class="btn btn-ghost btn-sm" data-rm-drop="${i}" aria-label="${KIND[w.kind]} ${lead(w.leadMinutes)} 빼기">빼기</button></li>`).join("")}</ul>`
+      : `<p class="t-cap muted">정한 알림 시간이 없어요.</p>`}
+      <div class="rm-win"><label>종류<select data-rm-kind><option value="deadline">마감</option><option value="attendance">출석</option></select></label>
+      <label>몇 시간 전<input type="number" inputmode="numeric" min="1" max="720" step="1" data-rm-hours></label>
+      <button type="button" class="btn btn-ghost" data-rm-add>추가</button><button type="button" class="btn" data-rm-save>저장</button></div>
+      <p class="t-cap muted" role="status" data-rm-note></p>`;
+  }
+  const paint = () => { paintBody(); paintExpired(); paintWindows(); };
+  const note = (text: string) => { const n = windowsHost.querySelector<HTMLElement>("[data-rm-note]"); if (n) n.textContent = text; };
+
+  async function load(command: Parameters<typeof readReminders>[0]) {
+    const next = await readReminders(command, fetcher);
+    expired = next.status === "expired";
+    if (next.status === "ready") { read = next; if (command.action === "set-windows") draft = null; }
+    else if (read === "checking" || command.action === "list") read = next;
+    paint();
+    if (next.status !== "ready") return next.status;
+    for (const r of next.receipts) if (!r.shownAt) void markReminder({ action: "shown", key: r.reminder.key }, fetcher);
+    return "ready";
+  }
+
+  host.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
+    if (!target) return;
+    if (target.dataset.rmAck) {
+      const key = target.dataset.rmAck;
+      target.setAttribute("disabled", "");
+      void markReminder({ action: "acknowledge", key }, fetcher).then(result => {
+        expired = result === "expired";
+        if (typeof result === "object" && read !== "checking" && read.status === "ready") {
+          read = { ...read, receipts: read.receipts.map(r => r.reminder.key === key ? result : r) };
+        }
+        paintBody(); paintExpired();
+        if (result === "unavailable") body.insertAdjacentHTML("beforeend", `<p class="t-cap muted" role="status">확인을 저장하지 못했어요. 다시 눌러 주세요.</p>`);
+        host.querySelector<HTMLElement>(`[data-rm-key="${CSS.escape(key)}"] [data-rm-ack], [data-rm-key="${CSS.escape(key)}"] .tag`)?.focus?.();
+      });
+      return;
+    }
+    if (target.dataset.rmDrop !== undefined && draft) { draft.splice(Number(target.dataset.rmDrop), 1); paintWindows(); windowsHost.querySelector<HTMLElement>("[data-rm-add]")?.focus(); return; }
+    if (target.hasAttribute("data-rm-add") && draft) {
+      const kind = windowsHost.querySelector<HTMLSelectElement>("[data-rm-kind]")!.value as ReminderWindow["kind"];
+      const hours = Number(windowsHost.querySelector<HTMLInputElement>("[data-rm-hours]")!.value);
+      if (!Number.isInteger(hours) || hours < 1 || hours > 720) { note("1부터 720 사이의 시간을 넣어 주세요."); return; }
+      if (draft.length >= 8) { note("알림 시간은 8개까지 정할 수 있어요."); return; }
+      if (!draft.some(w => w.kind === kind && w.leadMinutes === hours * 60)) draft.push({ kind, leadMinutes: hours * 60 });
+      paintWindows(); note("추가했어요. 저장을 눌러야 적용돼요."); windowsHost.querySelector<HTMLElement>("[data-rm-save]")?.focus();
+      return;
+    }
+    if (target.hasAttribute("data-rm-save") && draft) {
+      target.setAttribute("disabled", "");
+      void load({ action: "set-windows", windows: draft }).then(status => {
+        if (status === "ready") note("알림 시간을 저장했어요.");
+        else if (status === "unavailable") note("저장하지 못했어요. 다시 눌러 주세요.");
+        windowsHost.querySelector<HTMLElement>("[data-rm-save]")?.removeAttribute("disabled");
+      });
+    }
+  });
+
+  paint();
+  void load({ action: "list" });
+  return { refresh: () => void load({ action: "list" }) };
+}

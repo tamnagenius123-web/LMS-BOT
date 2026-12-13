@@ -10,8 +10,10 @@ import type { ProductTaskState } from "../../../packages/core/src/harness/task-g
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
+import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { CollectedSourceQueue } from "./collected-source-queue.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
+import { readbackSchema, type GatewayEnv as OverviewEnv } from "./student-overview.js";
 
 // LV02 — the gateway driver of the F3 lecture pipeline (docs/design/F3_LECTURE_VIDEO_PIPELINE.md §3).
 // A committed video item gets one cursor per item revision. Each call advances one step by
@@ -42,6 +44,9 @@ const OUTCOME: Readonly<Record<string, ProductTaskState>> = {
   waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed",
 };
 const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget"];
+/** LV10 (F2-R1): a cursor whose course the timetable no longer lists. Parked, never deleted; it runs again if the course returns. */
+export const OFF_TIMETABLE = "course not on the timetable";
+const parkedOffTimetable = (cursor: LecturePipelineCursor) => cursor.state === "blocked_source" && cursor.reason === OFF_TIMETABLE;
 const MAX_STEPS_PER_VISIT = LECTURE_STEPS.length;
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
@@ -50,7 +55,9 @@ export class LectureMediaPipeline {
   private readonly queue: CollectedSourceQueue;
   constructor(private readonly objects: ObjectStorePort, private readonly media: CollectorBindingLike,
     latestReceipt: (owner: Owner) => Promise<StudentCollectionResult | null>,
-    private readonly options: { host?: MediaHostPort; speechProfile?: SpeechProfile } = {}) {
+    private readonly options: { host?: MediaHostPort; speechProfile?: SpeechProfile;
+      /** LV10: the student's timetable read model. Without it nothing is dispatched. */
+      overview?: NonNullable<OverviewEnv["STUDENT_OVERVIEW"]> } = {}) {
     this.vault = new VaultStore(objects);
     this.queue = new CollectedSourceQueue("student-lecture-media", objects, this.vault, latestReceipt);
   }
@@ -90,7 +97,7 @@ export class LectureMediaPipeline {
     for (const key of page.keys) {
       const row = await this.objects.get(key);
       const cursor = row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
-      if (!cursor || cursor.tenantId !== owner.tenantId || !RESUMABLE.includes(cursor.state)) continue;
+      if (!cursor || cursor.tenantId !== owner.tenantId || !(RESUMABLE.includes(cursor.state) || parkedOffTimetable(cursor))) continue;
       await authorize();
       await this.advance(authority, cursor);
     }
@@ -106,17 +113,41 @@ export class LectureMediaPipeline {
 
   /** One step: dispatch the step's action, map its outcome, persist the cursor (compare-and-swap). */
   async advance(authority: StudentCollectionAuthority, cursor: LecturePipelineCursor): Promise<LecturePipelineCursor> {
-    if (!RESUMABLE.includes(cursor.state)) return cursor;
-    const target = LECTURE_STEP_HOST[cursor.step] === "media-worker" ? this.media : this.options.host;
+    const parked = parkedOffTimetable(cursor);
+    if (!RESUMABLE.includes(cursor.state) && !parked) return cursor;
+    // LV10: the course must be on the student's timetable right before any step is sent (a paid one included).
+    const listed = await this.onTimetable(cursor, cursor.item);
+    if (listed === null) return cursor; // the timetable is unreadable: send nothing, try again on a later run
+    if (!listed && parked) return cursor;
+    const live: LecturePipelineCursor = parked ? { ...cursor, state: "running", reason: null } : cursor;
+    const target = LECTURE_STEP_HOST[live.step] === "media-worker" ? this.media : this.options.host;
     let next: LecturePipelineCursor;
-    if (!target) next = { ...cursor, state: "blocked_source", reason: "runtime host not bound" };
-    else if (cursor.step === "transcribe" && !this.options.speechProfile)
-      next = { ...cursor, state: "blocked_source", reason: "speech profile not configured" };
-    else next = this.outcome(cursor, await this.dispatch(target, authority, cursor));
+    if (!listed) next = { ...cursor, state: "blocked_source", reason: OFF_TIMETABLE };
+    else if (!target) next = { ...live, state: "blocked_source", reason: "runtime host not bound" };
+    else if (live.step === "transcribe" && !this.options.speechProfile)
+      next = { ...live, state: "blocked_source", reason: "speech profile not configured" };
+    else next = this.outcome(live, await this.dispatch(target, authority, live));
     const key = await this.cursorKey(cursor, cursor.item);
     const stored = await this.objects.get(key);
     if (!stored || JSON.stringify(JSON.parse(new TextDecoder().decode(stored.body))) !== JSON.stringify(cursor)) return cursor;
     return await this.objects.putIfMatch(key, bytes(next), stored.etag) ? next : cursor;
+  }
+
+  /** LV10: true when the item's course is on the ready timetable, false when it is not, null when that is not known. */
+  private async onTimetable(owner: Owner, item: ArtifactRef): Promise<boolean | null> {
+    const overview = this.options.overview;
+    if (!overview) return null;
+    let raw: unknown;
+    try { raw = await overview.readOverview(owner.tenantId, owner.userId); } catch (error) {
+      if (error instanceof AuthorityChanged) throw error;
+      return null;
+    }
+    const view = readbackSchema.safeParse(raw);
+    if (!view.success || view.data.status !== "ready" || view.data.tenantId !== owner.tenantId || view.data.userId !== owner.userId) return null;
+    const stored = await this.vault.readRevision(item);
+    if (stored?.kind !== "RawItem") return null;
+    const courseKey = (stored.data as RawItem).courseKey;
+    return view.data.courses.some(course => course.id === courseKey);
   }
 
   private async dispatch(target: CollectorBindingLike, authority: StudentCollectionAuthority, cursor: LecturePipelineCursor) {
