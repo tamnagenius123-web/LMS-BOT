@@ -39,6 +39,17 @@ const GROUPS = {
     never: /최근 제안 작업 0건/, honest: /./ },
   study: { paths: ["/api/student/study-drafts"], views: ["notes", "today"], empty: () => ({ drafts: [], cursor: null }),
     never: /복습 노트 0개/, honest: /./ },
+  // The timetable: a failed read never shows a counted timetable; an empty one says there are no courses.
+  overview: { paths: ["/api/student/overview"], views: ["today", "courses", "calendar"],
+    empty: () => ({ status: "ready", courses: [], updatedAt: null }),
+    never: /시간표 [1-9]\d*과목/, honest: /시간표|과목|못했어요|모름|로그인|권한|오프라인/ },
+  // The connection: an unreadable state is never shown as connected; empty-but-valid is an unconnected account.
+  connection: { paths: ["/api/student/connection"], views: ["settings", "today"],
+    empty: () => ({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null },
+      collection: { status: "not_started", reason: null }, updatedAt: null }),
+    never: /계정이 연결되어 있어요/, honest: /확인하지 못했어요|연결|로그인|모름|오프라인/ },
+  aiKey: { paths: ["/api/student/ai-key*"], views: ["settings"], empty: () => ({ status: "none" }),
+    never: /키가 연결됐어요|크레딧 \d/, honest: /키|게이트웨이|확인할 수 없|로그인|오프라인/ },
 };
 const groups = flag("groups", Object.keys(GROUPS).join(",")).split(","), modes = flag("modes", FAILURE_MODES.join(",")).split(",");
 
