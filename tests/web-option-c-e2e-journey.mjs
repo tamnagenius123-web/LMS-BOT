@@ -365,18 +365,32 @@ export async function closeGate(page) {
   const close = page.locator("#lms-onboarding .lms-gate__close").filter({ visible: true }).first();
   if (await close.count()) { await close.click(); await page.locator("#lms-onboarding .lms-gate__scrim").filter({ visible: true }).waitFor({ state: "detached", timeout: 3000 }).catch(() => {}); }
 }
-/** DP04.27 target: 다시 로그인 opens a sign-in the student can complete in place (a visible, reachable password field). */
+/** DP04.39: 다시 로그인 opens the connection gate above whatever holds the student's work, re-read (a password field
+ *  offered), on top (the field is the element at its own centre) and holding keyboard focus. Returns the gate. */
 async function reachableSignIn(page, from) {
-  await from.getByRole("button", { name: "다시 로그인", exact: true }).click();
-  const field = page.getByLabel("비밀번호", { exact: true }).filter({ visible: true }).first();
+  const again = from.getByRole("button", { name: "다시 로그인", exact: true });
+  await again.focus(); await page.keyboard.press("Enter");
+  const gate = page.locator(".lms-gate[role=dialog]").filter({ visible: true }).first();
+  const field = gate.getByLabel(/비밀번호/).first();
   await field.waitFor({ timeout: 4000 });
   const onTop = await field.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === el || el.contains(hit)); });
   assert.ok(onTop, "the password field is covered");
+  await page.waitForFunction(() => !!document.activeElement?.closest(".lms-gate"), null, { timeout: 3000 });
+  return { gate, field };
 }
-/** The targets every ended session shares: the same browser can sign in again at once, into the same account. */
-async function afterEndedSession({ s, target, origin, owner }) {
-  const stale = await cookieOf(s.context, origin);
-  await target("DP04.39", "expiry: the first sign-in after the server ended the session succeeds. Repro: POST /api/student/sign-out {scope:\"this\"} with the browser's cookie → 200; POST /api/student/connect {loginId, password} with that same cookie → 401 {status:\"sign_in_required\"} (and set-cookie clears it); the same connect without the cookie → 200", async () => {
+/** One student submit in the gate (the login id is filled when the gate left it empty); waits for its connect reply. */
+async function submitSignIn(page, { gate, field }, password) {
+  await field.fill(password);
+  const id = gate.getByLabel(/아이디|학번/).first();
+  if (await id.inputValue().catch(() => "") === "") await id.fill("synthetic-student");
+  const [r] = await Promise.all([page.waitForResponse(x => new URL(x.url()).pathname === "/api/student/connect"), field.press("Enter")]);
+  await page.waitForTimeout(800);
+  return r;
+}
+/** The checks every ended session shares: the ended session's own cookie still lets the student sign in at once
+ *  (DP04.39 server), and the identity target: that sign-in reaches the same account. */
+async function afterEndedSession({ s, must, target, owner, stale }) {
+  await must("expiry (DP04.39): a connect carrying the ended session's cookie signs in (200), with no sign_in_required round trip", async () => {
     const r = await s.fixture.request("/api/student/connect", stale, { loginId: "synthetic-student", password: "synthetic-password" });
     assert.equal(r.status, 200, `connect with the ended session's cookie answered ${r.status}`);
   });
@@ -386,13 +400,17 @@ async function afterEndedSession({ s, target, origin, owner }) {
   });
 }
 
-/** DP04.27: the app session ends while an assignment draft is being saved as a note; the notice keeps the draft. */
+/** DP04.27 + DP04.39: the app session ends while an assignment draft is being saved as a note; the notice keeps the
+ *  draft; 다시 로그인 inside 원문 보기 reaches a focused gate; cancelling keeps the draft; one good submit signs in, is an
+ *  account change, and closes the dialog. */
 export async function draftExpiryStep({ s, page, must, target, reply, origin, owner, opener, dialog, draftBody }) {
   const section = dialog.getByRole("region", { name: "과제 초안" });
+  let stale = "";
   await must("expiry (DP04.27): an assignment draft saved after the session ended shows 로그인이 만료되었어요 and keeps the draft", async () => {
     await opener.click(); await section.waitFor();
     await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
     await section.getByText(draftBody, { exact: true }).first().waitFor();
+    stale = await cookieOf(s.context, origin);
     await expireSession(s, origin);
     const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts/confirm"),
       section.getByRole("button", { name: "내 강의 노트로 저장", exact: true }).click()]);
@@ -400,15 +418,39 @@ export async function draftExpiryStep({ s, page, must, target, reply, origin, ow
     await section.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
     await section.getByText(draftBody, { exact: true }).first().waitFor();
   });
-  await target("DP04.39", "expiry: 다시 로그인 in 원문 보기 opens a sign-in the student can complete. Repro: in the modal <dialog id=lms-source-dialog> (원문 보기), the expired notice's 다시 로그인 opens #lms-onboarding[data-mode=gate] under it, so getByLabel('비밀번호') is not the element at its own centre (elementFromPoint); with 원문 보기 closed the gate shows '완료 · 내 시간표를 찾았어요' and no 비밀번호 field, because /api/student/connection is not re-read after the 401",
-    () => reachableSignIn(page, section));
-  await afterEndedSession({ s, target, origin, owner });
+  await must("expiry (DP04.39): 다시 로그인 in 원문 보기 opens the sign-in above the dialog, re-read and focused, and says signing in closes it", async () => {
+    const { gate } = await reachableSignIn(page, section);
+    await gate.getByText("로그인하면 새 세션이 시작되고", { exact: false }).waitFor();
+  });
+  await must("expiry (DP04.39): cancelling the sign-in keeps 원문 보기 and the draft, focus back on 다시 로그인", async () => {
+    await page.keyboard.press("Escape");
+    await page.locator(".lms-gate[role=dialog]").filter({ visible: true }).waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+    assert.ok(await dialog.isVisible(), "원문 보기 closed");
+    await section.getByText(draftBody, { exact: true }).first().waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "다시 로그인");
+  });
+  await must("expiry (DP04.39): one student submit signs in again (one connect), an account change that closes 원문 보기", async () => {
+    await page.evaluate(() => { window.__accountChanged = 0; document.addEventListener("lms-account-changed", () => { window.__accountChanged++; }); });
+    const before = s.count("POST /api/student/connect");
+    const r = await submitSignIn(page, await reachableSignIn(page, section), "synthetic-password");
+    assert.equal(r.status(), 200);
+    assert.equal(s.count("POST /api/student/connect") - before, 1, "connects for one submit");
+    assert.notEqual(await cookieOf(s.context, origin), stale, "a live session cookie again");
+    assert.ok(await page.evaluate(() => window.__accountChanged) >= 1, "lms-account-changed did not fire");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+    await dialog.waitFor({ state: "hidden", timeout: 3000 });
+    assert.ok(!(await page.evaluate(() => document.body.innerText)).includes(draftBody), "the earlier account's draft is still on screen");
+  });
+  await afterEndedSession({ s, must, target, owner, stale });
 }
 
-/** DP04.27: the session ends while a typed course note is being saved; the typed text stays on screen. */
+/** DP04.27 + DP04.39: the session ends while a typed course note is being saved; the typed text stays on screen through
+ *  다시 로그인 and a refused sign-in. */
 export async function noteExpiryStep({ s, page, must, target, reply, origin, owner, courseId }) {
   const region = page.getByRole("region", { name: "강의 노트", exact: true });
   const title = "합성 노트: 만료 중 작성", body = "합성 노트 본문입니다. 저장 버튼을 누르기 전에 로그인이 끝났어요.";
+  const typed = async () => [await region.getByLabel("노트 제목").inputValue(), await region.getByLabel("노트 본문").inputValue()];
+  let stale = "";
   await must("expiry (DP04.27): a course note saved after the session ended keeps the typed text", async () => {
     await region.scrollIntoViewIfNeeded();
     await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "list"),
@@ -416,17 +458,29 @@ export async function noteExpiryStep({ s, page, must, target, reply, origin, own
     await region.getByRole("button", { name: "새 노트" }).click();
     await region.getByLabel("노트 제목").fill(title);
     await region.getByLabel("노트 본문").fill(body);
+    stale = await cookieOf(s.context, origin);
     await expireSession(s, origin);
     const [r] = await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "create"),
       region.getByRole("button", { name: "노트 저장" }).click()]);
     assert.equal(r.status(), 401);
     await region.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
-    assert.deepEqual([await region.getByLabel("노트 제목").inputValue(), await region.getByLabel("노트 본문").inputValue()], [title, body]);
+    assert.deepEqual(await typed(), [title, body]);
   });
-  await target("DP04.39", "expiry: 다시 로그인 in 강의 노트 opens a sign-in the student can complete in place. Repro: after a 401 on course-notes create, the expired notice's 다시 로그인 opens #lms-onboarding[data-mode=gate] in its stale '완료' state with no visible 비밀번호 field (the connection is not re-read after the 401)", async () => {
-    try { await reachableSignIn(page, region); } finally { await page.keyboard.press("Escape"); }
+  let opened = null;
+  await must("expiry (DP04.39): 다시 로그인 in 강의 노트 opens the sign-in in place, re-read and focused", async () => {
+    opened = await reachableSignIn(page, region);
   });
-  await afterEndedSession({ s, target, origin, owner });
+  await must("expiry (DP04.39): a refused sign-in keeps the typed note and is no account change", async () => {
+    assert.ok(opened, "the gate did not open");
+    await page.evaluate(() => { window.__accountChanged = 0; document.addEventListener("lms-account-changed", () => { window.__accountChanged++; }); });
+    const r = await submitSignIn(page, opened, "wrong-password");
+    assert.equal((await r.json()).verification?.status, "rejected", "the school did not refuse the wrong password");
+    assert.equal(await page.evaluate(() => window.__accountChanged ?? 0), 0, "lms-account-changed fired");
+    assert.ok(!(await s.context.cookies(origin)).some(c => c.name === SESSION_COOKIE && `${SESSION_COOKIE}=${c.value}` !== stale), "a new session was issued");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+    assert.deepEqual(await typed(), [title, body]);
+  });
+  await afterEndedSession({ s, must, target, owner, stale });
 }
 
 /** Another browser context holding the same session (as another tab or a restored browser would): the same overview,

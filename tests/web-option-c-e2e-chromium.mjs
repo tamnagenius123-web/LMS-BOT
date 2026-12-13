@@ -83,6 +83,10 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
   // U48.1: the gateway runs the offline mapping through the real study worker over the same object store.
   fixture.env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: fixture.objects, AUDIT: new ObjectAudit(fixture.objects) }) };
+  // DP04.39: the school refuses one known-wrong password, so a refused sign-in can be walked through the gate.
+  const verify = fixture.env.LMS_VERIFY;
+  fixture.env.LMS_VERIFY = { verify: (tenant, user, material) => material.password === "wrong-password"
+    ? Promise.resolve({ status: "rejected", reason: "합성 거절: 비밀번호가 맞지 않아요" }) : verify.verify(tenant, user, material) };
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
   const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0 };
