@@ -64,6 +64,8 @@ export function initCalendar(app: AppC): ViewMod {
   const fmtH = (x: number) => `${String(Math.floor(x)).padStart(2, "0")}:${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
 
   function render() {
+    // the tablist is rebuilt with the page: a tab that had focus hands it to the selected tab of the new one
+    const tabFocus = !!document.activeElement?.closest?.("#c-cal-seg");
     const vm = m(), mobile = innerWidth <= 760;
     if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
     const d0 = Math.min(vm.clock.dayIndex, 5), days = mode === "day" ? [dayIdx(vm)] : mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
@@ -93,6 +95,7 @@ export function initCalendar(app: AppC): ViewMod {
         ${live && !blocked && mode !== "plan" ? '<div class="cal-applied" role="region" aria-label="학교 일정 · 영상 날짜 후보"><lms-applied-calendar></lms-applied-calendar></div>' : ""}<div id="c-cal-body" role="tabpanel" aria-labelledby="c-cal-tab-${sel[0]}" data-mode="${mode}">${body}</div>
       </section></div>`;
     bindBody();
+    if (tabFocus) focusTab();
     requestAnimationFrame(() => moveSeg(true));
     dirty = false;
   }
@@ -449,7 +452,6 @@ export function initCalendar(app: AppC): ViewMod {
       saveMode(want);
       if (dirty || !$("#v-calendar .cal")) { mode = want; render(); }
       else if (want !== mode) setMode(want, true);
-      else if (mode === "day") render();
     },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["calendar", "plan", "run", "review", "materials", "inbox", "board"].includes(s))) return;

@@ -148,6 +148,8 @@ try {
       console.log("PASS " + label);
     } catch (e) {
       failures++;
+      const state = await page.evaluate(() => [location.hash, document.activeElement?.id || document.activeElement?.tagName, document.querySelector("#c-cal-body")?.dataset.mode]).catch(() => null);
+      console.log("  state " + JSON.stringify(state));
       console.log("FAIL " + label + ": " + (e instanceof Error ? e.message.split("\n")[0] + " @" + (e.stack?.match(/chromium.mjs:(\d+)/)?.[1] ?? "?") : e));
       if (shots) await settle(page), await page.screenshot({ path: `${shots}/c-calendar-${kind}-FAIL-${width}.png`, fullPage: true }).catch(() => {});
     } finally { await context.close(); }
