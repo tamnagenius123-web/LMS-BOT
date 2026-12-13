@@ -52,8 +52,7 @@ function hrefOf(tag: string): string | null {
 }
 
 export function htmlText(body: string): HtmlText {
-  // DP04.49: one source offset per UTF-16 unit (spans are UTF-16 offsets), not per code point.
-  if (!isHtmlBody(body)) return { text: body, links: [], source: Array.from({ length: body.length }, (_, i) => i) };
+  if (!isHtmlBody(body)) return { text: body, links: [], source: Array.from(body, (_, i) => i) };
   const out: string[] = [], source: number[] = [], links: TextLink[] = [];
   let hidden: string | null = null, pre = 0, link: { start: number; href: string } | null = null, pendingBreak = 0, at = 0;
   const trailing = () => {
@@ -109,8 +108,7 @@ export function htmlText(body: string): HtmlText {
     const entity = body[at] === "&" ? /^&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/.exec(body.slice(at, at + 40)) : null;
     const decoded = entity && decodeEntity(entity[0]);
     if (decoded !== null && entity) {
-      // One emit per UTF-16 unit, so an astral character keeps text and source offsets aligned.
-      for (let k = 0; k < decoded.length; k++) emit(decoded[k] === "\u00a0" ? " " : decoded[k]!, at);
+      for (const char of decoded) emit(char === " " ? " " : char, at);
       at += entity[0].length;
     } else { emit(body[at]!, at); at++; }
   }
