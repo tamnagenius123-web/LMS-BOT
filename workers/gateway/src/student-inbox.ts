@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unreadableBodyKind } from "../../../packages/core/src/html-text.js";
 import { refKey, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import { studentInboxIntentSchema, studentInboxSchema, type StudentInbox } from "../../../packages/contracts/src/student-inbox.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
@@ -116,7 +117,9 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       }
       const targets = scopes.flatMap(s => s.targets);
       for (const result of snapshot.data.results) {
-        if (!ids.includes(result.target.courseKey)) throw new Unavailable(404);
+        // U90: a course dropped from the timetable since the stored round (수강정정) is left out of 수집함; it does
+        // not make the stored round unreadable. A course still listed must still be bound exactly as stored.
+        if (!ids.includes(result.target.courseKey)) continue;
         if (!targets.some(t => t.tenantId === result.target.tenantId && t.courseKey === result.target.courseKey &&
           t.sourceId === result.target.sourceId && t.service === result.target.service)) throw new Unavailable(409);
       }
@@ -132,6 +135,7 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       const unknown = !!change.notDiffable;
       if (counted.added !== (unknown ? null : change.added.length) || counted.changed !== (unknown ? null : change.changed.length))
         throw new Unavailable(409);
+      if (!scope.ids.includes(result.target.courseKey)) continue;   // U90: dropped since this round
       if (result.status !== "collected" || unknown) continue;
       const course = courses.find(c => c.courseKey === result.target.courseKey)!;
       course.state = "known";
@@ -175,6 +179,7 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
           ? { kind: source.data.kind, title: source.data.title, modifiedAt: source.data.modifiedAt,
             ...(!removed && source.data.kind === "assignment" && typeof source.data.dueAt === "string" ? { dueAt: source.data.dueAt } : {}),
             artifactId: source.artifactId, revisionId: source.revisionId,
+            ...unreadableBodyKind(source.data.body) ? { unreadable: unreadableBodyKind(source.data.body) } : {},
             ...removed ? { classification: null, removed: true }
               : { classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } } : { skipped: true });
       if (response.status !== 200) throw new Unavailable(response.status);

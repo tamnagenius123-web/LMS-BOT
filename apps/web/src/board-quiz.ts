@@ -1,3 +1,4 @@
+import { ACCOUNT_CHANGED_EVENT } from "./live/account-signal.js";
 import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./live/session-expired.js";
 import { z } from "zod";
 import { courseNotePageSchema } from "../../../packages/contracts/src/student-course-notes.js";
@@ -21,6 +22,14 @@ const whereOf = (a: z.infer<typeof revealSchema>["reveal"]["anchors"][number]["a
   ? `노트의 ${a.start + 1}–${a.end}번째 글자` : a.kind === "page" ? `${a.page}쪽` : a.kind === "time" ? `${a.startSeconds}–${a.endSeconds}초` : "노트 본문";
 // The owner-scoped note context also isolates attempts when options switch within one tab.
 const attempts = new Map<string, string>();
+// U63: the quiz a request id delivered, kept per (context, note) for this page, so asking again shows the same cards
+// instead of re-sending the admitted request id (the gateway answers that with 409). A generation keeps running after
+// its dialog closes; a failed ask is not kept.
+type Quiz = z.infer<typeof quiz>["proposal"];
+const delivered = new Map<string, Promise<Quiz>>();
+// U63: each card's attempt key and recorded answer, by quiz item revision, so a reopened card shows what was recorded
+// and a retry still reuses its key (nothing new is stored).
+const answers = new Map<string, { attemptKey: string; hintShown: boolean; choice: number | null; lines: string[] | null }>();
 
 export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeof fetch = fetch): () => void {
   const doc = host.ownerDocument;
@@ -110,10 +119,19 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
       const key = context + "/" + sourceId, requestId = attempts.get(key) ?? crypto.randomUUID();
       attempts.set(key, requestId); generate.disabled = true; more.disabled = true; notes.disabled = true;
       status.textContent = "선택한 노트로 퀴즈를 만들고 있어요.";
+      let asked = delivered.get(key);
+      if (!asked) {
+        // Not tied to this dialog: closing it or hiding the page does not abandon a paid generation.
+        asked = post("agent/proposals", { kind: "board-quiz", requestId, courseKey, sourceId }, new AbortController())
+          .then(data => quiz.parse(data).proposal);
+        delivered.set(key, asked);
+        // Only a quiz in flight or delivered is kept. A failed ask is forgotten, so asking again re-sends the same request
+        // id (the gateway never generates twice for it) and shows what that answer says.
+        asked.catch(() => { if (delivered.get(key) === asked) delivered.delete(key); });
+      }
       try {
-        const data = await post("agent/proposals", { kind: "board-quiz", requestId, courseKey, sourceId }, ctl);
+        const proposal = await asked;
         if (pending !== ctl) return;
-        const { proposal } = quiz.parse(data);
         if (proposal.steps.some(step => step.sourceId !== sourceId)) throw new Error("409");
         const page = await post("course-notes", { action: "list", courseId: courseKey, context, requestId: crypto.randomUUID() }, ctl);
         if (pending !== ctl) return;
@@ -146,8 +164,11 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
      *  per card, so a retry (or a resubmit after sign-in or offline) never stores a second response. */
     function attemptCard(quizId: string, item: z.infer<typeof attemptItem>): HTMLLIElement {
       const card = doc.createElement("li"), set = doc.createElement("fieldset"), legend = doc.createElement("legend");
-      const attemptKey = crypto.randomUUID(), name = "quiz-" + attemptKey;
-      let hintShown = false;
+      const answerKey = quizId + "/" + item.id + "/" + item.revision;
+      const saved = answers.get(answerKey) ?? { attemptKey: crypto.randomUUID(), hintShown: false, choice: null, lines: null };
+      answers.set(answerKey, saved);
+      const attemptKey = saved.attemptKey, name = "quiz-" + attemptKey;
+      let hintShown = saved.hintShown;
       legend.textContent = item.prompt; set.append(legend);
       const radios = item.choices.map((choice, i) => {
         const label = doc.createElement("label"), radio = doc.createElement("input");
@@ -160,9 +181,10 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
       hint.type = submit.type = retry.type = "button";
       hint.textContent = "힌트 보기"; submit.textContent = "답 제출"; retry.textContent = "다시 풀기"; retry.hidden = true;
       note.setAttribute("aria-live", "polite"); // the shared expired block brings its own role=status, so this one is not
-      hint.onclick = () => { hintShown = true; hint.disabled = true; hintText.textContent = "주제 · " + (item.topic || "주제 없음"); };
+      hint.onclick = () => { hintShown = saved.hintShown = true; hint.disabled = true; hintText.textContent = "주제 · " + (item.topic || "주제 없음"); };
       const lock = (locked: boolean) => { for (const r of radios) r.disabled = locked; submit.hidden = locked; retry.hidden = !locked; };
       retry.onclick = () => { result.replaceChildren(); lock(false); note.textContent = ""; };
+      const show = (lines: string[]) => result.replaceChildren(...lines.map(text => { const p = doc.createElement("p"); p.textContent = text; return p; }));
       submit.onclick = async () => {
         const chosen = radios.findIndex(r => r.checked);
         submit.disabled = true; note.textContent = "답을 저장하고 있어요.";
@@ -174,7 +196,7 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
           if (reveal.correctChoice !== null) lines.push(`정답 · ${reveal.correctChoice + 1}. ${item.choices[reveal.correctChoice] ?? reveal.answer}`);
           if (reveal.acceptedAnswers.length) lines.push("다른 정답 · " + reveal.acceptedAnswers.join(", "));
           for (const a of reveal.anchors) lines.push("근거 · " + whereOf(a.anchor));
-          result.replaceChildren(...lines.map(text => { const p = doc.createElement("p"); p.textContent = text; return p; }));
+          show(lines); Object.assign(saved, { hintShown, choice: chosen < 0 ? null : chosen, lines });
           note.textContent = ""; lock(true);
         } catch (error) {
           const message = error instanceof Error ? error.message : "";
@@ -185,19 +207,27 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         } finally { submit.disabled = false; }
       };
       set.append(hint, hintText, submit, retry, note, result); card.append(set);
+      // reopened: the recorded answer, its choice and the hint as they were
+      if (hintShown) { hint.disabled = true; hintText.textContent = "주제 · " + (item.topic || "주제 없음"); }
+      if (saved.choice !== null && radios[saved.choice]) radios[saved.choice]!.checked = true;
+      if (saved.lines) { show(saved.lines); lock(true); }
       return card;
     }
     doc.body.append(dialog);
     dialog.showModal();
   };
   const clear = () => dismiss?.();
-  const visibility = () => { if (doc.hidden) clear(); };
+  // U63: hiding the page (a phone switching apps) keeps the quiz; leaving the page (pagehide) still closes it.
   const offRoute = ctx.onRoute(clear);
-  const offState = ctx.subscribe(model => { if (model.availability.courses.state !== "ok") clear(); });
+  // A hidden page suspends the live source, which reads the timetable again on return ('loading' meanwhile): that keeps
+  // the quiz. A definite loss (signed out, unavailable) closes it, and another account takes it away with what it kept.
+  const offState = ctx.subscribe(model => { const state = model.availability.courses.state; if (state !== "ok" && state !== "loading") clear(); });
+  const otherAccount = () => { clear(); delivered.clear(); answers.clear(); attempts.clear(); };
+  doc.addEventListener(ACCOUNT_CHANGED_EVENT, otherAccount);
   host.addEventListener("click", open, true);
-  doc.addEventListener("visibilitychange", visibility); doc.defaultView?.addEventListener("pagehide", clear);
+  doc.defaultView?.addEventListener("pagehide", clear);
   return () => {
-    clear(); offRoute(); offState(); host.removeEventListener("click", open, true);
-    doc.removeEventListener("visibilitychange", visibility); doc.defaultView?.removeEventListener("pagehide", clear);
+    clear(); offRoute(); offState(); host.removeEventListener("click", open, true); doc.removeEventListener(ACCOUNT_CHANGED_EVENT, otherAccount);
+    doc.defaultView?.removeEventListener("pagehide", clear);
   };
 }

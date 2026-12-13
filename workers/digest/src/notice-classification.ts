@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasReadableText } from "../../../packages/core/src/html-text.js";
 import { artifactRef, refKey, type Artifact, type ArtifactRef, type EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
@@ -168,6 +169,8 @@ export class NoticeClassificationStore {
       || raw.tenantId !== input.tenantId || typeof raw.body !== "string" || !raw.body.trim()
       || typeof raw.courseKey !== "string" || !raw.courseKey || typeof raw.itemId !== "string" || !raw.itemId
       || (source.courseKey !== undefined && source.courseKey !== raw.courseKey)) return refused("a complete fetched notice or assignment body is required");
+    // U91: an image or embed alone has no body to judge (SPEC §2: judgments read the body). Refuse before any paid call.
+    if (!hasReadableText(raw.body)) return refused("the body has no readable text: it is only an image or embedded media");
     if (!await this.current(input.source)) return refused("notice source is no longer current");
     const dates = await new NoticeDigestStore(this.deps).extract(input);
     if (dates.status !== "extracted") return dates;

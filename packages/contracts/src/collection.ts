@@ -29,6 +29,10 @@ export interface CourseSnapshot {
   // failed, or the target never ran). seenIds is then a carry-over or empty — not evidence
   // of what was seen — so a diff against or from this course is refused, never "all added".
   seenIdsUnknown?: true;
+  // U94: set when this round did not read the course at all and carried its result over from the round it continues
+  // (a retry of failed courses only). Its seenIds are still the ledger as last read, but they say nothing about what
+  // the school holds now, so this round's diff for the course is 모름 (not-read), never 0.
+  carriedOver?: true;
 }
 // Round-over-round change classification for one course, derived from the two stored
 // snapshots alone (see diffRounds). `removed` is null when either round lacks a complete
@@ -42,7 +46,7 @@ export interface CourseDiff {
   // because of that, not because nothing changed: either round lacks a readable seen-ID
   // ledger (sync-state-unavailable), or the baseline round did not collect this course
   // (no-baseline, U53: a course added to the course set since that round).
-  notDiffable?: "sync-state-unavailable" | "no-baseline";
+  notDiffable?: "sync-state-unavailable" | "no-baseline" | "not-read";
 }
 export interface RoundDiff {
   roundId: string; previousRoundId?: string;

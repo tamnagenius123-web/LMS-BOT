@@ -1,3 +1,4 @@
+import { readableSpan } from "../../../packages/core/src/html-text.js";
 import { artifactRef, refKey, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
@@ -277,6 +278,14 @@ const NO_OCCURRENCE = "relative date expression: the source's own occurrence tim
 // the instant is merely when the source was processed, not when it was
 // posted or spoken. Exported for direct testing; the store below is the
 // only production caller.
+/** U91: date candidates of a stored notice body, only from text the student can read. A date inside an image's alt
+ *  text, an attribute or a hidden element is never proposed; spans stay offsets into the stored body. */
+export function readableDateCandidates(body: string, referenceInstant: string | null,
+  relativeAnchored = true): DateCandidate[] {
+  const shown = readableSpan(body);
+  return extractDateCandidates(body, referenceInstant, relativeAnchored).filter(c => shown(c.span.start, c.span.end));
+}
+
 export function extractDateCandidates(text: string, referenceInstant: string | null,
   relativeAnchored = true): DateCandidate[] {
   const ref = referenceDateOf(referenceInstant);
@@ -413,6 +422,8 @@ export class NoticeDigestStore {
         reason: `unsupported source kind ${stored.kind} — extraction reads RawItem notice bodies and Transcript texts only` };
     }
     const digestId = `date-candidates/${stored.artifactId}`;
+    // U91 keeps this key: a warm read never parses the body, and a stored digest is not republished (its
+    // classification is keyed by it). Readable-text filtering applies from each source's next extraction.
     const cacheKey = await hashValue([refKey(stored), "notice-digest.extract", manifest.version,
       "ko-KR/KST-date-parser-v1", "span-and-playback-evidence-v1"]);
     const head = await this.deps.vault.readHead(stored.tenantId, digestId);
@@ -449,7 +460,8 @@ export class NoticeDigestStore {
       else { referenceInstant = stored.observedAt; referenceBasis = "observed-at"; relativeAnchored = false; }
     }
     if (referenceDateOf(referenceInstant) === null) { referenceInstant = null; referenceBasis = null; }
-    let candidates = extractDateCandidates(text, referenceInstant, relativeAnchored);
+    let candidates = sourceKind === "notice" ? readableDateCandidates(text, referenceInstant, relativeAnchored)
+      : extractDateCandidates(text, referenceInstant, relativeAnchored);
     if (segments) {
       const segs = segments;
       candidates = candidates.map(c => {

@@ -107,6 +107,18 @@ test("a lecture parked for the student's own speech route says which key to conn
   f.view.dispose();
 });
 
+test("U99: a lecture being retried and one that gave up say so", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [],
+    waiting: "media_retrying" })] }));
+  assert.match(f.panel.textContent, /영상을 가져오는 중 일시적인 문제가 있어 다음 수집 때 다시 시도해요\./);
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ lectures: [lecture({ status: "failed", transcriptRef: null, segments: [], gaps: [], stoppedAt: "download.prepare", gaveUp: true })] }));
+  assert.match(f.panel.textContent, /다운로드 준비 단계에서 여러 번 시도했지만 멈췄어요\./);
+  assert.doesNotMatch(f.panel.textContent, /준비 단계에서 멈췄어요\./, "the gave-up line replaces the plain one");
+  f.view.dispose();
+});
+
 test("U62: a stopped lecture says why: the failed step, or a refused key with the way to 설정", async () => {
   const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
   await f.respond(0, page({ lectures: [lecture({ status: "failed", transcriptRef: null, segments: [], gaps: [], stoppedAt: "audio.extract" })] }));
@@ -117,6 +129,18 @@ test("U62: a stopped lecture says why: the failed step, or a refused key with th
     waiting: "speech_key_rejected" })] }));
   assert.match(f.panel.textContent, /강의 전사에 연결한 OpenRouter 키가 거절됐어요/);
   assert.match(f.panel.textContent, /설정/);
+  f.view.dispose();
+});
+
+// U100: a lecture the school no longer lists says so, and its stored transcript stays readable.
+test("U100: a lecture the school took down says so and keeps its stored transcript", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ lectures: [lecture({ removed: true })] }));
+  assert.match(f.panel.textContent, /학교에서 내려간 강의예요 · 저장된 원문과 전사는 그대로 볼 수 있어요/);
+  assert.match(f.panel.textContent, /전사 원문/, "its transcript is still shown");
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ lectures: [lecture()] }));
+  assert.doesNotMatch(f.panel.textContent, /내려간 강의/, "a listed lecture says nothing of the kind");
   f.view.dispose();
 });
 

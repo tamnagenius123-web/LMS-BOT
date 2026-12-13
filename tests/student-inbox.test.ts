@@ -257,7 +257,8 @@ test("retrying a failed course does not relabel carried successful-course refere
   const response = await f.inbox(cookie); assert.equal(response.status, 200);
   const view = studentInboxSchema.parse(await response.json());
   assert.equal(view.baseline, false);
-  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "known", items: [], removals: "known" });
+  // U94: the retry did not read the first course: it is 모름 (unknown), and nothing carried is relabelled as new.
+  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "unknown", items: [], removals: "unknown" });
   assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse)?.items.map(item => item.title), ["합성 과제 안내"]);
 });
 
@@ -279,10 +280,14 @@ test("an unreadable seen-ID ledger remains unknown after collection and restart"
 test("unready enrollment, a removed course, and a failed store preserve the existing access ladder", async t => {
   const f = fixture(t), cookie = await f.connect(), owner = await f.owner(cookie);
   await f.collect(cookie);
-  for (const [status, courses, expected] of [["disconnected", [], 409], ["ready", [{ id: secondCourse }], 404]] as const) {
-    const response = await f.inbox(cookie, {}, { STUDENT_OVERVIEW: { async readOverview() { return { ...owner, status, courses }; } } });
-    assert.equal(response.status, expected); assert.deepEqual(await response.json(), {});
-  }
+  const disconnected = await f.inbox(cookie, {}, { STUDENT_OVERVIEW: { async readOverview() { return { ...owner, status: "disconnected", courses: [] }; } } });
+  assert.equal(disconnected.status, 409); assert.deepEqual(await disconnected.json(), {});
+  // U90: a course removed from the timetable since the stored round is left out; the courses still listed stay readable,
+  // and nothing of the removed course (its state or items) is served.
+  const removed = await f.inbox(cookie, {}, { STUDENT_OVERVIEW: { async readOverview() { return { ...owner, status: "ready", courses: [{ id: secondCourse }] }; } } });
+  assert.equal(removed.status, 200);
+  const view = studentInboxSchema.parse(await removed.json());
+  assert.deepEqual(view.courses.map(course => course.courseKey), [secondCourse]);
   const bucket = f.env.VAULT!, get = bucket.get.bind(bucket);
   bucket.get = async () => { throw new Error("synthetic storage outage"); };
   assert.equal((await f.inbox(cookie)).status, 503);
