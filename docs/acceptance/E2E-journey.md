@@ -12,8 +12,7 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 
 Pending by lane:
 - application identity (owner decision): 10;
-- live Google receipt (owner step after redeploy): 4;
-- U29.2 class clock times (DP04.30 lane, not merged): 4.
+- live Google receipt (owner step after redeploy): 4.
 
 U48.1's F4 checks (교재 p.4, 매핑 검토) and DP04.39's re-auth checks are now passing musts. Since slice 1 (205/235 / 0 / 30), the SK05.3 quiz and DP04.34 decision targets became passing musts at all 4 flow runs. Later commits changed only doc text and a target label (U46–U48 → U48.1).
 
@@ -49,7 +48,7 @@ U48.1's F4 checks (교재 p.4, 매핑 검토) and DP04.39's re-auth checks are n
 | 28 | 설정 → 실행 기록 (TF01.1–TF01.3); its own `runs` run | `/api/student/assignment-drafts` (fail, 409, retry), `/api/student/runs` | works (new, must) | The first draft request fails at the model (`ModelFault`); the same request is refused with 409 and never re-sent; the student's next press is a new request with `retryOf`. 실행 기록 shows one 과제 초안 run, 시도 2회, the failed attempt without the retry's charge, and 완료 · US$0.004. A study draft that a collection round built shows 수집 후 자동 and its US$0.02 (seeded at the telemetry store, as `recordStudyRun` does) |
 | 29 | Board → 내 퀴즈 진단 after one wrong answer (SK07.1) | `GET /api/student/quiz-diagnosis` | works (new, must) | After step 25's wrong answer (제목), the dialog lists one review prompt (다시 볼 문제 · 합성 노트) and no 잠정 판단 heading: one answer never makes a topic verdict |
 | 30 | 설정 → AI 모델 연결 with an empty key (DP04.36) | none: nothing is sent | works (new, must) | 게이트웨이 API 키를 붙여넣어 주세요., focus on the key field, no request |
-| 31 | Class clock times (U29.2) | timetable | (a) works (must): a course whose period label has no clock time (`1교시`) shows none and keeps 교시 시각은 아직 몰라요. (b) **targets** in their own `times` run, pending until U29.2 lands (DP04.30 lane) | A course whose label is u-Saint's own `3 교시 (10:30-11:45)` on Monday: Today's timeline at 10:30–11:45; the week grid's 10:30 slot, not an all-day chip; 다음 수업 with 10:30 (the verbatim label does not count); u-Saint 시간표 기준 with the retrieval date where times are shown |
+| 31 | Class clock times (U29.2, #1441) | timetable | (a) works (must): a course whose period label has no clock time (`1교시`) shows none and keeps 교시 시각은 아직 몰라요. (b) works (must) in its own `times` run | A course whose label is u-Saint's own `3 교시 (10:30-11:45)` on Monday (the page's 오늘, 10:00 KST): Today's timeline block reads 10:30–11:45 · 합성 실험실 and the chip 다음 수업 10:30–11:45 합성 실험설계; Today cites 수업 시각은 u-Saint 시간표 기준 · <date>; the week grid has the event 합성 실험설계 10:30–11:45 (not an all-day chip); the course card reads 다음 수업 오늘 10:30 and 수업 시각 · u-Saint 시간표 기준 · <date> (the verbatim label does not count) |
 
 **Application identity (owner decision; DESIGN.md §6.1, #964; reported 2026-12-13):** `POST /api/student/connect` without a live app session creates a new `app:` account, by design, because a typed school login is not application identity. As a result:
 - After 로그아웃 or any ended session, a new sign-in starts an empty account; the old one is unreachable, not deleted.
