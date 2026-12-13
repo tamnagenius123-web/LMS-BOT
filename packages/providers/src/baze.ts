@@ -143,7 +143,8 @@ export class BazeGatewayAdapter implements ModelPort {
     const maskingUSD = settlement ? settlement.maskingCreditsPerCall / settlement.creditsPerUsd : 0;
     const boundUSD = Math.max(1, Math.ceil(
       inputCeiling * profile.inputPriceUsdPerMillion
-      + outputCeiling * profile.outputPriceUsdPerMillion + maskingUSD * 1_000_000) + 1) / 1_000_000; // +1 covers 4-place credit rounding
+      + outputCeiling * profile.outputPriceUsdPerMillion + maskingUSD * 1_000_000)
+      + (settlement ? 1 : 0)) / 1_000_000; // one micro-dollar covers the rule's 4-place credit rounding
     const [memberRequest, requestDigest] = await Promise.all([
       hashValue([this.options.userId, r.requestId]),
       hashValue([modelId, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
