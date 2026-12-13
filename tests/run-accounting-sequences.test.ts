@@ -17,7 +17,8 @@ const tenant = taskRunTenant(owner);
 
 function world() {
   const ledgerDb = nodeSqlitePort(), runsDb = nodeSqlitePort();
-  const counter = new SqlitePaidCounter(ledgerDb.sql, owner.tenantId, () => DAY, { capUSD: 1, subBudgetsUSD: { generation: 1 } });
+  const counter = new SqlitePaidCounter(ledgerDb.sql, owner.tenantId, () => DAY, { capUSD: 1, subBudgetsUSD: { generation: 1 },
+    now: () => Date.parse(DAY + "T01:00:00Z") }); // frozen: every receipt opens in the same millisecond
   const runs = new TaskTelemetry(runsDb.sql);
   /** One paid model call under `requestId`, linked in the ledger to the receipt it opened (fakes; no provider). */
   async function paid(requestId: string, outcome: { settle: number } | "unknown" | "unsent", bound = 0.05) {
@@ -46,7 +47,9 @@ function world() {
     const spent = usage.filter(r => r.status === "settled" || r.status === "overrun").reduce((n, r) => n + (r.accountedUSD ?? 0), 0);
     return buildRunHistory(DAY, runs.recent(tenant, DAY, 100), runs.dailyRollup(tenant, DAY), { metered: true, spentUSD: spent, heldUSD: held });
   };
-  return { counter, runs, paid, record, reconcile, view, runsDb };
+  // Receipts share a millisecond under a frozen (or fast) clock, so pick the open one by state, never by position.
+  const held = () => { const open = counter.receipts(DAY).filter(r => r.status === "unknown"); assert.equal(open.length, 1); return open[0]!; };
+  return { counter, runs, paid, record, reconcile, view, runsDb, held };
 }
 
 test("success: the settled receipt joins its attempt and the day reconciles", async () => {
@@ -71,7 +74,7 @@ test("retry-success: one logical run keeps the failed attempt, its held reserve 
   assert.equal(v.runs[0]!.outcome, "success");
   assert.deepEqual(v.runs[0]!.attempts.map(a => [a.outcome, a.settledUSD, a.heldUSD]), [["failure", null, 0.05], ["success", 0.02, 0]]);
   assert.deepEqual([v.today.settledUSD, v.today.heldUSD, v.today.totalUSD], [0.02, 0.05, 0.07]);
-  w.counter.settleReceipt(w.counter.receipts(DAY)[0]!.reservationId, 0.01);
+  w.counter.settleReceipt(w.held().reservationId, 0.01);
   w.reconcile();
   v = w.view();
   assert.deepEqual(v.runs[0]!.attempts.map(a => [a.settledUSD, a.heldUSD]), [[0.01, 0], [0.02, 0]]);
@@ -95,7 +98,7 @@ test("unknown then reconciled: settlement appends an event, is idempotent and re
   w.record("draft-attempt:r3", { outcome: "failure", failureCause: "unknown_outcome", logicalRun: "draft-request:r3", paidRequests: ["q1"] });
   assert.deepEqual(w.reconcile(), ["recorded"]);
   assert.deepEqual(w.reconcile(), ["already-recorded"], "an unchanged hold is not appended twice");
-  w.counter.settleReceipt(w.counter.receipts(DAY)[0]!.reservationId, 0.04);
+  w.counter.settleReceipt(w.held().reservationId, 0.04);
   assert.deepEqual(w.reconcile(), ["recorded"]);
   assert.deepEqual(w.reconcile(), [], "a settled request is no longer pending");
   const v = w.view();
