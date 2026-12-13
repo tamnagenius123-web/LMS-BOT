@@ -40,6 +40,8 @@ export interface SlideTemplate {
   slides: Readonly<Record<CoreSlideType, readonly SlotDef[]>> & { readonly data?: readonly SlotDef[] };
   /** Claims are conditional on their target's own readback (SK03.7); nothing is claimed lossless in advance. */
   exportClaims: readonly ExportClaim[];
+  /** SK03.13: the role of citation marks (caption-size source links), default primary; linted at 4.5:1 wherever they sit. */
+  citation?: string;
   /** Recorded deviations from the TEMPLATES.md draft, each with its reason. */
   deviations: readonly string[];
 }
@@ -101,6 +103,8 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
       }
       pair(where, s.color, s.on, LARGE.includes(s.style) ? 3 : 4.5, "");
       if (s.label) pair(where, s.label.color, s.on, LARGE.includes(s.label.style) ? 3 : 4.5, "label ");
+      // Citation marks render inside bullets, stat labels and chart labels, on the slot's own surface.
+      if (s.slot === "bullets" || s.slot === "stats" || s.slot === "chart") pair(where, t.citation ?? "primary", s.on, 4.5, "citation ");
       if (s.mark !== undefined) {
         if (!/^chart-\d$/.test(s.mark)) problems.push(`${where}: data mark ${s.mark} is not a scoped chart role`);
         pair(where, s.mark, s.on, 3, "mark ");
