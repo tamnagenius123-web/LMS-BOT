@@ -8,15 +8,13 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** branch head `8bfc1aa9` (main `7e9b808d` merged in), `apps/web/dist/index.html` sha256 `1897175556da…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **213/235 ok, 0 failed, 22 pending.**
+**Measured at:** commit `ee532c4f` (main `2c595af7` plus DP04.39 client #1377 merged in), `apps/web/dist/index.html` sha256 `bff06cb973b6…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **224/238 ok, 0 failed, 14 pending.** Later commits change only this doc and the decision row.
 
 Pending by lane:
 - application identity (owner decision): 10;
-- live Google receipt (owner step after redeploy): 4;
-- F4 textbook mapping (U48.1): 4;
-- DP04.39 re-auth gaps: 4.
+- live Google receipt (owner step after redeploy): 4.
 
-Since slice 1 (205/235 / 0 / 30), the SK05.3 quiz and DP04.34 decision targets became passing musts at all 4 flow runs. Later commits changed only doc text and a target label (U46–U48 → U48.1).
+U48.1's F4 checks (교재 p.4, 매핑 검토) and DP04.39's re-auth checks are now passing musts. Since slice 1 (205/235 / 0 / 30), the SK05.3 quiz and DP04.34 decision targets became passing musts at all 4 flow runs. Later commits changed only doc text and a target label (U46–U48 → U48.1).
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
