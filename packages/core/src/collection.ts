@@ -15,6 +15,14 @@ export async function hashValue(value: unknown): Promise<string> {
 // earlier state is then a new revision on the current head — the vault binds a revision
 // to its first parent and never re-binds it — while re-offering the same content under
 // the same parent is the same revision.
+// U31.1: what makes a collected item a new revision: every field of the original as the school serves it, the
+// title included. A title-only edit is a new revision (counted as changed), because a stored revision is
+// immutable and must equal what the school showed; the judgments that SPEC §2 bases on the body alone
+// (new/cancelled, notice classification) read the body, never this hash. One definition, used by the round
+// and by the store that re-checks it.
+export const rawContentHash = (raw: Pick<RawItem, "itemId" | "modifiedAt" | "kind" | "title" | "body" | "sourceLocator" | "weekKey" | "attachments">):
+  Promise<string> => hashValue([raw.itemId, raw.modifiedAt, raw.kind, raw.title, raw.body, raw.sourceLocator, raw.weekKey ?? null,
+    raw.attachments.map(a => [a.name, a.sourceLocator])]);
 export const revisionIdOf = (parentRevisionId: string | null, contentHash: string): Promise<string> =>
   hashValue([parentRevisionId, contentHash]);
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];
@@ -103,8 +111,7 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
           || raw.tenantId !== target.tenantId || raw.sourceId !== target.sourceId || raw.courseKey !== target.courseKey)
           throw new CollectionError("invalid_output");
         bodies.add(raw.itemId);
-        const contentHash = await hashValue([raw.itemId, raw.modifiedAt, raw.kind, raw.title, raw.body,
-          raw.sourceLocator, raw.weekKey ?? null, raw.attachments.map(a => [a.name, a.sourceLocator])]);
+        const contentHash = await rawContentHash(raw);
         // The item's ledger entries are its revision chain. The body is unchanged exactly
         // when the latest entry is this content minted on its own parent; anything else —
         // a body returning to an earlier state included — is a new revision on the latest.

@@ -135,6 +135,27 @@ test("a committed collection builds each changed course once and the student rea
     assert.equal(draft.state, "draft");
     assert.equal(draft.weekKey, kstCollectionWeek(receipt.finishedAt));
     assert.equal(draft.sourceMap.length, 1);
+    // U51.1: the whole unit reaches the student (cue, labelled body blocks, read check), each block with its evidence,
+    // and never a source locator (a collected URL may carry a credential-bearing query).
+    const unit = draft.units[0];
+    assert.equal(unit.cue, "Review");
+    assert.equal(unit.readCheck, "Ready?");
+    assert.deepEqual(unit.body, [{ kind: "body", text: "Review the reading",
+      evidence: { ...draft.sourceMap[0], anchor: { kind: "body" } } }]);
+    assert.equal(JSON.stringify(draft).includes("sourceLocator"), false);
+    assert.equal(JSON.stringify(unit).includes("locator"), false);
+    // Each block's 원문 resolves: the exact stored original behind that evidence, and nothing outside the draft's sources.
+    const source = async (evidence: unknown, pin = draft.draft) => f.request("/api/student/study-drafts", cookie,
+      { action: "source", requestId: crypto.randomUUID(), draft: pin, evidence });
+    const opened = await source({ artifactId: unit.body[0].evidence.artifactId, revisionId: unit.body[0].evidence.revisionId });
+    assert.equal(opened.status, 200);
+    const original = await f.originals.readObserved(owner, { tenantId: owner.tenantId, ...draft.sourceMap[0] });
+    const shown = await opened.json();
+    assert.deepEqual(shown, { kind: original!.data.kind, title: original!.data.title, text: original!.data.body,
+      observedAt: original!.observedAt, segments: [] });
+    const other = drafts.find((d: typeof draft) => d !== draft)!;
+    assert.equal((await source(other.sourceMap[0])).status, 404, "a source outside this draft's sources is never read through it");
+    assert.equal((await source(draft.sourceMap[0], { ...draft.draft, revisionId: "forged" })).status, 404);
     assert.ok(await f.originals.readObserved(owner, { tenantId: owner.tenantId, ...draft.sourceMap[0] }));
     assert.equal((await f.request("/api/student/study-drafts", cookie,
       { action: "confirm", requestId: crypto.randomUUID(), draft: draft.draft })).status, 200);

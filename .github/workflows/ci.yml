@@ -92,6 +92,9 @@ jobs:
         run: node scripts/ci/formal.mjs
       - name: Build the gateway with the offline student app
         run: node workers/gateway/build.mjs
+      - name: Bundle each Worker with the pinned wrangler and start it under workerd (DEP02)
+        timeout-minutes: 3
+        run: node scripts/deploy/bundle-check.mjs
       - name: Test the affected-suite selector
         run: node --test ci/affected/selector.test.mjs ci/affected/scope.test.mjs ci/affected/run.test.mjs
       - name: Run product tests against the tested merge base (ALL on main)
