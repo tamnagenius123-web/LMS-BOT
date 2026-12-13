@@ -275,6 +275,7 @@ kbd, .kbd { display: inline-grid; place-items: center; min-width: 20px; height: 
 .m-only { display: none !important; }
 
 .views { position: relative; flex: 1; min-width: 0; }
+.views:focus { outline: none; } /* focus lands here after the palette closes with no opener left; the views are not a control */
 .view { display: none; min-width: 0; }
 .view.on { display: block; }
 ::view-transition-old(viewport) { animation: vt-out 160ms var(--ease-in) both; }
