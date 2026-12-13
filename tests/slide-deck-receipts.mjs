@@ -15,7 +15,7 @@ import { deckFontFaceCss, DECK_FONTS } from "../packages/core/src/slide-fonts.ts
 import { SK03_PROFILE } from "../packages/core/src/slide-profile.ts";
 import { lintTemplate } from "../packages/core/src/slide-template.ts";
 import { SLIDE_TEMPLATES } from "../packages/core/src/slide-templates/index.ts";
-import { courseDeck, dataDeck } from "./slide-deck-fixture.ts";
+import { courseDeck, dataDeck, photoDeck } from "./slide-deck-fixture.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const outDir = process.argv[2];
@@ -23,7 +23,8 @@ assert.ok(outDir, "usage: slide-deck-receipts.mjs <outDir>");
 mkdirSync(outDir, { recursive: true });
 const origin = "https://deck.invalid";
 // data-focus is shown with its data slide (dataDeck); the other templates render the course deck as is.
-const deck = process.argv[3] === "data-focus" ? await dataDeck() : await courseDeck(process.argv[3]);
+// photo-cover is shown with its source-derived fixture images (photoDeck).
+const deck = process.argv[3] === "data-focus" ? await dataDeck() : process.argv[3] === "photo-cover" ? await photoDeck() : await courseDeck(process.argv[3]);
 const template = SLIDE_TEMPLATES[deck.template];
 const tokens = compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
 const fonts = deckFontFaceCss((pkg, file) => readFileSync(`node_modules/${pkg}/${file}`, "utf8"), (pkg, file) => `/fonts/${pkg}/${file}`);
@@ -35,18 +36,25 @@ const lintMissing = [...lintDeckHtml(html, tokens).map(v => `undefined role ${v}
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-  const requested = [];
+  const requested = [], served = new Map();
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     requested.push(url.origin);
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/deck.html") return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+    // SK03.10: deck images are committed fixtures, served from the repository and hashed as they are served.
+    if (url.pathname.startsWith("/fixtures/sk03/")) {
+      const body = readFileSync(`tests${url.pathname}`);
+      served.set(url.pathname.slice(1), createHash("sha256").update(body).digest("hex"));
+      return route.fulfill({ contentType: "image/png", body });
+    }
     const font = DECK_FONTS.find(f => url.pathname.startsWith(`/fonts/${f.package}/files/`));
     if (!font) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ contentType: "font/woff2", body: readFileSync(`node_modules${url.pathname.slice("/fonts".length)}`) });
   });
   await page.goto(origin + "/deck.html");
   await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => [...document.images].every(i => i.complete));
 
   // Target readback: what the consumer sees in the rendered DOM, compared to the DeckSpec.
   const dom = await page.evaluate(() => [...document.querySelectorAll(".slide")].map(slide => ({
@@ -55,6 +63,8 @@ try {
     bullets: [...slide.querySelectorAll("li[data-sources]")].map(li => ({ text: li.firstChild.textContent, sources: li.dataset.sources.split(" "),
       cites: [...li.querySelectorAll(".cite")].map(c => c.dataset.cite) })),
     listed: [...slide.querySelectorAll("li[data-source]")].map(li => li.dataset.source),
+    images: [...slide.querySelectorAll("img[data-image]")].map(i => ({ key: i.dataset.image, src: i.getAttribute("src"),
+      width: i.naturalWidth, height: i.naturalHeight, fit: getComputedStyle(i).objectFit, at: getComputedStyle(i).objectPosition })),
     points: [...slide.querySelectorAll("[data-point]")].map(el => ({ source: el.dataset.source, value: Number(el.dataset.value), text: el.innerText })),
   })));
   const readbackProblems = [];
@@ -70,6 +80,12 @@ try {
       if (!g || g.text !== b.text || g.sources.join() !== b.sources.join() || g.cites.join() !== b.sources.join())
         readbackProblems.push(`${slide.id} bullet ${j + 1} or its citations read back differently`);
     });
+    // SK03.10: each image the slide names loaded at its declared pixel size, from bytes matching its pinned sha256.
+    const image = slide.image && deck.images.find(i => i.key === slide.image), gotImage = got.images[0];
+    if (got.images.length !== (image ? 1 : 0)) readbackProblems.push(`${slide.id} shows ${got.images.length} images`);
+    else if (image && (gotImage.key !== image.key || gotImage.width !== image.width || gotImage.height !== image.height
+      || served.get(image.src) !== image.sha256 || gotImage.fit !== SLIDE_TEMPLATES[deck.template].slides[slide.type].find(d => d.fit)?.fit))
+      readbackProblems.push(`${slide.id} image ${image.key} reads back differently`);
     if (slide.type === "closing" && got.listed.join() !== slide.sources.join()) readbackProblems.push(`${slide.id} sources read back differently`);
     // SK03.9: every source-bound number reads back with its source, value, label and unit, in deck order.
     if (slide.type === "data") [...slide.stats, ...slide.chart.bars].forEach((p, j) => {

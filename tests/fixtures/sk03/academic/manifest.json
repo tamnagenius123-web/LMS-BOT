@@ -1,0 +1,22 @@
+{
+  "images": [
+    {
+      "file": "figure-bfs-dfs.png",
+      "width": 672,
+      "height": 420,
+      "bytes": 3278,
+      "sha256": "c1816bcc15a7a90aae686f436a7cc99afb5a3c140fad8028c5cce7720117c321",
+      "focal": null,
+      "depicts": "BFS vs DFS visiting order (source p. 3–4)",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 3
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    }
+  ]
+}
