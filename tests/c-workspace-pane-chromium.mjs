@@ -182,7 +182,7 @@ try {
 
   // 4. The gateway cannot be read: say so, never guess a status.
   t = await open(500);
-  await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").waitFor();
+  await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").first().waitFor();
   assert.equal(await t.pane.getByRole("group").count(), 0);
   await t.context.close();
 

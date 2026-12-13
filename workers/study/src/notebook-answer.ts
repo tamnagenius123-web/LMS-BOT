@@ -1,5 +1,6 @@
 import type { EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
-import { ModelFault, ROUTES, type ModelPort, type ModelResult } from "../../../packages/contracts/src/model.js";
+import { BAZE_MEASURED_RULE } from "../../../packages/contracts/src/baze-pricing.js";
+import { ModelFault, OwnKeyLimited, PAID_CALL_RECHECK_SECONDS, PaidCallActive, ROUTES, type ModelPort, type ModelResult } from "../../../packages/contracts/src/model.js";
 import { z } from "zod";
 import {
   groundNotebookAnswer, groundNotebookPins, type GroundedCitation, type NotebookPin, type NotebookSources,
@@ -15,8 +16,12 @@ import {
 
 export const NOTEBOOK_ANSWER_MAX_OUTPUT_TOKENS = 900;
 export const NOTEBOOK_ANSWER_MAX_PASSAGES = 10;
+// U88: a stop on the student's own key keeps its BK11.1 reason (credits used up, rate-limited, another tab generating)
+// instead of the daily cap's budget_wait; the two waits carry how long to wait before asking again.
 export type AnswerFallbackReason =
-  | "no_route" | "budget_wait" | "reauth_required" | "provider_failed" | "invalid_output" | "no_verified_sentence";
+  | "no_route" | "budget_wait" | "reauth_required" | "provider_failed" | "invalid_output" | "no_verified_sentence"
+  | "credits_exhausted" | "rate_limited" | "busy_elsewhere";
+type Fallback = { reason: AnswerFallbackReason; retryAfterSeconds?: number };
 export interface NotebookQuestion extends NotebookPin {
   requestId: string;
   question: string;
@@ -26,7 +31,7 @@ export interface NotebookQuestion extends NotebookPin {
 export interface AnswerSentence { text: string; citations: readonly GroundedCitation[] }
 export type NotebookAnswerResult =
   | { status: "unavailable" }
-  | { status: "passages_only"; reason: AnswerFallbackReason; passages: readonly GroundedCitation[] }
+  | { status: "passages_only"; reason: AnswerFallbackReason; retryAfterSeconds?: number; passages: readonly GroundedCitation[] }
   | { status: "generated"; passages: readonly GroundedCitation[]; answer: {
       sentences: readonly AnswerSentence[]; dropped: number; model: string;
       provenance: { state: "derived"; method: "notebook-answer" };
@@ -53,10 +58,13 @@ function parseOutput(text: string): z.infer<typeof output> | null {
   catch { return null; }
 }
 
-function faultReason(error: unknown): AnswerFallbackReason {
-  if (!(error instanceof ModelFault)) return "provider_failed";
-  return error.code === "budget_wait" || error.code === "reauth_required" || error.code === "invalid_output"
-    ? error.code : "provider_failed";
+function faultReason(error: unknown): Fallback {
+  if (!(error instanceof ModelFault)) return { reason: "provider_failed" };
+  if (error instanceof PaidCallActive) return { reason: "busy_elsewhere", retryAfterSeconds: PAID_CALL_RECHECK_SECONDS };
+  if (error instanceof OwnKeyLimited) return error.limit === "rate_limited"
+    ? { reason: "rate_limited", retryAfterSeconds: BAZE_MEASURED_RULE.rateLimitWindowSeconds } : { reason: "credits_exhausted" };
+  return { reason: error.code === "budget_wait" || error.code === "reauth_required" || error.code === "invalid_output"
+    ? error.code : "provider_failed" };
 }
 
 // The repository must already be bound to the verified owner; `model` is null when no generation route resolves.
@@ -73,9 +81,9 @@ export async function answerNotebookQuestion(repo: NotebookSources, request: Not
   // Anything returned after the model call is re-read: access can be withdrawn while the call is in flight.
   const fresh = async () => { const again = await groundNotebookPins(repo, pin, input.passages);
     return again.status === "grounded" ? again.citations : null; };
-  const fallback = async (reason: AnswerFallbackReason): Promise<NotebookAnswerResult> => {
+  const fallback = async (stop: AnswerFallbackReason | Fallback): Promise<NotebookAnswerResult> => {
     const passages = await fresh();
-    return passages ? { status: "passages_only", reason, passages } : { status: "unavailable" };
+    return passages ? { status: "passages_only", ...typeof stop === "string" ? { reason: stop } : stop, passages } : { status: "unavailable" };
   };
 
   let result: ModelResult;
