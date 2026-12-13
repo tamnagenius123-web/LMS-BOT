@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UNRESOLVED_LOCATOR, alignmentReview, mappingRunSchema, textbookLocator } from "../apps/web/src/live/alignment-review.js";
+import { UNRESOLVED_LOCATOR, alignmentReview, textbookLocator } from "../apps/web/src/live/alignment-review.js";
+import { mappingRunSchema } from "../packages/contracts/src/offline-mapping-wire.js";
 import { alignmentFixture } from "./alignment-review-fixture.js";
 
 const tenantId = "tenant-a";
