@@ -80,10 +80,12 @@ test("a newly finished transcript rebuilds its week's draft once, at the next co
   const cookie = await f.connect(), owner = await f.owner(cookie);
   const authority: StudentCollectionAuthority = { ...owner, generation: 1, sessionDigest: "a".repeat(64) };
   const built: { courseKey: string; members: ArtifactRef[] }[] = [];
+  let modelCalls = 0;
+  const counted: ModelPort = { generate: request => { modelCalls++; return model.generate(request); } };
   const study = { async fetch(request: Request) {
     const body = await request.clone().json();
     built.push({ courseKey: body.input.courseKey, members: body.input.members });
-    return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: model });
+    return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: counted });
   } };
   const overview = { async readOverview() { const res = await f.request("/api/student/overview", cookie); return { ...owner, ...await res.json() }; } };
   const run = async (receipt: unknown) => runStudyDraftsAfterCollection({ study, bucket: f.env.VAULT!, overview, owner, authority,
@@ -99,8 +101,10 @@ test("a newly finished transcript rebuilds its week's draft once, at the next co
   assert.equal(built.length, 3, "the next collection rebuilds the transcript's week, though no collected item changed");
   assert.equal(built[2]!.courseKey, COURSE_101);
   assert.ok(built[2]!.members.some(m => m.artifactId === transcript.artifactId && m.revisionId === transcript.revisionId));
+  const callsAfterRebuild = modelCalls;
   await run(await collect());
   assert.equal(built.length, 3, "an unchanged pack never rebuilds");
+  assert.equal(modelCalls, callsAfterRebuild, "and spends no model call (the student's own key pays for each)");
   const { drafts } = await (await f.request("/api/student/study-drafts", cookie, { action: "list", requestId: "read-u78" })).json();
   const draft = drafts.find((d: { courseKey: string }) => d.courseKey === COURSE_101);
   assert.ok(draft.sourceMap.some((ref: ArtifactRef) => ref.artifactId === transcript.artifactId), "the draft cites the transcript");
