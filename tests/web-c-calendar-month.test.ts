@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell } from "../apps/web/src/options/c/calendar-month.js";
 import { buildViewModel } from "../apps/web/src/core/model.js";
 import { demoFixtures as DEMO } from "../apps/web/src/core/fixtures.js";
@@ -107,4 +108,11 @@ test("tabs and month cells move with arrows, Home and End", () => {
   assert.equal(stepCell("Home", 10, 35), 7);
   assert.equal(stepCell("End", 10, 35), 13);
   assert.equal(stepCell("x", 10, 35), null);
+});
+
+test("the calendar stylesheet styles the live elements through their hooks, without !important", () => {
+  const css = readFileSync(new URL("../apps/web/src/options/c/css/calendar.css", import.meta.url), "utf8");
+  assert.equal(css.match(/!important/g)?.length ?? 0, 0);
+  for (const hook of ['.lms-ac-event[data-status="proposed"]', '.lms-ac-event[data-status="cancelled"]', ".lms-cd-open", ".lms-lecture-candidate__line"])
+    assert.ok(css.includes(hook), hook);
 });

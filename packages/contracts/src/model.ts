@@ -56,3 +56,8 @@ export class ModelFault extends Error {
 export class PaidCallActive extends ModelFault {
   constructor() { super("budget_wait", "paid call active"); }
 }
+// A paid call may have reached the provider before an unexpected error (TF01). Callers still stop as on
+// `budget_wait` (nothing more may be dispatched), but the attempt is not a pre-dispatch refusal: its run is recorded.
+export class PaidOutcomeUnknown extends ModelFault {
+  constructor() { super("budget_wait", "paid call outcome unknown"); }
+}

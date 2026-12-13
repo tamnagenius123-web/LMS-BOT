@@ -1,0 +1,293 @@
+{
+ "deck": {
+  "template": "data-focus",
+  "templateRevision": "data-focus@c2.1",
+  "profile": {
+   "contractVersion": "0.2.0-draft.1",
+   "sha256": "0520277c21bb8bf59ac35f0ec6378dfdeede1ccbe9afefb60d965849cb39d6cd"
+  },
+  "exportClaims": [
+   {
+    "target": "slides",
+    "status": "NOT_RUN",
+    "condition": "SK03.7 Slides readback; the current plan refuses data-focus, and a chart must read back as the same values, labels, order and unit"
+   },
+   {
+    "target": "pptx",
+    "status": "NOT_RUN",
+    "condition": "SK03.2 export-only adapter; a native chart is expected to keep data, kind and palette, with axis fonts and gridlines differing by target"
+   }
+  ],
+  "sources": [
+   "uploads/ds-week8@r3 p. 1",
+   "uploads/ds-week8@r3 p. 2",
+   "uploads/ds-week8@r3 p. 3",
+   "uploads/ds-week8@r3 p. 4",
+   "uploads/ds-week8@r3 p. 5",
+   "uploads/ds-week8@r3 p. 6",
+   "uploads/ds-week8@r3 p. 7",
+   "uploads/ds-lab8@r1 p. 2"
+  ]
+ },
+ "fonts": [
+  "@fontsource-variable/pretendard@5.2.2 (OFL-1.1) as 'Pretendard'",
+  "@fontsource-variable/inter@5.3.2 (OFL-1.1) as 'Inter'",
+  "@fontsource-variable/jetbrains-mono@5.3.1 (OFL-1.1) as 'JetBrains Mono'"
+ ],
+ "network": [
+  "https://deck.invalid"
+ ],
+ "record": [
+  {
+   "evidenceClass": "synthetic-regression",
+   "result": "NOT_RUN",
+   "ref": ""
+  },
+  {
+   "evidenceClass": "source-profile-lint",
+   "result": "PASSED",
+   "ref": "lintDeckHtml: all role variables defined; lintTemplate(data-focus@c2.1): clean"
+  },
+  {
+   "evidenceClass": "target-readback",
+   "result": "PASSED",
+   "ref": "6 slides read back from the rendered DOM"
+  },
+  {
+   "evidenceClass": "live-demonstration",
+   "result": "UNREVIEWED",
+   "ref": "visual receipt below"
+  }
+ ],
+ "visual": {
+  "evidenceClass": "live-demonstration",
+  "template": "data-focus",
+  "templateRevision": "data-focus@c2.1",
+  "profile": {
+   "contractVersion": "0.2.0-draft.1",
+   "sha256": "0520277c21bb8bf59ac35f0ec6378dfdeede1ccbe9afefb60d965849cb39d6cd"
+  },
+  "viewport": {
+   "width": 1280,
+   "height": 720,
+   "deviceScaleFactor": 1
+  },
+  "requiredFonts": [
+   "Inter",
+   "Pretendard"
+  ],
+  "loadedWebFonts": [
+   "Inter",
+   "Pretendard"
+  ],
+  "slides": [
+   {
+    "id": "cover",
+    "type": "cover",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "kicker",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "subtitle",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "meta",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "01-cover.png",
+    "screenshotSha256": "347be1cce48442fa0b923a3b16f57938249cc416a325355bd86dbf8272800b50"
+   },
+   {
+    "id": "section-1",
+    "type": "section",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "index",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Inter"
+     },
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "desc",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "02-section-1.png",
+    "screenshotSha256": "560fe546d5ce0aff536bd32fd8cd5c6105df098eb3b54078cf6e9a374b389df8"
+   },
+   {
+    "id": "content-1",
+    "type": "content",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "bullets",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "footer",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "03-content-1.png",
+    "screenshotSha256": "b95a5738c1f120c458f93ce273a9a1bf5f396a69a0179bd87e1596b10da0e97b"
+   },
+   {
+    "id": "content-2",
+    "type": "content",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "bullets",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "footer",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "04-content-2.png",
+    "screenshotSha256": "5b47afeb676bb81a08a43a0bf76ee946fd84f9635347ce7e736fa6676cca2386"
+   },
+   {
+    "id": "data-1",
+    "type": "data",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "stats",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Inter"
+     },
+     {
+      "slot": "chart",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "takeaway",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "footer",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "05-data-1.png",
+    "screenshotSha256": "9a2f27b9d5c84588b237100b50410e8548f93c0bab33d110bdef6abd8ec802ce"
+   },
+   {
+    "id": "closing-1",
+    "type": "closing",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "sources",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "06-closing-1.png",
+    "screenshotSha256": "f974ae1f8f6608b547fab70c8f2f36f11243ba26e29a06c5c93fa347ee4640ce"
+   }
+  ],
+  "review": {
+   "status": "UNREVIEWED"
+  }
+ },
+ "visualCheck": {
+  "result": "UNREVIEWED",
+  "reasons": []
+ }
+}

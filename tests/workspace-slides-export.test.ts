@@ -5,7 +5,6 @@ import { WORKSPACE_SCOPE_URIS, type GoogleOAuthPort, type WorkspaceScope } from 
 import { compileDesign } from "../packages/core/src/slide-design.js";
 import { SK03_PROFILE } from "../packages/core/src/slide-profile.js";
 import { planSlidesExport } from "../packages/core/src/slides-export-plan.js";
-import type { GoogleFetch } from "../packages/providers/src/google-http.js";
 import { GoogleSlidesHttp } from "../packages/providers/src/google-slides-http.js";
 import { WorkspaceConnectionRefusal, WorkspaceConnectionService } from "../packages/providers/src/workspace-connection.js";
 import { exportDeckToSlides } from "../packages/providers/src/workspace-slides-export.js";
@@ -13,39 +12,9 @@ import { masterKeyFromBase64 } from "../packages/vault/src/credentials.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { ProviderCredentialVault } from "../packages/vault/src/provider-credentials.js";
 import { courseDeck } from "./slide-deck-fixture.js";
+import { fakeSlides } from "./slides-fake.js";
 
 const tokens = () => compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
-
-// A synthetic Slides API: one presentation model that applies the request kinds the plan sends.
-function fakeSlides(opts: { dropTextFor?: string } = {}) {
-  const calls: { method: string; url: string; requests?: number }[] = [];
-  const slides: { objectId: string; elements: Map<string, string> }[] = [];
-  const fetch: GoogleFetch = async (url, init) => {
-    const body = init.body ? JSON.parse(String(init.body)) : {};
-    calls.push({ method: init.method ?? "GET", url, requests: body.requests?.length });
-    const u = new URL(url);
-    if (u.pathname === "/v1/presentations" && init.method === "POST") {
-      slides.push({ objectId: "p", elements: new Map() });
-      return Response.json({ presentationId: "pres-1", slides: [{ objectId: "p" }] });
-    }
-    if (u.pathname === "/v1/presentations/pres-1:batchUpdate") {
-      for (const r of body.requests as Record<string, any>[]) {
-        if (r.deleteObject) slides.splice(slides.findIndex(s => s.objectId === r.deleteObject.objectId), 1);
-        if (r.createSlide) slides.push({ objectId: r.createSlide.objectId, elements: new Map() });
-        if (r.createShape) slides.find(s => s.objectId === r.createShape.elementProperties.pageObjectId)!.elements.set(r.createShape.objectId, "");
-        if (r.insertText && r.insertText.objectId !== opts.dropTextFor) {
-          const page = slides.find(s => s.elements.has(r.insertText.objectId))!, now = page.elements.get(r.insertText.objectId)!;
-          page.elements.set(r.insertText.objectId, now.slice(0, r.insertText.insertionIndex) + r.insertText.text + now.slice(r.insertText.insertionIndex));
-        }
-      }
-      return Response.json({ presentationId: "pres-1", replies: [] });
-    }
-    if (u.pathname === "/v1/presentations/pres-1") return Response.json({ presentationId: "pres-1", slides: slides.map(s => ({ objectId: s.objectId,
-      pageElements: [...s.elements].map(([objectId, text]) => ({ objectId, shape: { text: { textElements: [{ textRun: { content: text + "\n" } }] } } })) })) });
-    return Response.json({ error: { status: "NOT_FOUND" } }, { status: 404 });
-  };
-  return { fetch, calls, slides };
-}
 
 async function workspace(scopes: WorkspaceScope[]) {
   const db = nodeSqlitePort();
