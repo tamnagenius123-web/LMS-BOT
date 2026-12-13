@@ -30,6 +30,7 @@ import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./
 import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
+import { handleStudentRecordingAttribution } from "./student-recording-attribution.js";
 import { handleStudentRecordingSpeech } from "./student-recording-speech.js";
 import { handleStudentLectures } from "./student-lectures.js";
 import { handleStudentLectureComparison } from "./student-lecture-comparison.js";
@@ -268,6 +269,10 @@ export default {
       (request.method === "POST" && url.pathname === "/api/student/recordings/transcribe")) {
       const ports = resolveConnectionEnv(env);
       return handleStudentRecordingSpeech(request, { ...ports, AUDIT: env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT });
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/recordings/attribute") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentRecordingAttribution(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/recordings") {
       const ports = resolveBrowserEnv(env);
