@@ -1,5 +1,8 @@
 import { studentSourceDetailSchema, type StudentSourceDetailIntent } from "../../../../packages/contracts/src/student-source-detail.js";
 
+/** A saved citation's exact location: UTF-16 offsets into the pinned original body, and the quote it must equal there. */
+export type CitedSpan = { start: number; end: number; quote: string };
+
 export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDenied: (status: number) => void) {
   const doc = host.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
@@ -24,7 +27,7 @@ export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDe
     const previous = opener; clear();
     if (previous?.isConnected && !doc.hidden) previous.focus();
   });
-  async function open(intent: Omit<StudentSourceDetailIntent, "requestId">, button: HTMLElement) {
+  async function open(intent: Omit<StudentSourceDetailIntent, "requestId">, button: HTMLElement, cited?: CitedSpan) {
     clear();
     if (doc.hidden) return;
     const controller = new AbortController(); pending = controller; opener = button;
@@ -60,7 +63,14 @@ export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDe
           link.target = "_blank"; link.rel = "noopener noreferrer"; content.append(link);
         }
       } catch { /* The stored original remains readable without an external link. */ }
-      const original = el("p", detail.body); original.style.whiteSpace = "pre-wrap"; content.append(original);
+      const original = el("p"); original.style.whiteSpace = "pre-wrap"; content.append(original);
+      // Mark the citation only where the pinned body holds exactly the saved quote; never search for it elsewhere.
+      let mark: HTMLElement | null = null;
+      if (cited && Number.isSafeInteger(cited.start) && Number.isSafeInteger(cited.end) && cited.start >= 0 &&
+          cited.end > cited.start && cited.end <= detail.body.length && detail.body.slice(cited.start, cited.end) === cited.quote) {
+        mark = el("mark", cited.quote); mark.tabIndex = -1;
+        original.append(detail.body.slice(0, cited.start), mark, detail.body.slice(cited.end));
+      } else original.textContent = detail.body;
       content.append(el("h4", "날짜 후보 · 확정 일정이 아닙니다."));
       if (!detail.dates.length) content.append(el("p", "본문에서 확인된 날짜 후보가 없어요."));
       const dates = el("ul");
@@ -76,7 +86,9 @@ export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDe
         if (date.flags.includes("time-unresolved")) item.append(el("p", "정확한 시간을 확인해 주세요."));
         dates.append(item);
       }
-      content.append(dates); status.textContent = "원문을 불러왔어요.";
+      content.append(dates);
+      status.textContent = mark ? "인용한 부분을 표시했어요." : cited ? "원문에서 인용 위치를 확인할 수 없어요." : "원문을 불러왔어요.";
+      mark?.focus();
     } catch {
       if (current()) { content.replaceChildren(); status.textContent = "원문을 불러오지 못했어요. 다시 열어 주세요."; }
     } finally { if (pending === controller) pending = null; }
