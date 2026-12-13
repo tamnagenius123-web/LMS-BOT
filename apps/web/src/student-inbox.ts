@@ -8,7 +8,12 @@ export type StudentInboxRead =
 export interface StudentInboxRef { courseKey: string; artifactId: string; revisionId: string; epoch: number }
 export interface InboxReadView { label: string; count: number | null; more: boolean; pending: boolean;
   comparisons?: { label: string; count: number | null; more: boolean; pending: boolean } }
-const bodySchema = z.object({ title: z.string(), body: z.string(), artifactId: z.string().optional(), revisionId: z.string().optional() });
+const bodySchema = z.object({ title: z.string(), body: z.string(), artifactId: z.string().optional(), revisionId: z.string().optional(),
+  sourceUrl: z.string().nullable().optional(), attachmentCount: z.number().int().min(0).max(1000).optional() });
+// Only an https page becomes a link; anything else stays unlinked.
+const httpsUrl = (value: string | null | undefined) => {
+  try { return value && new URL(value).protocol === "https:" ? new URL(value).href : null; } catch { return null; }
+};
 
 async function read(path: string, input: unknown, fetcher: typeof fetch, signal?: AbortSignal): Promise<Response> {
   return fetcher(path, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
@@ -51,9 +56,9 @@ export async function loadStudentInboxBody(ref: StudentInboxRef, signal?: AbortS
     if (!response.ok) return { kind: failure(response.status) } as const;
     const parsed = bodySchema.safeParse(await response.json());
     if (!parsed.success) return { kind: "unavailable" } as const;
-    const { title, body, artifactId, revisionId } = parsed.data;
+    const { title, body, artifactId, revisionId, sourceUrl, attachmentCount = 0 } = parsed.data;
     if ((artifactId !== undefined && artifactId !== ref.artifactId) || (revisionId !== undefined && revisionId !== ref.revisionId))
       return { kind: "changed" } as const;
-    return { kind: "ready", title, body } as const;
+    return { kind: "ready", title, body, sourceUrl: httpsUrl(sourceUrl), attachmentCount } as const;
   } catch { return { kind: "unavailable" } as const; }
 }
