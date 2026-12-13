@@ -2,11 +2,16 @@
 // 모름 is never 0, next class/deadline, the 4-stage pipeline), the 경제학 기초 lecture hub (player with ★ key
 // segments, verbatim transcript, key-segment cards that go to the board or the note with their timecode), and the
 // student's own materials. Attendance is not handled here (owner decision).
+// DP04.1 live: the grid's cards word the next date from the view model (후보 n · 확인 전, a confirmed day, 모름; never
+// '마감' for a candidate), and #courses/<id> is the course's own page: its collection state from the stored round
+// (collected · source unavailable · school login needed, with the one next step), its new items, its date candidates
+// and the saved-lecture panel (course-lectures.ts) opened on that course.
 import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../core/types.js";
 import { mountCourseLectures } from "../../course-lectures.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $$, anim, cState, closest, E, esc, I, must, PIPE, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
+import { courseStateWords, dateWords } from "./today-words.js";
 
 const HUB = "ec";
 const toSec = (t: string) => { const [a, b] = t.split(":").map(Number); return (a ?? 0) * 60 + (b ?? 0); };
@@ -16,7 +21,7 @@ export function initCourses(app: AppC): ViewMod {
   const lectures = app.live() ? mountCourseLectures(document) : null;
   if (lectures) app.life.add(lectures.dispose);
   const m = () => app.m();
-  let dirty = true, cur = "";
+  let dirty = true, cur = "", sub: string | null = null, focusHead = false;
 
   function lines(s: Source) {
     return s.body.split("\n").map(l => /^\[(\d+:\d+)\]\s*(.*)$/.exec(l)).filter((x): x is RegExpExecArray => !!x).map(x => ({ t: x[1] ?? "", text: x[2] ?? "" }));
@@ -29,11 +34,37 @@ export function initCourses(app: AppC): ViewMod {
         <div class="row2">${statusTag(cState(c), courseWord(vm, c))}</div>
         <h3>${esc(c.name)}</h3>
         <div class="row2"><span class="bignum">${c.newCount == null ? "?" : c.newCount}</span><span class="t-cap muted cc-lh">새 항목${c.newCount == null ? "<br>모름 (0 아님)" : ""}</span></div>
-        <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>다음 마감</span><span>연결 전</span><span>수업</span><span>${esc(where)}</span></div>
+        <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>날짜</span><span>${esc(dateWords(vm, c.id).line)}</span><span>수업</span><span>${esc(where)}</span></div>
         <p class="t-cap muted cc-cap">${esc(c.caption)}</p></button>`;
+  }
+  /** #courses/<id>: one course from the timetable, its stored-round state and the entry points that exist for it. */
+  function renderCourse(c: CourseView, vm: ViewModel) {
+    const st = courseStateWords(vm, c), dw = dateWords(vm, c.id);
+    const where = [c.schedule, c.room].filter(Boolean).join(" · ") || "시간표에 요일·강의실 없음";
+    const inboxAv = vm.availability.inbox, items = vm.inbox.filter(x => x.courseId === c.id);
+    const news = inboxAv.state === "ok" || inboxAv.state === "empty" ? (items.length ? `${items.length}건` : "이 과목의 새 항목 없음")
+      : inboxAv.state === "loading" ? "읽는 중" : "모름";
+    must("#v-courses").innerHTML = `<div class="view-inner course-page c-${c.swatch}" data-course-page="${esc(c.id)}">
+      <a class="btn-link back" href="#courses">← 과목 전체</a>
+      <header class="cp-head"><span class="sw" aria-hidden="true"></span><h2 class="t-section" tabindex="-1" id="c-course-h">${esc(c.name)}</h2>${statusTag(cState(c), courseWord(vm, c))}</header>
+      <p class="t-cap muted cp-where">${esc(where)}${c.next ? ` · 다음 수업 ${esc(c.next)}` : ""} · 교시 시각은 아직 몰라요</p>
+      <section class="cp-state tone-${st.tone}" aria-labelledby="c-cp-state"><div><h3 id="c-cp-state">${esc(st.title)}</h3>${st.body ? `<p>${esc(st.body)}</p>` : ""}</div>${st.action ? `<button class="btn btn-sm" type="button" data-cp-go="${st.action.view}">${esc(st.action.label)}</button>` : ""}</section>
+      <div class="cp-grid">
+        <a class="cp-tile" href="#today"><span class="t-label">공지·과제</span><b>${esc(news)}</b><span class="t-cap muted">${esc(inboxAv.state === "ok" || inboxAv.state === "empty" ? "오늘의 새로 온 것에서 열어요" : inboxAv.reason)}</span></a>
+        <a class="cp-tile" href="#calendar"><span class="t-label">날짜</span><b>${esc(dw.line)}</b><span class="t-cap muted">${esc(dw.kind === "candidates" ? "본문에서 찾은 날짜예요 · 캘린더에서 확인해요" : vm.availability.deadlines.reason)}</span></a>
+        <a class="cp-tile" href="#notes"><span class="t-label">강의 노트</span><b>노트 열기</b><span class="t-cap muted">과목별 강의 노트와 복습 초안</span></a>
+      </div>
+    </div>`;
+    if (lectures) { lectures.setCourses(vm.courses, c.id); must("#v-courses .view-inner").append(lectures.panel); }
+    dirty = false;
+    // a course page takes focus on its heading once (also when the timetable lands after the route), so keyboard and
+    // screen-reader users land on what they opened
+    if (focusHead) { focusHead = false; document.getElementById("c-course-h")?.focus(); }
   }
   function renderLive() {
     const vm = m(), av = vm.availability.courses;
+    const one = sub && av.state === "ok" ? vm.courses.find(x => x.id === sub) : undefined;
+    if (one) { renderCourse(one, vm); return; }
     const body = av.state === "ok" ? `<div class="cgrid">${vm.courses.map(c => liveCard(c, vm)).join("")}</div>`
       : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>`;
     must("#v-courses").innerHTML = `<div class="view-inner">
@@ -101,18 +132,14 @@ export function initCourses(app: AppC): ViewMod {
     }
   }
   must("#v-courses").addEventListener("click", e => {
+    const go = closest(e, "[data-cp-go]"); if (go) { ctx.go(go.dataset.cpGo === "settings" ? "settings" : "today"); return; }
     const to = closest(e, "[data-to]"); if (to) { send(to.dataset.to ?? "", to.dataset.tc ?? ""); return; }
     const sk = closest(e, "[data-seek]"); if (sk) { seek(sk.dataset.seek ?? ""); return; }
     if (closest(e, "[data-play]")) { app.toast(`${cur}부터 재생 · 전사 줄이 같이 움직여요`, { mono: "데모" }); return; }
     const card = closest(e, ".ccard[data-c]"); if (!card) return;
     const c = m().courses.find(x => x.id === card.dataset.c); if (!c) return;
-    if (app.live()) {
-      // a course the stored round could not finish: its next step is in 설정 (log in to the school again, collect again)
-      if (c.status === "awaiting-auth") { ctx.go("settings"); app.toast("학교 로그인 확인은 설정에서 해요", { mono: c.name }); return; }
-      if (c.status === "failed") { ctx.actions.run.retry(c.id); app.toast("실패한 과목은 설정에서 다시 수집해요", { mono: c.name }); return; }
-      lectures?.setCourses(m().courses, c.id);
-      lectures?.panel.scrollIntoView({ block: "start", behavior: "smooth" }); return;
-    }
+    // live: every card opens the course's own page, which carries its next step (log in again, collect again)
+    if (app.live()) { ctx.go("courses", c.id); return; }
     if (c.status === "awaiting-auth") app.overlays.takeover.open();
     else if (c.status === "failed") ctx.actions.run.retry(c.id);
     else if (c.id === HUB) document.querySelector(".hub")?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -120,7 +147,11 @@ export function initCourses(app: AppC): ViewMod {
   });
 
   return {
-    show() { if (dirty || !document.querySelector("#v-courses .cgrid")) render(); },
+    show(next) {
+      const moved = app.live() && next !== sub; sub = app.live() ? next : null;
+      focusHead = moved && !!sub;
+      if (moved || dirty || !document.querySelector("#v-courses .cgrid, #v-courses .course-page")) render();
+    },
     hide() { lectures?.clear(); dirty = true; },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["run", "review", "materials", "inbox", "prefs"].includes(s))) return;
