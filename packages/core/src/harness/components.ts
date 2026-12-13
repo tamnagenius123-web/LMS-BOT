@@ -16,6 +16,13 @@ import type { RouteCapability } from "../../../contracts/src/provider-connection
 import type { StudentUsage } from "../../../contracts/src/student-usage.js";
 import { planEffort, type EffortPlan, type StageEffortSignals } from "../effort-policy.js";
 import { verifyArtifacts, type ArtifactEntry, type ArtifactVerification } from "../artifact-verify.js";
+import type { LaneProfile } from "../../../contracts/src/claim-lease.js";
+import type { TaskEnvelope } from "../../../contracts/src/task-envelope.js";
+import { rankBottlenecks } from "../bottleneck.js";
+import type { LeaseBook } from "../claim-lease.js";
+import { computeFrontier } from "../ready-frontier.js";
+import type { TaskCheckpoint } from "../task-scheduler.js";
+import type { BottleneckSignalPort, ReadyFrontierPort } from "./task-graph.js";
 
 export const HARNESS_COMPONENTS = [
   "task-graph", "effort-policy", "model-assignment", "executor-assignment", "budget-admission", "verification",
@@ -146,3 +153,53 @@ export const nativeArtifactVerification = {
     return { status: "accepted", receipt: Object.freeze(receipt) };
   },
 } satisfies VerificationPort;
+
+// AR03 behind the §4.4 coordination ports. The ports name only a graph
+// revision; the caller supplies the snapshot stored for that revision, and
+// an unknown or mismatched snapshot is refused rather than answered from
+// another state. No task or claim state is defined here: the ready set and
+// the Algorithm A ranking are AR03's (ready-frontier.ts, bottleneck.ts).
+export interface FrontierSnapshot {
+  readonly graphRevision: number;
+  readonly envelope: TaskEnvelope;
+  readonly checkpoint: TaskCheckpoint;
+  readonly book: LeaseBook;
+  readonly lanes: readonly LaneProfile[];
+  readonly nowMs: number;
+}
+export type FrontierSnapshotSource = (graphRevision: number) => Promise<FrontierSnapshot | null>;
+
+async function frontierSnapshot(source: FrontierSnapshotSource, graphRevision: number): Promise<FrontierSnapshot> {
+  const snapshot = await source(graphRevision);
+  if (!snapshot) throw new Error(`no snapshot for graph revision ${graphRevision}`);
+  if (snapshot.graphRevision !== graphRevision) {
+    throw new Error(`snapshot is for graph revision ${snapshot.graphRevision}, not ${graphRevision}`);
+  }
+  return snapshot;
+}
+
+export function nativeReadyFrontier(source: FrontierSnapshotSource): ReadyFrontierPort {
+  return {
+    version: 1,
+    async frontier(graphRevision) {
+      const s = await frontierSnapshot(source, graphRevision);
+      return { graphRevision, ready: computeFrontier(s.envelope, s.checkpoint, s.book, s.lanes, s.nowMs).ready };
+    },
+  } satisfies ReadyFrontierPort;
+}
+
+// Stages that block at least one unfinished stage, in Algorithm A order; the
+// signal reference carries the revision and the full tuple.
+export function nativeBottleneckSignal(source: FrontierSnapshotSource): BottleneckSignalPort {
+  return {
+    version: 1,
+    async rank({ graphRevision }) {
+      const s = await frontierSnapshot(source, graphRevision);
+      return rankBottlenecks(s.envelope, s.checkpoint).filter(r => r.impact > 0).map(r => ({
+        stageId: r.stageId,
+        signalRef: `ar03-bottleneck/v1/${graphRevision}/${r.stageId}/`
+          + [r.criticalPathExposure, r.impact, r.longestRemainingPath, r.descendantCount].join(","),
+      }));
+    },
+  } satisfies BottleneckSignalPort;
+}

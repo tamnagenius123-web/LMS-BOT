@@ -59,6 +59,7 @@ export class BoundedCourseSearch {
     // Direct callers can request 25–30 hits. Extend the same shortlist with
     // the next ranked fillers. Paged student search requests at most 24.
     const visible = (limit > COURSE_SEARCH_SHORTLIST_LIMIT ? pool : shortlist).slice(0, limit);
-    return { pool, shortlist, visible, requiresSelectionNarrowing: this.requiresSelectionNarrowing };
+    // The first `protectedCount` pool entries are the per-original witnesses (RAG-05 selected-source groups).
+    return { pool, shortlist, visible, protectedCount: protectedIds.size, requiresSelectionNarrowing: this.requiresSelectionNarrowing };
   }
 }
