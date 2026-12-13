@@ -1,60 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { WORKSPACE_SCOPE_URIS, WORKSPACE_SCOPES, type WorkspaceScope } from "../packages/contracts/src/workspace-connection.js";
-import type { GoogleFetch } from "../packages/providers/src/google-http.js";
-import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
-import { sessionDigest } from "../workers/gateway/src/browser-auth.js";
-import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
-import { UserSecretAuthority, type UserSecretNamespace } from "../workers/gateway/src/durable/user-secret.js";
-import gateway from "../workers/gateway/src/index.js";
+import { WORKSPACE_SCOPE_URIS } from "../packages/contracts/src/workspace-connection.js";
+import { callback, clientSecret, origin, setup, tokenA, tokenB } from "./workspace-gateway-fixture.js";
 
-const origin = "https://gateway.fixture.invalid";
-const callback = origin + "/api/student/workspace/oauth/callback";
-const clientSecret = "synthetic-client-secret-value";
-const tokenA = "a".repeat(32) + "_" + "b".repeat(64), tokenB = "c".repeat(32) + "_" + "d".repeat(64);
-const ownerOf = (token: string) => "app:" + token.slice(0, 32);
-const session = (owner: string) => ({ tenantId: owner, userId: owner, enabledCapabilities: ["read-source"],
-  revokedAt: null, expiresAt: "2099-11-01T00:00:00Z" });
-
-// The owner's real secret authority on SQLite, reached through a fake
-// USER_SECRET namespace, and a fake Google token/revoke endpoint.
-async function setup(opts: { configured?: boolean; granted?: (requested: string) => string } = {}) {
-  const configured = opts.configured ?? true;
-  const google: { url: string; form: Record<string, string> }[] = [];
-  const fetch: GoogleFetch = async (url, init) => {
-    const form = Object.fromEntries(new URLSearchParams(String(init.body)));
-    google.push({ url, form });
-    if (url.endsWith("/revoke")) return new Response(null, { status: 200 });
-    return Response.json({ access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600,
-      scope: (opts.granted ?? (all => all))(WORKSPACE_SCOPES.map(s => WORKSPACE_SCOPE_URIS[s]).join(" ")) });
-  };
-  const secretEnv = { LMS_BOT_MASTER_KEY: Buffer.alloc(32, 3).toString("base64"),
-    ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: "synthetic-client.apps.googleusercontent.com", GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
-  const dbs: { close(): void }[] = [];
-  const stores = new Map<string, UserSecretAuthority>();
-  const USER_SECRET: UserSecretNamespace = {
-    idFromName: name => ({ toString: () => name }),
-    get(id) {
-      const name = id.toString();
-      if (!stores.has(name)) {
-        const db = nodeSqlitePort(); dbs.push(db);
-        stores.set(name, new UserSecretAuthority(db.sql, secretEnv, async tenant => await authorityName("secret", tenant) === name,
-          undefined, undefined, fetch));
-      }
-      return stores.get(name)!;
-    },
-  };
-  const byDigest = new Map([[await sessionDigest(tokenA), session(ownerOf(tokenA))], [await sessionDigest(tokenB), session(ownerOf(tokenB))]]);
-  const env = { APP_SESSIONS: { async readSession(digest: string) { return byDigest.get(digest) ?? null; } }, USER_SECRET,
-    ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: secretEnv.GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
-  const call = (path: string, token = tokenA, init: RequestInit = {}) => gateway.fetch(new Request(origin + path,
-    { ...init, headers: { cookie: "__Host-lms-session=" + token, ...(init.headers as Record<string, string> ?? {}) } }), env as never);
-  const connect = async (token = tokenA) => new URL((await call("/api/student/workspace/connect", token)).headers.get("location")!);
-  const statuses = async (token = tokenA) => Object.fromEntries(((await (await call("/api/student/workspace-proof", token)).json())
-    .operations as { operation: string; status: string; reason: string }[]).map(o => [o.operation, `${o.status}/${o.reason}`]));
-  return { google, call, connect, statuses, close: () => dbs.forEach(db => db.close()) };
-}
 const location = (response: Response) => response.headers.get("location");
 
 test("without a Google OAuth client every route answers unavailable, and disconnect still works locally", async () => {

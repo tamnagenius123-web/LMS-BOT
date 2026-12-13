@@ -2,11 +2,13 @@ import type { LaneProfile, LeaseParams } from "../../contracts/src/claim-lease.j
 import { DEFAULT_LEASE_PARAMS } from "../../contracts/src/claim-lease.js";
 import type { TaskEnvelope } from "../../contracts/src/task-envelope.js";
 import { claimState, commit, offer, type LeaseBook, type LeaseRefusal } from "./claim-lease.js";
+import { rankBottlenecks } from "./bottleneck.js";
 import { recordStageOutcome, scheduleTask, type TaskCheckpoint } from "./task-scheduler.js";
 
-// Parallel task lanes (AR02). Fan-out offers the OR02 ready stages to
-// free lanes of each stage's declared AR01 executor class, never with
-// more live leases per task than the lane bound. A stage whose lease
+// Parallel task lanes (AR02). Fan-out offers the OR02 ready stages, in
+// AR03 bottleneck order, to free lanes of each stage's declared AR01
+// executor class, never with more live leases per task than the lane
+// bound. A stage whose lease
 // went stale is offered again under a new epoch. Completion goes
 // through the fenced commit before the checkpoint records the outcome,
 // so a late writer cannot change the task. Fan-in reports a branch
@@ -56,7 +58,10 @@ export function fanOut(
   let next = book;
   const dispatched: LaneDispatch[] = [];
   const deferred: { stageId: string; reason: DeferReason }[] = [];
-  for (const stage of envelope.stages.filter(s => open.includes(s.stageId))) {
+  // AR03: offer in bottleneck order, so the most critical ready stage is never queued behind a lesser one.
+  const order = new Map(rankBottlenecks(envelope, checkpoint).map((r, i) => [r.stageId, i]));
+  const candidates = envelope.stages.filter(s => open.includes(s.stageId)).sort((a, b) => order.get(a.stageId)! - order.get(b.stageId)!);
+  for (const stage of candidates) {
     if (!stage.executor) {
       deferred.push({ stageId: stage.stageId, reason: "no-executor" });
       continue;

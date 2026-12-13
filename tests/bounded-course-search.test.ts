@@ -24,6 +24,7 @@ test("each matching original keeps its best exact passage at both bounds and bef
   assert.equal(plan.shortlist.length, 24);
   assert.equal(plan.visible.length, 10);
   assert.equal(plan.requiresSelectionNarrowing, false);
+  assert.equal(plan.protectedCount, 20);
   for (const stage of [plan.pool, plan.shortlist]) {
     assert.equal(new Set(stage.slice(0, 20).map(row => row.ref.artifactId)).size, 20);
     assert.equal(new Set(stage.map(row => row.id)).size, stage.length);
@@ -70,6 +71,7 @@ test("nonmatches reserve no slots and oversized legacy notebooks retain their sc
   for (let i = 1; i <= 80; i++) search.add(unit(0, i, i + 1));
   const legacy = search.plan(30);
   assert.equal(legacy.requiresSelectionNarrowing, true);
+  assert.equal(legacy.protectedCount, 0);
   assert.equal(legacy.pool.length, 64);
   assert.equal(legacy.shortlist.length, 24);
   assert.deepEqual(legacy.visible.map(row => row.score), Array.from({ length: 30 }, (_, i) => 81 - i));

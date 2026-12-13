@@ -58,6 +58,9 @@ export interface LiveModelInput {
   state: AppState;
   analyses: Map<string, MaterialAnalysis>;
   art?: MascotArt;
+  /** DP04.5: the browser is offline (live/source.ts snapshot; core passes the snapshot through as it is). The stored reads
+   *  stay; every network-backed area says it is offline, and nothing waits on a read that cannot be sent. */
+  offline?: boolean;
 }
 
 /** The one phase mapping (DP03.3 exports it for the onboarding flow; nothing else derives a phase). */
@@ -426,7 +429,28 @@ export function liveReadback(m: Pick<ViewModel, "run" | "courses" | "availabilit
     lines: m.courses.map(c => `${c.name} · ${c.statusWord}${c.detail ? ` — ${c.detail}` : ""}`) };
 }
 
+/** The areas whose data is this browser's own (never read from the server): offline changes nothing about them. */
+const LOCAL_AREAS: ReadonlySet<Area> = new Set(["board", "notes"]);
+const OFFLINE = { kept: "오프라인 · 마지막으로 읽은 내용이에요", unread: "오프라인이라 지금은 읽을 수 없어요",
+  summary: "오프라인이에요 · 다시 연결되면 새로 읽어요" } as const;
+function offlineAvailability(av: Availability): Availability {
+  if (av.state === "ok" || av.state === "empty") return A(av.state, av.reason ? `${OFFLINE.kept} · ${av.reason}` : OFFLINE.kept);
+  return A("unavailable", OFFLINE.unread);
+}
+
 export function buildLiveViewModel(input: LiveModelInput): ViewModel {
+  const model = buildOnlineViewModel(input);
+  if (!input.offline) return model;
+  const availability = Object.fromEntries(AREAS.map(area => [area, LOCAL_AREAS.has(area) ? model.availability[area]
+    : offlineAvailability(model.availability[area])])) as Record<Area, Availability>;
+  // Before anything answered there is nothing stored to show; the summary says why rather than 'checking' forever.
+  const unread = input.connection === null || input.connection === "unavailable";
+  return { ...model, availability, loading: false,
+    needsCount: needsCount("live", model.needs, availability.needs),
+    run: { ...model.run, summary: unread ? `${OFFLINE.unread} · 다시 연결되면 새로 읽어요` : `${OFFLINE.summary} · ${model.run.summary}` } };
+}
+
+function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const { overview: o, connection: c, now, state: s } = input;
   const phase = livePhase({ overview: o, connection: c });
   const courseDates = phase === "verified" && o?.status === "ready" ? input.courseDates : undefined;

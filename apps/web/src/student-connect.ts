@@ -72,6 +72,10 @@ export interface ConnectionHandle {
   /** Same as the section's 다시 확인 (reload): reads GET /api/student/connection again and redraws the section; nothing
    *  while another request of the section is in flight. Core calls it when the onboarding gate opens (DP03.3 repair R15). */
   reload(): void;
+  /** DP04.5 (#861): the timetable's names for the round's course keys (course id -> name). The round lines name courses
+   *  by these and never print a raw key; a key the timetable does not name reads as an unnamed course. Live boot calls it
+   *  with every ready overview and with an empty map when the account changes. Redraws the current view. */
+  setCourseNames?(names: ReadonlyMap<string, string>): void;
 }
 
 export type ConnectionRead =
@@ -212,19 +216,25 @@ const COLLECTION_FAULTS: Record<CollectionFault, string> = {
   invalid_output: "학교 자료를 확인하지 못했어요.", conflicting_target: "시간표의 과목 연결을 확인해 주세요.",
   page_limit_reached: "남은 자료는 다음 수집에서 이어서 확인할 수 있어요.",
 };
-function describeRoundCourses(result: StudentCollectionResult): string[] {
+/** The timetable's name for a course key, or undefined when the timetable has not named it (DP04.5, #861). */
+export type CourseNameLookup = (courseKey: string) => string | undefined;
+const noCourseNames: CourseNameLookup = () => undefined;
+
+function describeRoundCourses(result: StudentCollectionResult, courseName: CourseNameLookup): string[] {
   const courseLabels = { collected: "수집 완료", "awaiting-auth": "로그인 확인 필요", failed: "수집 실패" };
-  return result.courses.map(course => `${course.courseKey}: ${courseLabels[course.status]}`
-    + (course.fault ? ` — ${COLLECTION_FAULTS[course.fault]}` : ""));
+  // A course key is an internal id, never shown: unnamed courses are numbered so their lines stay distinguishable.
+  let unnamed = 0;
+  return result.courses.map(course => `${courseName(course.courseKey)?.trim() || `이름을 확인하지 못한 과목 ${++unnamed}`}: `
+    + courseLabels[course.status] + (course.fault ? ` — ${COLLECTION_FAULTS[course.fault]}` : ""));
 }
 
-function describeRound(result: StudentCollectionResult): ConnectionPresentation {
+function describeRound(result: StudentCollectionResult, courseName: CourseNameLookup): ConnectionPresentation {
   const headlines: Record<StudentCollectionResult["status"], string> = {
     collected: "수집이 완료됐어요.",
     partial: result.courses.some(course => course.status === "collected") ? "일부 과목의 수집을 마쳤어요." : "수집이 일부만 진행됐어요.",
     "awaiting-auth": "수집하려면 학교 로그인 확인이 필요해요.", failed: "수집을 마치지 못했어요.",
   };
-  const lines = describeRoundCourses(result);
+  const lines = describeRoundCourses(result, courseName);
   const actions: ConnectionPresentation["actions"] = [];
   if (result.status === "collected") actions.push({ id: "collect", label: "다시 수집" });
   else if (result.courses.some(course => course.status === "failed")) {
@@ -244,7 +254,7 @@ type ConnectionViewSource = "session" | "submission";
 // An unverified submission has no new session. An existing session can
 // still return its own pending connection and allow the owner to disconnect.
 export function describeConnection(
-  view: StudentConnectionView, source: ConnectionViewSource = "session",
+  view: StudentConnectionView, source: ConnectionViewSource = "session", courseName: CourseNameLookup = noCourseNames,
 ): ConnectionPresentation {
   if (source === "submission" && view.state === "unconnected" && view.verification.status === "unavailable") {
     return {
@@ -274,7 +284,11 @@ export function describeConnection(
     return {
       kind: "needs-user",
       headline: "학교 로그인을 직접 마쳐 주세요.",
-      lines: [view.verification.reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요."],
+      // #833: there is no handoff route yet, so the guidance says what the student does on the school site and how to
+      // come back; no button pretends to hand the login over or resume it.
+      lines: [view.verification.reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요.",
+        "학교 LMS 사이트에 직접 로그인해서 학교가 요구하는 확인(추가 인증, 비밀번호 변경 등)을 마쳐 주세요.",
+        "마친 뒤 여기서 [다시 연결하기]를 눌러 비밀번호를 다시 입력해 주세요. 이 앱이 학교 로그인을 대신 마칠 수는 없어요."],
       actions: source === "submission" ? [{ id: "retry", label: "다시 연결하기" }] : [
         { id: "retry", label: "다시 연결하기" }, { id: "disconnect", label: "연결 해제" },
       ],
@@ -298,7 +312,7 @@ export function describeConnection(
     const reauth = view.collection.fault === "reauth_required";
     const lines = [COLLECTION_FAULTS[view.collection.fault]];
     if (reauth) lines.push("로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요.");
-    if (view.collection.result) lines.push("아래는 이전에 저장된 수집 결과예요.", ...describeRoundCourses(view.collection.result));
+    if (view.collection.result) lines.push("아래는 이전에 저장된 수집 결과예요.", ...describeRoundCourses(view.collection.result, courseName));
     return {
       kind: "round-blocked",
       headline: reauth ? "수집하려면 학교 로그인 확인이 필요해요." : "수집을 마치지 못했어요.",
@@ -311,7 +325,7 @@ export function describeConnection(
     };
   }
   if (view.collection.result) {
-    const previous = describeRound(view.collection.result);
+    const previous = describeRound(view.collection.result, courseName);
     if (view.collection.status !== "blocked" || !view.collection.reason) return previous;
     return {
       kind: "round-blocked",
@@ -381,6 +395,9 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   const form = doc.createElement("form");
   form.className = "live-connect-form";
   form.hidden = true;
+  // DP04.5 (#861): the form checks its own empty fields in Korean, next to each field; the browser's English bubble for
+  // `required` never shows (the attribute stays, so assistive tech still hears "required").
+  form.noValidate = true;
   const idLabel = doc.createElement("label");
   idLabel.textContent = "LMS 아이디 ";
   const idInput = doc.createElement("input");
@@ -388,6 +405,10 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   idInput.autocomplete = "username";
   idInput.required = true;
   idLabel.append(idInput);
+  const idError = doc.createElement("p");
+  idError.id = "live-connect-login-error";
+  idError.className = "live-connect-field-error";
+  idError.hidden = true;
   const passwordLabel = doc.createElement("label");
   passwordLabel.textContent = "비밀번호 ";
   const passwordInput = doc.createElement("input");
@@ -396,8 +417,25 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   passwordInput.autocomplete = "current-password";
   passwordInput.required = true;
   passwordLabel.append(passwordInput);
+  const passwordError = doc.createElement("p");
+  passwordError.id = "live-connect-password-error";
+  passwordError.className = "live-connect-field-error";
+  passwordError.hidden = true;
   const formError = doc.createElement("p");
+  formError.id = "live-connect-error";
   formError.setAttribute("role", "alert");
+  // Both fields are described by their own error and by the form's alert (a refusal, an unreadable answer).
+  idInput.setAttribute("aria-describedby", `${idError.id} ${formError.id}`);
+  passwordInput.setAttribute("aria-describedby", `${passwordError.id} ${formError.id}`);
+  const fieldError = (input: HTMLInputElement, error: HTMLElement, message: string) => {
+    error.textContent = message;
+    error.hidden = !message;
+    input.setCustomValidity(message);
+    if (message) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+  };
+  const clearFieldErrors = () => { fieldError(idInput, idError, ""); fieldError(passwordInput, passwordError, ""); };
+  idInput.addEventListener("input", () => fieldError(idInput, idError, ""));
+  passwordInput.addEventListener("input", () => { fieldError(passwordInput, passwordError, ""); formError.textContent = ""; });
   const formButtons = doc.createElement("div");
   formButtons.className = "live-actions";
   const submitButton = doc.createElement("button");
@@ -407,19 +445,31 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   cancelButton.type = "button";
   cancelButton.textContent = "취소";
   formButtons.append(submitButton, cancelButton);
-  form.append(idLabel, passwordLabel, formError, formButtons);
+  form.append(idLabel, idError, passwordLabel, passwordError, formError, formButtons);
   section.replaceChildren(status, actionsRow, form);
 
   let busy = false, collecting = false, collects = 0;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
   // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
   let submitted: ConnectionSubmission | null = null;
+  let courseNames: ReadonlyMap<string, string> = new Map();
+  const courseName: CourseNameLookup = key => courseNames.get(key);
 
+  // DP04.5: while the form is open, the row's buttons that only open it (계정 연결 · 다시 연결하기 · 로그인 다시 확인) are
+  // hidden; the form's own 연결하기 / 취소 are the ones to press, and 취소 brings them back.
+  const syncFormButtons = () => {
+    for (const node of actionsRow.children) {
+      const button = node as HTMLElement;
+      if (button.dataset?.action === "connect" || button.dataset?.action === "retry") button.hidden = !form.hidden;
+    }
+  };
+  const setFormOpen = (open: boolean) => { form.hidden = !open; syncFormButtons(); };
+  let lastRead: ConnectionRead | null = null, lastSource: ConnectionViewSource = "session";
   const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
     if (read.kind === "view") current = { view: read.view, source };
     else if (read.kind === "sign_in_required" || read.kind === "unavailable") current = null;
-    const presentation = read.kind === "view" ? describeConnection(read.view, source) : RECOVERY_PRESENTATIONS[read.kind];
+    const presentation = read.kind === "view" ? describeConnection(read.view, source, courseName) : RECOVERY_PRESENTATIONS[read.kind];
     status.setAttribute("data-presentation", presentation.kind);
     const headline = doc.createElement("p");
     headline.textContent = presentation.headline;
@@ -430,13 +480,23 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       parts.push(p);
     }
     status.replaceChildren(...parts);
+    lastRead = read; lastSource = source;
     for (const action of presentation.actions) {
       const button = doc.createElement("button");
       button.type = "button";
       button.textContent = action.label;
+      button.dataset.action = action.id;
       button.addEventListener("click", () => void runAction(action.id));
       actionsRow.append(button);
     }
+    syncFormButtons();
+  };
+
+  const focusHeadline = () => {
+    const headline = status.children[0] as HTMLElement | undefined;
+    if (!headline) return;
+    headline.setAttribute("tabindex", "-1");
+    headline.focus();
   };
 
   // A request in flight: one line, and the status names it (data-presentation) like every presentation.
@@ -457,10 +517,12 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   const runAction = async (id: ConnectionActionId, focus?: FocusOptions) => {
     if (id === "connect" || id === "retry") {
       formError.textContent = "";
+      clearFieldErrors();
       idInput.value = current?.view.loginId ?? "";
       passwordInput.value = "";
-      form.hidden = false;
-      idInput.focus(focus);
+      setFormOpen(true);
+      // A re-entry (refusal, reauth) already knows the id: the password is what is asked.
+      (idInput.value ? passwordInput : idInput).focus(focus);
       return;
     }
     if (id === "reload") return reloadState();
@@ -470,7 +532,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     collecting = id === "collect";
     if (collecting) collects++;
     if (id === "disconnect") {
-      form.hidden = true;
+      setFormOpen(false);
       passwordInput.value = "";
       formError.textContent = "";
       // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
@@ -487,15 +549,24 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   };
 
   const cancelForm = () => {
-    form.hidden = true;
+    setFormOpen(false);
     passwordInput.value = "";
     formError.textContent = "";
+    clearFieldErrors();
   };
   cancelButton.addEventListener("click", cancelForm);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (busy) return;
+    const missingId = !idInput.value.trim(), missingPassword = !passwordInput.value;
+    fieldError(idInput, idError, missingId ? "LMS 아이디를 입력해 주세요." : "");
+    fieldError(passwordInput, passwordError, missingPassword ? "비밀번호를 입력해 주세요." : "");
+    if (missingId || missingPassword) {
+      formError.textContent = "";
+      (missingId ? idInput : passwordInput).focus();
+      return;
+    }
     busy = true;
     submitted = { pending: true, answer: null };
     onChanging();
@@ -511,9 +582,17 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
         ? { state: result.view.state, verification: { status: result.view.verification.status, reason: result.view.verification.reason } } : null };
       // A new session cookie can arrive even if the response body is unreadable.
       onChanged();
-      if (result.kind === "view") {
-        form.hidden = true;
+      if (result.kind === "view" && result.view.state === "failed") {
+        // #861: a refusal keeps the form open with the id, says so in the form's alert and puts focus on the (emptied)
+        // password field; the status above carries the school's reason verbatim.
         render(result, "submission");
+        formError.textContent = "학교 로그인이 거부됐어요. 비밀번호를 확인하고 다시 입력해 주세요.";
+        passwordInput.focus();
+      } else if (result.kind === "view") {
+        setFormOpen(false);
+        render(result, "submission");
+        // needs_user_action: focus lands on the guidance, which says what to do on the school site.
+        if (result.view.state === "needs_user_action") focusHeadline();
       } else if (result.kind === "invalid_input") {
         formError.textContent = "아이디와 비밀번호를 확인해 주세요.";
         if (current) render({ kind: "view", view: current.view }, current.source);
@@ -522,7 +601,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
         formError.textContent = "연결 요청 결과를 확인하지 못했어요.";
         render(await loadStudentConnection());
       } else {
-        form.hidden = true;
+        setFormOpen(false);
         render(result);
       }
       busy = false;
@@ -542,6 +621,14 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     collecting: () => collecting,
     collectsSent: () => collects,
     reload() { void reloadState(); },
+    setCourseNames(names) {
+      courseNames = new Map(names);
+      // Only a view with a round names courses; redrawing it keeps keyboard focus on the same action.
+      if (busy || lastRead?.kind !== "view" || !lastRead.view.collection.result) return;
+      const focused = [...actionsRow.children].findIndex(node => node === doc.activeElement);
+      render(lastRead, lastSource);
+      if (focused >= 0) (actionsRow.children[focused] as HTMLElement | undefined)?.focus();
+    },
     submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
       state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
   };

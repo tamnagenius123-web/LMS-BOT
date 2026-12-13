@@ -36,8 +36,20 @@
   인덱스에만 있고 이 디렉터리에 없는 행(orphan)이 생기면 생성기가 실패하므로,
   그런 행은 먼저 이 디렉터리의 파일로 옮긴다.
 
-## 파일링 절차
+## 파일링 절차 (2026-12-13 개정)
 
 1. 행 파일을 쓰고 `scripts/decisions-name.py --rename`으로 이름을 붙인다. main의 최대 번호를 확인할 필요는 없다.
-2. `python3 scripts/decisions-index.py`로 재생성한 `decisions.tsv`를 **같은 PR**에 넣는다(2026-11-30 check-then-file 절차에서 그대로 유지).
-3. `decisions.tsv`가 main과 충돌하면 최신 main을 병합하고 인덱스를 다시 생성한다. 행 파일 이름은 바뀌지 않는다.
+2. PR에는 **행 파일만** 넣고 `decisions.tsv`는 넣지 않는다. 행 파일이 main에 landed되면 decisions-index 워크플로가 main에서 인덱스를 재생성한다.
+3. 브랜치가 이미 `decisions.tsv`를 바꿨다면 main의 사본으로 되돌린다. 최신 main을 먼저 병합해야 한다 — 병합 없이 되돌리면 브랜치에 없는 행이 인덱스에 남아 ci가 orphan으로 거부한다.
+
+       git fetch origin main && git merge origin/main   # decisions.tsv 충돌은 다음 줄이 해소한다
+       git checkout origin/main -- decisions.tsv
+       git commit                                       # 병합 중이면 병합 커밋이 된다
+
+검사가 보는 것:
+
+- ci는 PR head의 행 파일로 인덱스 생성이 성공하는지(모든 행 파일이 유효하고 orphan이 없는지)만 확인한다. 커밋된 `decisions.tsv`와는 비교하지 않는다.
+- policy는 PR 자신의 diff가 `decisions.tsv`를 건드릴 때만 그것을 검사한다(legacy append이거나 head 행 파일의 생성 인덱스와 정확히 같아야 한다). 기록 유실 금지와 "코드 변경은 결정 행을 남긴다"는 그대로다.
+- 기록 유실 검사는 base(PR 갱신 시점의 main)의 행이 head에 모두 있는지 본다. main에 새 행이 들어온 뒤 브랜치를 다시 push할 때는 최신 main을 병합한다. 행 파일만 바뀌므로 충돌 없이 병합된다.
+
+개정 이유: 예전 2단계("재생성한 `decisions.tsv`를 같은 PR에 넣는다")는 2026-11-30 check-then-file 절차에서 온 것이다. 새 행은 시각순으로 생성 인덱스의 끝에 붙으므로, main에 머지가 하나 들어갈 때마다 열린 PR 전부가 `decisions.tsv`에서 충돌했다. 레인 약 15개가 병렬로 머지하고 ci가 3~4분 걸리므로, 검사 창 동안 main이 움직이지 않은 PR만 landed되었다(2026-12-13 #915, #923, #924, #945 등에서 405 반복). 행 파일은 이름이 내용 주소라 서로 충돌하지 않으므로, PR에서 인덱스를 빼면 이 경합이 사라진다.

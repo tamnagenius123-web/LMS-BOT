@@ -1,10 +1,19 @@
 import {
-  OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofRecord,
+  OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofReceipt, type WorkspaceProofRecord,
   type WorkspaceProofRecordPort, type WorkspaceProofStatusResponse,
 } from "../../../packages/contracts/src/workspace-proof-status.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { authorityBrowserEnv, type AuthorityBindings } from "./durable/authority-env.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
+import type { WorkspaceDraftRequest } from "./durable/workspace-authority.js";
+import type { CalendarEventData } from "../../../packages/contracts/src/digest.js";
+import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
+
+// The owner's collected calendar (student-calendar.ts StudentCalendar.page).
+export interface WorkspaceCalendarSource {
+  page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>):
+    Promise<{ events: readonly CalendarEventData[]; cursor: string | null }>;
+}
 
 // GW06.2 read route: the signed-in owner's workspace proof status, per
 // operation, derived only from what is recorded. Without a configured
@@ -48,7 +57,7 @@ const reply = (request: Request, body: unknown, status = 200, extra: Record<stri
     : Response.json(body, { status, headers: { ...headers, ...extra } });
 
 const unconfigured = (): WorkspaceOperationStatus[] => OPERATIONS.map(operation =>
-  ({ operation, status: "unavailable", reason: "oauth_app_not_configured", recordedAt: null }));
+  ({ operation, status: "unavailable", reason: "oauth_app_not_configured", recordedAt: null, remoteId: null }));
 
 // Pure derivation. Precedence: revoked > verified > synthetic > missing.
 // A real receipt counts only when the connection is active, grants the
@@ -62,21 +71,22 @@ export function deriveWorkspaceStatus(owner: Owner, record: WorkspaceProofRecord
     if (receipt.tenantId !== owner.tenantId || receipt.userId !== owner.userId)
       throw new RefusedRecord("workspace receipt belongs to another owner");
     if (!OPERATIONS.includes(receipt.operation) || (receipt.kind !== "real" && receipt.kind !== "synthetic")
-      || !Number.isFinite(receipt.recordedAt)) throw new RefusedRecord("malformed workspace receipt");
+      || !Number.isFinite(receipt.recordedAt) || typeof receipt.remoteId !== "string" || !receipt.remoteId) throw new RefusedRecord("malformed workspace receipt");
   }
   const latest = (operation: string, kind: string, since = -Infinity) => record.receipts
     .filter(r => r.operation === operation && r.kind === kind && r.recordedAt >= since)
-    .reduce<number | null>((at, r) => at === null || r.recordedAt > at ? r.recordedAt : at, null);
+    .reduce<WorkspaceProofReceipt | null>((best, r) => best === null || r.recordedAt > best.recordedAt ? r : best, null);
+  const none = { recordedAt: null, remoteId: null };
   return OPERATIONS.map((operation): WorkspaceOperationStatus => {
-    if (connection?.status === "disabled") return { operation, status: "revoked", reason: "revoked", recordedAt: null };
+    if (connection?.status === "disabled") return { operation, status: "revoked", reason: "revoked", ...none };
     const granted = connection?.status === "active" && connection.grantedScopes.includes(OPERATION_SCOPES[operation]);
     const real = granted ? latest(operation, "real", connection.consentedAt) : null;
-    if (real !== null) return { operation, status: "verified", reason: "receipt", recordedAt: real };
+    if (real !== null) return { operation, status: "verified", reason: "receipt", recordedAt: real.recordedAt, remoteId: real.remoteId };
     const synthetic = latest(operation, "synthetic");
-    if (synthetic !== null) return { operation, status: "synthetic", reason: "synthetic_run", recordedAt: synthetic };
+    if (synthetic !== null) return { operation, status: "synthetic", reason: "synthetic_run", recordedAt: synthetic.recordedAt, remoteId: synthetic.remoteId };
     const reason = !connection ? "not_connected" : connection.status === "reauth_required" ? "reauth_required"
       : granted ? "no_receipt" : "scope_not_granted";
-    return { operation, status: "missing", reason, recordedAt: null };
+    return { operation, status: "missing", reason, ...none };
   });
 }
 
@@ -176,13 +186,110 @@ async function handleDisconnect(request: Request, env: StudentWorkspaceEnv, url:
   } catch { return reply(request, { status: "unavailable" }, 503); }
 }
 
-export async function handleStudentWorkspace(request: Request, env: StudentWorkspaceEnv): Promise<Response> {
+// ---------- proof operations (JSON, same-origin POST) ----------
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const exactKeys = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(k => keys.includes(k));
+
+const HEX64 = /^[0-9a-f]{64}$/;
+function driveRequest(body: unknown): { revisionId: string; folderId: string } | null {
+  return isRecord(body) && exactKeys(body, ["revisionId", "folderId"]) && typeof body.revisionId === "string" && HEX64.test(body.revisionId)
+    && typeof body.folderId === "string" && ID.test(body.folderId) ? { revisionId: body.revisionId, folderId: body.folderId } : null;
+}
+function eventRequest(body: unknown): string | null {
+  return isRecord(body) && exactKeys(body, ["eventKey"]) && typeof body.eventKey === "string"
+    && body.eventKey.length >= 1 && body.eventKey.length <= 512 ? body.eventKey : null;
+}
+// The event is read from the owner's own collected calendar, never taken
+// from the request; at most 20 pages are scanned for its key.
+async function findEvent(calendar: WorkspaceCalendarSource, who: Owner, eventKey: string, authorize: () => Promise<void>) {
+  let cursor: string | undefined;
+  for (let pages = 0; pages < 20; pages++) {
+    const page = await calendar.page(who, cursor, authorize);
+    const found = page.events.find(event => event.eventKey === eventKey);
+    if (found) return found;
+    if (!page.cursor) return null;
+    cursor = page.cursor;
+  }
+  return null;
+}
+
+function threadRequest(body: unknown): string | null {
+  return isRecord(body) && exactKeys(body, ["threadId"]) && typeof body.threadId === "string" && ID.test(body.threadId) ? body.threadId : null;
+}
+
+function draftRequest(body: unknown): WorkspaceDraftRequest | null {
+  if (!isRecord(body) || !exactKeys(body, ["to", "subject", "body", "threadId", "citedSources"])) return null;
+  const { to, subject, body: text, threadId, citedSources } = body;
+  if (!Array.isArray(to) || to.length < 1 || to.length > 10 || !to.every(a => typeof a === "string" && a.length <= 254)) return null;
+  if (typeof subject !== "string" || subject.length > 998 || /[\r\n]/.test(subject)) return null;
+  if (typeof text !== "string" || text.length > 20_000 || typeof threadId !== "string" || !ID.test(threadId)) return null;
+  // A draft must cite at least one message the owner read; the authority checks each one.
+  if (!Array.isArray(citedSources) || citedSources.length < 1 || citedSources.length > 20 || !citedSources.every(c =>
+    isRecord(c) && exactKeys(c, ["messageId", "sourceHash"]) && typeof c.messageId === "string" && ID.test(c.messageId)
+    && typeof c.sourceHash === "string" && /^[A-Za-z0-9:_-]{1,200}$/.test(c.sourceHash))) return null;
+  return { to: to as string[], subject, body: text, threadId,
+    citedSources: (citedSources as { messageId: string; sourceHash: string }[]).map(c => ({ messageId: c.messageId, sourceHash: c.sourceHash })) };
+}
+
+type ProofKind = "gmail-read" | "professor-draft" | "drive-upload" | "calendar-event";
+async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL, kind: ProofKind,
+  calendar?: () => WorkspaceCalendarSource | undefined): Promise<Response> {
+  if (request.method !== "POST") return reply(request, { status: "method_not_allowed" }, 405, { allow: "POST" });
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin || url.search) return reply(request, { status: "forbidden" }, 403);
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
+    return reply(request, { status: "bad_request" }, 415);
+  let body: unknown;
+  try {
+    const text = await request.text();
+    if (text.length > 64 * 1024) return reply(request, { status: "bad_request" }, 413);
+    body = JSON.parse(text);
+  } catch { return reply(request, { status: "bad_request" }, 400); }
+  const thread = kind === "gmail-read" ? threadRequest(body) : null, draft = kind === "professor-draft" ? draftRequest(body) : null;
+  const drive = kind === "drive-upload" ? driveRequest(body) : null, eventKey = kind === "calendar-event" ? eventRequest(body) : null;
+  if (!thread && !draft && !drive && !eventKey) return reply(request, { status: "bad_request" }, 400);
+  try {
+    const who = await owner(request, env);
+    if (!who) return reply(request, { status: "sign_in_required" }, 401);
+    const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
+    if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    const redirectUri = url.origin + WORKSPACE_CALLBACK_PATH;
+    let result;
+    if (thread) result = await authority.workspaceReadThread(who.tenantId, who.userId, redirectUri, thread);
+    else if (draft) result = await authority.workspaceCreateDraft(who.tenantId, who.userId, redirectUri, draft);
+    else if (drive) result = await authority.workspaceUploadRecording(who.tenantId, who.userId, redirectUri, drive.revisionId, drive.folderId);
+    else {
+      const source = calendar?.();
+      if (!source) return reply(request, { status: "unavailable", reason: "calendar_unavailable" }, 503);
+      const authorize = async () => {
+        const current = await owner(request, env);
+        if (current?.tenantId !== who.tenantId || current.userId !== who.userId) throw new AuthorityChanged();
+      };
+      const event = await findEvent(source, who, eventKey!, authorize);
+      if (!event) return reply(request, { status: "not_found" }, 404);
+      result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, event);
+    }
+    switch (result.status) {
+      case "ok": return reply(request, { status: "ok", ...result.value });
+      case "refused": return reply(request, result, 409);
+      case "failed": return reply(request, result, 502);
+      default: return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    }
+  } catch { return reply(request, { status: "unavailable" }, 503); }
+}
+
+export async function handleStudentWorkspace(request: Request, env: StudentWorkspaceEnv,
+  calendar?: () => WorkspaceCalendarSource | undefined): Promise<Response> {
   const url = new URL(request.url);
   switch (url.pathname) {
     case "/api/student/workspace-proof": return handleStudentWorkspaceProof(request, env);
     case "/api/student/workspace/connect": return handleConnect(request, env, url);
     case WORKSPACE_CALLBACK_PATH: return handleCallback(request, env, url);
     case "/api/student/workspace/disconnect": return handleDisconnect(request, env, url);
+    case "/api/student/workspace/proof/gmail-read": return handleProof(request, env, url, "gmail-read");
+    case "/api/student/workspace/proof/professor-draft": return handleProof(request, env, url, "professor-draft");
+    case "/api/student/workspace/proof/drive-upload": return handleProof(request, env, url, "drive-upload");
+    case "/api/student/workspace/proof/calendar-event": return handleProof(request, env, url, "calendar-event", calendar);
     default: return reply(request, { worker: "gateway", status: "not_found" }, 404);
   }
 }

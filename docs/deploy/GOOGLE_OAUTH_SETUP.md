@@ -68,7 +68,13 @@ Sign in to the app with your own account first. Then do these steps in order and
 5. **Calendar event**: create the event. Open Google Calendar **on your phone** and confirm the event is visible there. This check is yours; no test can claim it. The panel shows Calendar 일정 생성 as 검증된 결과.
 6. **Revoke**: **설정 → Google Workspace → 연결 해제**. Every operation in the panel shows 권한 철회됨. At https://myaccount.google.com/permissions, the app no longer has access.
 
-Steps 2–5 need the proof-operation routes that record a real receipt for each operation. They are a follow-up agent PR after the connect, callback and disconnect routes, and the panel is mounted in phase 2. Until both have landed, steps 1 and 6 are the parts that can be run.
+Steps 2–5 run through the proof-operation routes. Each one records a real receipt, citing the Google id, only after Google returned that id:
+- `POST /api/student/workspace/proof/drive-upload` (a stored recording revision and a folder id)
+- `POST /api/student/workspace/proof/gmail-read` (one thread id)
+- `POST /api/student/workspace/proof/professor-draft` (must cite a message read in step 3)
+- `POST /api/student/workspace/proof/calendar-event` (the key of an event from your collected calendar)
+
+Their buttons arrive with the phase-2 mount of the 설정 panel. Until then, only steps 1 and 6 have a button.
 
 ## 7. What to report back
 
