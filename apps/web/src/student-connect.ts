@@ -491,8 +491,11 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   let lastRead: ConnectionRead | null = null, lastSource: ConnectionViewSource = "session";
   const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
-    signOut.show(read.kind === "view" ? read.view.state !== "unconnected"
+    // DP04.50: the pair follows whether this browser holds an app session. A session read says so. A submission's answer
+    // issues one only when verified (#753); any other answer writes none and leaves the session as it was.
+    if (source === "session") signOut.show(read.kind === "view" ? read.view.state !== "unconnected"
       : read.kind === "verification_required" || read.kind === "identity_mapping_required");
+    else if (read.kind === "view" && read.view.verification.status === "verified") signOut.show(true);
     if (read.kind === "view") current = { view: read.view, source };
     else if (read.kind === "sign_in_required" || read.kind === "unavailable") current = null;
     const presentation = read.kind === "view" ? describeConnection(read.view, source, courseName) : RECOVERY_PRESENTATIONS[read.kind];
