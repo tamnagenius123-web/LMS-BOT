@@ -15,6 +15,7 @@ import {
 import {
   WorkspaceConnectionRefusal, WorkspaceConnectionService,
 } from "../packages/providers/src/workspace-connection.js";
+import { GoogleApiError } from "../packages/providers/src/google-http.js";
 
 // GW01 — Google Workspace connection. Synthetic fixtures only: the fake
 // OAuth port below is the only Google surface, its tokens are synthetic
@@ -45,7 +46,7 @@ class FakeOAuth implements GoogleOAuthPort {
   }
   async refresh(refreshToken: string): Promise<Omit<GoogleTokenGrant, "grantedScopeUris">> {
     this.refreshed.push(refreshToken);
-    if (this.failRefresh) throw new Error("synthetic refresh failure");
+    if (this.failRefresh) throw new GoogleApiError(400, "invalid_grant"); // U130: Google's definite rejection
     return this.refreshGrant;
   }
   async revoke(accessToken: string): Promise<void> { this.revoked.push(accessToken); }
