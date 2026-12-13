@@ -260,7 +260,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 
 .lms-onb-ws__main { display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; }
 .lms-onb-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); }
-.lms-onb-top__today { color: var(--lms-ui-ink); font: 800 17px/1 var(--lms-ui-font-ui); }
+.lms-onb-top__today { flex: none; color: var(--lms-ui-ink); font: 800 17px/1 var(--lms-ui-font-ui); white-space: nowrap; } /* 641: it stood one glyph wide beside the chips (#858) */
 .lms-onb-next { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 32px; margin: 0 0 0 auto; padding: 0 5px 0 12px; border: 1px solid var(--lms-ui-line);
   border-radius: 16px; background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 600 13px/1 var(--lms-ui-font-ui); }
 .lms-onb-next__k { flex: none; color: var(--lms-ui-ink-2); }
@@ -415,6 +415,21 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
     background: color-mix(in srgb, var(--lms-ui-on-dock) 8%, transparent); color: var(--lms-ui-on-dock); box-shadow: none; }
   .lms-onb-dock > .lms-onb-toast .lms-onb-toast__btn { min-height: 32px; background: color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); color: var(--lms-ui-on-dock); }
   #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
+  /* Beside the sidebar from 641 px the dock can be narrow (641 px: 373 px wide): its buttons then take their own row
+     under the words, which keep the full column (#858: the nowrap buttons left the words 13 px and the dock 1093 px
+     tall). The dock's own width decides, not the viewport's. */
+  .lms-onb__dockwrap { container-type: inline-size; }
+  @container (max-width: 560px) {
+    .lms-onb-dock { grid-template-columns: 56px minmax(0, 1fr); }
+    .lms-onb-dock__acts { grid-column: 2; flex-wrap: wrap; }
+  }
+}
+/* 641–1020 px: beside the 220 px sidebar the workspace's main column is 800 px or less, where the 320 px rail left the
+   inbox column 13 px at 641 (#858). The rail goes under the inbox and the summary's LCD under its words, in one column. */
+@media (min-width: 641px) and (max-width: 1020px) {
+  .lms-onb-ws__body { grid-template-columns: minmax(0, 1fr); }
+  .lms-onb-rail { grid-column: 1; }
+  .lms-onb-sum { grid-template-columns: minmax(0, 1fr); }
 }
 .lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
   white-space: nowrap; cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
