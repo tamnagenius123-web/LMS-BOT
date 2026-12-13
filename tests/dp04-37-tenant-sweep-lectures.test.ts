@@ -55,3 +55,40 @@ test("DP04.37 (1) lecture-notice-comparison: a transcript pin in A's tenant gets
   const none = await compare({ tenantId: aTenant, artifactId: `transcript/${courseId}/missing`, revisionId: "r-missing" });
   await t.test(`A's transcript pin (${theirs.status})`, () => assert.deepEqual(theirs, none));
 });
+
+// Frame images (slice 3e): A's lecture gets a committed highlight set with one frame and its PNG under A's tenant, as the
+// media-highlights stage writes them. A's frame is a real image for A; B, another tenant enrolled in the same course,
+// aims A's candidate, transcript and revision at the frame route and must get the answer for a frame that does not exist.
+test("DP04.37 (1) lecture frames: B aiming A's real frame gets the missing-frame answer; A still gets A's image", async t => {
+  const { createHash } = await import("node:crypto");
+  const f = await fixture();
+  const seeded = await f.seed("a");
+  const A = f.owner, B = { tenantId: "app:" + "b".repeat(32), userId: "app:" + "b".repeat(32) };
+  await f.enroll(["01"], "source01", B);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 7, 7]);
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const objectKey = `media-bytes/${encodeURIComponent(A.tenantId)}/${sha256}`;
+  await f.objects.put(objectKey, png);
+  const ref = (x: { tenantId: string; artifactId: string; revisionId: string }) => ({ tenantId: x.tenantId, artifactId: x.artifactId, revisionId: x.revisionId });
+  const transcript = ref(seeded.transcript!), bundle = ref(seeded.bundle);
+  const selectionKey = createHash("sha256").update("selection-a").digest("hex");
+  await f.publish("HighlightSet", `highlight-set/${f.courseId}/a/${selectionKey}`, {
+    itemId: "a", courseKey: f.courseId, contentId: (seeded.bundle.data as { contentId: string }).contentId, bundle, transcript, selectionKey,
+    frames: [{ candidateId: "candidate-a1", playbackSeconds: 5, selectionReason: "합성 장면 선택 이유",
+      transcriptRef: { ...transcript, anchor: { kind: "time", startSeconds: 0, endSeconds: 30 } }, objectKey, sha256, byteSize: png.length }],
+  }, [transcript, bundle], { producer: { pluginId: "media-highlights", version: "1", runId: "fixture", release: "synthetic" } });
+  const frame = async (who: typeof A, query: Record<string, string>) => {
+    f.state.actor = who;
+    const r = await f.send(query);
+    return { status: r.status, type: r.headers.get("content-type"), body: Buffer.from(await r.arrayBuffer()).toString("base64") };
+  };
+  const aFrame = { frame: "candidate-a1", transcript: transcript.artifactId, revision: transcript.revisionId };
+  const before = await frame(A, aFrame);
+  assert.equal(before.type, "image/png", "A's frame is a real image for A: " + JSON.stringify(before).slice(0, 200));
+  const theirs = await frame(B, aFrame), none = await frame(B, { ...aFrame, frame: "candidate-missing" });
+  await t.test(`A's frame (${theirs.status})`, () => {
+    assert.deepEqual(theirs, none);
+    assert.notEqual(theirs.type, "image/png");
+  });
+  await t.test("A's frame is unchanged", async () => assert.deepEqual(await frame(A, aFrame), before));
+});

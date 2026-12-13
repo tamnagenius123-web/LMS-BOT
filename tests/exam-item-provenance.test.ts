@@ -115,13 +115,14 @@ test("a repeated attempt key returns the first entry instead of admitting a seco
 
 test("a response to an item rejected afterwards is never counted as weakness or mastery", async () => {
   const { admitResponse } = await contract();
-  const { diagnoseWeakness } = await import("../packages/core/src/weakness-diagnosis.js");
+  const { diagnoseResponses } = await import("../packages/core/src/weakness-diagnosis.js");
   const { topicMastery } = await import("../packages/core/src/study-plan.js");
   const set = await generated(), item = validated(set.items[0]!);
   const missed = admitResponse(withItems(set, [item]), answer(item));
-  const input = { tenantId: "tenant-a", courseKey: "course-a", responses: [missed], createdAt: "2026-11-30T10:10:00+09:00" };
-  assert.equal((await diagnoseWeakness({ ...input, items: [item] })).length, 1, "while the item is valid, the miss is a weakness");
-  assert.deepEqual(await diagnoseWeakness({ ...input, items: [rejected(item)] }), [], "a rejected item is never a student weakness");
+  const valid = diagnoseResponses([{ quizId: "run-1", entry: missed }], [item]);
+  assert.equal(valid.status === "ok" && valid.items.length, 1, "while the item is valid, the miss is item-level feedback");
+  assert.deepEqual(diagnoseResponses([{ quizId: "run-1", entry: missed }], [rejected(item)]),
+    { status: "ok", items: [], hypotheses: [], excluded: 1 }, "a rejected item is never evidence about the student");
   assert.deepEqual(topicMastery([missed], [rejected(item)]), []);
   assert.equal(topicMastery([missed], [item])[0]!.incorrect, 1);
 });
