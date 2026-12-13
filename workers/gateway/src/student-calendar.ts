@@ -118,6 +118,20 @@ export class StudentCalendar {
     return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
   }
 
+  /** U33a: the student's visible calendar events, read only (no drain, no extraction), for reminder deadlines. */
+  async events(owner: Owner, authorize: () => Promise<void>): Promise<CalendarEventData[]> {
+    const events: CalendarEventData[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 20; pages += 1) {
+      await authorize();
+      const page = await this.action<ListCalendarEventsOutput>(owner, "calendar-apply.list", { cursor });
+      for (const event of page.events) if (await this.visibleEvent(owner, event, authorize)) events.push(event);
+      if (page.cursor === null) return events;
+      cursor = page.cursor;
+    }
+    throw new Error("calendar read did not finish");
+  }
+
   /** DP04.34: one confirm, dismiss or undo. The event must still be readable by its owner through a visible source; the
    *  digest stores the decision beside the event, and the student's request key makes a repeated press idempotent. */
   async decide(owner: Owner, intent: DecideIntent, authorize: () => Promise<void>): Promise<{ status: number; body: unknown }> {
