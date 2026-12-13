@@ -8,6 +8,8 @@
 import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
+import { disconnectAiKey, readAiKey, sendAiKey } from "../../live/ai-key.js";
+import { mountAiKey, type AiKeyState } from "./ai-key.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 import { mountWorkspace } from "./workspace.js";
 
@@ -17,7 +19,8 @@ export function initSettings(app: AppC): ViewMod {
   const { ctx } = app;
   const m = () => app.m();
   const sec = must("#v-settings");
-  let built = false, workspace: ReturnType<typeof mountWorkspace> | null = null;
+  let built = false, ai: ReturnType<typeof mountAiKey> | null = null, refreshAi = () => { /* set on build */ };
+  let workspace: ReturnType<typeof mountWorkspace> | null = null;
 
   function build() {
     const live = app.live();
@@ -29,10 +32,15 @@ export function initSettings(app: AppC): ViewMod {
           ${live ? '<p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>' : ""}
           <div class="acct-slot" id="c-set-slot"></div>
         </section>
-        <aside class="set-side" aria-label="세션과 화면"><div id="c-set-conn"></div><div id="c-set-ws"></div><div id="c-set-side"></div></aside>
+        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
-    // GW06.2: the Google Workspace pane, right after 연결, in its own persistent host (state is pane-local).
+    // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
+    // open and after each action (the key goes out once in the POST body and is never kept or shown again).
+    const run = (p: Promise<AiKeyState>) => { ai?.set({ status: "checking" }); void p.then(s => { if (built) ai?.set(s); }); };
+    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: () => run(disconnectAiKey()) } : { preview: true });
+    refreshAi = live ? () => run(readAiKey()) : () => undefined;
+    // GW06.2: the Google Workspace pane, after the AI key, in its own persistent host (state is pane-local).
     workspace = mountWorkspace(must("#c-set-ws"), { live });
   }
 
@@ -133,6 +141,7 @@ export function initSettings(app: AppC): ViewMod {
     show() {
       if (!built) build();
       paint();
+      refreshAi();
       void workspace?.refresh();
       app.account.show(must("#c-set-slot"));
     },
