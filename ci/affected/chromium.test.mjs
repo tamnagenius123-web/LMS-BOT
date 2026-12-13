@@ -59,7 +59,10 @@ test('the manifest names every Chromium script once, as enforced or excluded wit
   const all = readdirSync('tests').filter(name => name.endsWith('-chromium.mjs')).map(name => 'tests/' + name).sort();
   const named = [...enforced, ...manifest.excluded.map(entry => entry.file)];
   assert.equal(new Set(named).size, named.length, 'a script is named twice');
-  assert.deepEqual([...named].sort(), all, 'every tests/*-chromium.mjs is enforced or excluded');
+  const missing = all.filter(file => !named.includes(file)), gone = named.filter(file => !all.includes(file));
+  assert.deepEqual({ missing, gone }, { missing: [], gone: [] },
+    'every tests/*-chromium.mjs needs one entry in ci/affected/chromium-manifest.json: under "enforced" with its seconds and '
+    + 'selecting paths once it is green on main, else under "excluded" with its owning card; remove entries for deleted scripts');
   for (const entry of manifest.excluded) assert.match(entry.card, /^[A-Z]+\d+(\.\d+)*$/, entry.file);
   for (const entry of manifest.enforced) {
     assert.ok(existsSync(entry.file), entry.file);
@@ -71,7 +74,7 @@ test('each enforced script is selected by every repository file it imports or re
   for (const entry of manifest.enforced) {
     for (const path of relativeImports(entry.file, readFileSync(entry.file, 'utf8'))) {
       const s = selectChromium(manifest, [path]);
-      assert.ok(s.scripts.includes(entry.file), `${entry.file} is not selected by ${path}`);
+      assert.ok(s.scripts.includes(entry.file), `${entry.file} imports or reads ${path}, so add it (or a glob covering it) to that entry's paths in ci/affected/chromium-manifest.json`);
     }
   }
 });
