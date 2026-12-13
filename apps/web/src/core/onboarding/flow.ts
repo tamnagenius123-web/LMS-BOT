@@ -386,7 +386,7 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
       cells: [cell("todo"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     case "server-unavailable": return gate({ title: "서버가 지금 답하지 않아요",
       lines: [main("확인되기 전에는 아무것도 추측해서 보여 주지 않아요 · 아래 연결 구역에서 다시 확인할 수 있어요")],
-      cells: [cell("unknown", "모름"), todo, notices], pose: "oops", word: "서버 응답 없음", next: "section", exit: TO_TODAY });
+      cells: [cell("unknown", "모름"), todo, notices], pose: "oops", word: "서버 확인 불가", next: "section", exit: TO_TODAY });
     case "checking": return gate({ title: "연결 상태를 확인하고 있어요", lines: [main("답이 오기 전에는 아무것도 추측해서 보여 주지 않아요")],
       cells: [cell("run", "확인 중"), todo, notices], pose: "reading", word: "확인 중", next: "wait", exit: LATER });
   }

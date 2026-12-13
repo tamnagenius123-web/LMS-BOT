@@ -785,3 +785,15 @@ test("a stored timed round distinguishes a first inventory from measured new ite
   assert.equal(retained.run.stale, true);
   assert.match(retained.courses[0]!.caption, /이전 수집/);
 });
+
+test("DP04.17: with study drafts unread the live queue never says 할 일은 없어요 (the list is not complete)", () => {
+  const v = withRound(round("collected", [{ courseKey: K0, status: "collected" }, { courseKey: K1, status: "collected" }, { courseKey: K2, status: "collected" }]));
+  const unread = live(READY, v);
+  assert.equal(unread.availability.needs.state, "empty");
+  assert.doesNotMatch(unread.availability.needs.reason, /할 일은 없어요/);
+  assert.match(unread.availability.needs.reason, /복습 노트 초안을 지금 확인할 수 없어요/);
+  assert.match(unread.availability.needs.reason, /모름/);
+  const read = live(READY, v, { studyDrafts: { drafts: [], cursor: null } });
+  assert.equal(read.availability.needs.state, "empty");
+  assert.match(read.availability.needs.reason, /할 일은 없어요/, "a read, empty drafts page completes the account queue");
+});

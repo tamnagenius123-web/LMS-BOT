@@ -136,7 +136,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
       card.append(refs);
     }
     if (!decisionPath) return card;
-    const submit = async (body: object, expected: string, label: string, visible = current) => {
+    const submit = async (body: object, expected: string, label: string, visible = current, typed?: string) => {
       if (generation !== visible) return;
       const own = ++generation;
       projections.clear();
@@ -155,10 +155,37 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
           nav.append(button("삭제 다시 확인", () => { void submit(body, expected, label, own); }));
           return;
         }
-        await refresh(null, response.status === 409 ? "기억이 바뀌었어요. 현재 내용을 다시 확인해 주세요." :
+        const items = await refresh(null, response.status === 409 ? "기억이 바뀌었어요. 현재 내용을 다시 확인해 주세요." :
           "변경을 확인할 수 없어요. 현재 상태를 확인해 주세요.");
+        // DP04.33: an edit refused because the memory moved (another tab or device) keeps what the student typed
+        if (typed !== undefined && items && [404, 409, 410].includes(response.status)) keepTyped(item.artifactId, typed, items);
       } catch { if (own === generation) await refresh(null, "응답을 받지 못했어요. 현재 상태를 다시 확인해 주세요."); }
     };
+    /** DP04.33: the typed statement of an edit the gateway refused because the memory changed or went elsewhere. It stays
+     *  beside the current memory until the student saves it over the current version (an edit from that version, so a
+     *  third change is refused again rather than overwritten) or discards it. A memory gone from the list was deleted
+     *  elsewhere: the text stays only to be copied. */
+    function keepTyped(artifactId: string, typed: string, items: MemoryReviewItem[]) {
+      const now = items.find(i => i.artifactId === artifactId && (i.state === "proposed" || i.state === "confirmed"));
+      const gone = !items.some(i => i.artifactId === artifactId);
+      const box = el("article"), note = el("p", gone
+        ? "이 기억은 다른 곳에서 삭제됐어요. 작성한 문구는 아래에 남겨 두었어요 · 필요하면 복사해 두세요."
+        : "이 기억이 다른 곳에서 바뀌었어요. 작성한 문구는 아래에 그대로 있어요 · 현재 기억과 비교해 골라 주세요.");
+      note.setAttribute("role", "status");
+      const area = el("textarea"), label = el("label", "내가 작성한 문구");
+      area.value = typed; area.maxLength = 512; label.append(area);
+      box.append(note, label);
+      const own = generation;
+      if (now) box.append(button("내 문구로 현재 기억 바꾸기", () => {
+        if (own !== generation || !area.value.trim()) return;
+        const action = now.state === "proposed" ? "edit-and-keep" : "edit-confirmed";
+        void submit({ operationId: now.operationId, artifactId: now.artifactId, revisionId: now.revisionId, contentHash: now.contentHash,
+          action, statement: area.value }, action, "수정한 문구를 기억에 저장했어요.", own, area.value);
+      }));
+      box.append(button("내 문구 버리기", () => { box.hidden = true; box.replaceChildren(); }));
+      content.prepend(box);
+      area.focus();
+    }
     if (item.state === "proposed" || item.state === "confirmed") {
       const editor = el("details");
       const input = el("textarea");
@@ -168,7 +195,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
       label.append(input);
       editor.append(el("summary", item.state === "proposed" ? "수정해서 저장" : "저장한 문구 수정"), label, button("수정한 문구 저장", () => {
         const action = item.state === "proposed" ? "edit-and-keep" : "edit-confirmed";
-        if (input.value.trim()) void submit({ ...exact, action, statement: input.value }, action, "수정한 문구를 기억에 저장했어요.");
+        if (input.value.trim()) void submit({ ...exact, action, statement: input.value }, action, "수정한 문구를 기억에 저장했어요.", current, input.value);
       }));
       card.append(editor);
     }
@@ -190,27 +217,30 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     }
     return card;
   }
-  async function refresh(after: string | null = null, message = "") {
+  async function refresh(after: string | null = null, message = ""): Promise<MemoryReviewItem[] | null> {
     clear();
-    if (accountChanging || !panel.open || doc.hidden) return;
+    if (accountChanging || !panel.open || doc.hidden) return null;
     const current = generation;
     status.textContent = "기억을 불러오는 중이에요.";
     try {
       const response = await postMemory("/memory/review", after ? { after } : {}, fetcher);
-      if (current !== generation) return;
+      if (current !== generation) return null;
       if (!response.ok) {
         status.textContent = response.status === 401 ? "학생 계정에 로그인해 주세요." :
           response.status === 403 ? "이 세션에는 기억을 읽을 권한이 없어요." : "기억 서비스를 사용할 수 없어요.";
       } else {
         const page = pageSchema.parse(await response.json());
-        if (current !== generation) return;
+        if (current !== generation) return null;
         status.textContent = [message, !page.items.length && !page.next ? "이 페이지에 표시할 기억이 없어요." : "",
           page.canManage ? "" : "현재 세션에서는 기억을 읽을 수만 있어요."].filter(Boolean).join(" ");
         for (const item of page.items) content.append(display(item, page.canManage ? page.decisionPath : null, current));
         if (page.next) nav.append(button("다음 기억 보기", () => { void refresh(page.next); }));
+        nav.append(button("기억 다시 확인", () => { void refresh(); }));
+        return page.canManage ? page.items : null;
       }
-    } catch { if (current !== generation) return; status.textContent = "기억을 불러오지 못했어요."; }
+    } catch { if (current !== generation) return null; status.textContent = "기억을 불러오지 못했어요."; }
     nav.append(button("기억 다시 확인", () => { void refresh(); }));
+    return null;
   }
   panel.addEventListener("toggle", () => { void refresh(); });
   doc.addEventListener("visibilitychange", () => { void refresh(); });
