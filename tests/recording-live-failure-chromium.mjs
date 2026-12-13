@@ -132,6 +132,63 @@ try {
       await noLeak(t.page, `${width} expired hold`);
       await t.context.close();
     }
+    // 6) U68: opening another screen mid-recording stops the recording and keeps the unsaved tail: it is saved and
+    //    transcribed, and coming back to 설정 shows it, never a silently emptied panel.
+    {
+      const t = await open(width, { upload: () => "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.evaluate(() => { location.hash = "#notes"; });
+      await t.page.waitForFunction(() => location.hash === "#notes");
+      await t.page.waitForTimeout(1_000);
+      await t.page.evaluate(() => { location.hash = "#settings"; });
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사 1" }).waitFor();
+      assert.equal(t.uploads.length, 1, `${width}: the tail recorded before leaving is saved once`);
+      assert.ok(t.uploads[0] >= 2, `${width}: the whole tail, not a fragment`);
+      assert.match(await t.status.innerText(), /화면을 떠나 녹음을 멈췄어요/, `${width}: says why the recording stopped`);
+      assert.doesNotMatch(await t.live.innerText(), /버렸어요|녹음 중이에요/, `${width}: nothing discarded, the microphone is off`);
+      await noLeak(t.page, `${width} leave mid-recording`);
+      await t.context.close();
+    }
+    // 7) U68: segments held after a session expiry survive leaving the screen; back on 설정 they are still offered
+    //    for '보관한 구간 저장', and nothing is sent while the session is still expired.
+    {
+      const t = await open(width, { upload: a => a === 1 ? "401" : "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.live.getByText("로그인이 만료되었어요").waitFor();
+      await t.page.evaluate(() => { location.hash = "#calendar"; });
+      await t.page.waitForTimeout(1_000);
+      await t.page.evaluate(() => { location.hash = "#settings"; });
+      await t.live.getByRole("button", { name: "보관한 구간 저장" }).waitFor();
+      assert.equal(t.uploads.length, 1, `${width}: nothing resent behind the student's back`);
+      assert.match(await t.status.innerText(), /보관/, `${width}: still named as kept`);
+      await t.live.getByRole("button", { name: "보관한 구간 저장" }).click();
+      await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+      assert.equal(t.uploads.length, 2, `${width}: the held part is sent once more`);
+      assert.equal(t.uploads[0], t.uploads[1], `${width}: the same segment`);
+      await noLeak(t.page, `${width} leave while held`);
+      await t.context.close();
+    }
+    // 8) U68: closing or reloading the tab with unsaved audio asks first (beforeunload); staying keeps recording. Once
+    //    everything is saved, closing does not ask.
+    {
+      const t = await open(width, { upload: () => "ok" });
+      await t.page.waitForTimeout(1_500);
+      const dialogs = [];
+      t.page.on("dialog", d => { dialogs.push(d.type()); void d.dismiss(); });
+      await t.page.close({ runBeforeUnload: true });
+      await t.page.waitForTimeout(500);
+      assert.deepEqual(dialogs, ["beforeunload"], `${width}: asks before closing with unsaved audio`);
+      assert.ok(!t.page.isClosed(), `${width}: staying keeps the page`);
+      await t.status.filter({ hasText: "녹음 중이에요" }).waitFor();
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.status.filter({ hasText: "녹음을 마쳤어요. 마이크를 껐어요." }).waitFor();
+      const closed = new Promise(resolve => t.page.once("close", resolve));
+      await t.page.close({ runBeforeUnload: true });
+      await closed;
+      assert.deepEqual(dialogs, ["beforeunload"], `${width}: nothing unsaved, nothing asked`);
+      await t.context.close();
+    }
   }
   // 4) parts already saved stay attributable when a later part keeps failing (one 30-second segment, then 503s).
   if (!SHORT) {
@@ -145,5 +202,5 @@ try {
     await noLeak(t.page, "390 saved parts kept");
     await t.context.close();
   }
-  console.log(`PASS DP04.10 live recording at 1440 and 390: interrupted upload retried once and landed, hung transcription named unknown, hung upload bounded${SHORT ? "" : ", saved parts kept attributable after later failures"}; no leak`);
+  console.log(`PASS DP04.10 live recording at 1440 and 390: interrupted upload retried once and landed, hung transcription named unknown, hung upload bounded, leaving mid-recording keeps the tail and held parts, closing with unsaved audio asks first${SHORT ? "" : ", saved parts kept attributable after later failures"}; no leak`);
 } finally { await browser.close(); }
