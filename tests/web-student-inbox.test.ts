@@ -279,3 +279,89 @@ test("an item the school deleted is a 학교에서 삭제됨 row with its stored
   assert.equal(assignment.inbox[0]!.dday, null, "a deleted assignment's deadline is never counted down");
   assert.doesNotMatch(studentInboxHtml(assignment), /LMS 마감|D-/);
 });
+
+// DP04.58: a live update (since #1562 a usage re-read after a paid draft) can re-render the view while a dialog is open,
+// replacing the opener with a new element. Closing the dialog must put focus on what now stands in the opener's place,
+// or on the view's heading when the item is gone, never on <body>. A minimal tree: a view section, a region, buttons.
+class Node58 extends DialogNode {
+  kids: Node58[] = []; parent: Node58 | null = null; attrs = new Map<string, string>(); tabIndex = 0;
+  constructor(public tagName: string, attrs: Record<string, string> = {}, public owner?: { active: unknown }) {
+    super(); // connected while its chain of parents reaches the document root, like a real node
+    Object.defineProperty(this, "isConnected", { get: (): boolean => this.parent ? this.parent.isConnected : this.tagName === "HTML" });
+    for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
+  }
+  get id() { return this.attrs.get("id") ?? ""; }
+  get parentElement() { return this.parent; }
+  append(...kids: Node58[]) { for (const kid of kids) { kid.parent = this; this.kids.push(kid); } }
+  replace(old: Node58, next: Node58) { this.kids[this.kids.indexOf(old)] = next; next.parent = this; old.parent = null; }
+  getAttributeNames() { return [...this.attrs.keys()]; }
+  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+  hasAttribute(name: string) { return name === "tabindex" ? this.attrs.has("tabindex") : this.attrs.has(name); }
+  getClientRects() { return this.isConnected ? [{}] : []; }
+  matches(selector: string): boolean {
+    return selector.split(",").map(s => s.trim()).some(s => s === "[id]" ? !!this.id : s === ".view[id]" ? this.attrs.get("class") === "view" && !!this.id
+      : s === ".view" ? this.attrs.get("class") === "view" : s === "[role=heading]" ? this.attrs.get("role") === "heading" : s.toUpperCase() === this.tagName);
+  }
+  closest(selector: string): Node58 | null { return this.matches(selector) ? this : this.parent?.closest(selector) ?? null; }
+  all(): Node58[] { return this.kids.flatMap(kid => [kid, ...kid.all()]); }
+  querySelectorAll(selector: string): Node58[] { return this.all().filter(node => node.matches(selector)); }
+  override querySelector(selector: string): DialogNode | null { return super.querySelector(selector) ?? this.all().find(node => node.matches(selector)) ?? null; }
+  override focus() { if (this.owner) this.owner.active = this; }
+}
+
+test("a dialog closed after its opener was re-rendered returns focus to its stand-in, or to the view heading (DP04.58)", async () => {
+  const focus: { active: unknown } = { active: null };
+  const node = (tag: string, attrs: Record<string, string> = {}) => new Node58(tag, attrs, focus);
+  const html = node("HTML"), view = node("SECTION", { class: "view", id: "v-today" }), heading = node("H2"), region = node("DIV", { id: "c-inbox" });
+  const add = node("DIALOG"), source = node("DIALOG"), material = node("DIALOG"), form = node("FORM");
+  add.nodes.set("form", form);
+  for (const key of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) source.nodes.set(key, node("P"));
+  for (const key of [".lms-dialog__body", ".lms-dialog__title"]) material.nodes.set(key, node("DIV"));
+  html.append(view, add, source, material); view.append(heading, region);
+  const dialogsById = new Map([["#lms-add-dialog", add], ["#lms-source-dialog", source], ["#lms-material-dialog", material]]);
+  const doc = { querySelector: (key: string) => dialogsById.get(key) ?? null, querySelectorAll: (s: string) => s === "[data-lms-close]" ? [] : html.querySelectorAll(s),
+    getElementById: (id: string) => html.all().find(n => n.id === id) ?? null, get activeElement() { return focus.active; }, body: node("BODY"),
+    createTextNode: (text: string) => ({ textContent: text }) } as unknown as Document;
+  const priorElement = globalThis.HTMLElement;
+  Object.assign(globalThis, { HTMLElement: Node58 });
+  const vm = model(page());
+  const fetcher = (async () => new Promise<Response>(() => {})) as unknown as typeof fetch;
+  try {
+    const dialogs = createDialogs(doc, () => vm, () => ({} as Actions), fetcher);
+    const key = { "data-student-inbox-source": vm.inbox[0]!.sourceId };
+    const opener = node("BUTTON", key), other = node("BUTTON", { "data-student-inbox-source": "another-item" });
+    region.append(other, opener);
+    // each shared dialog: the opener is replaced by an identical new one while it is open
+    for (const [name, open, dialog] of [["원문 보기", () => dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId }), source],
+      ["자료 추가", () => dialogs.openAdd(), add]] as const) {
+      const before = region.kids.find(kid => kid.attrs.get("data-student-inbox-source") === key["data-student-inbox-source"])!;
+      before.focus(); open();
+      const after = node("BUTTON", key); region.replace(before, after);
+      dialog.close();
+      assert.equal(focus.active, after, `${name}: focus is on the re-rendered opener, found by what it opens`);
+    }
+    // the item left the list while the dialog was open: the view's heading takes focus, never <body>
+    const last = region.kids.find(kid => kid.attrs.get("data-student-inbox-source") === key["data-student-inbox-source"])!;
+    last.focus(); dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId });
+    region.kids.splice(region.kids.indexOf(last), 1); last.parent = null;
+    source.close();
+    assert.equal(focus.active, heading, "the view heading takes focus when the item is gone");
+    assert.equal(heading.tabIndex, -1, "the heading is focusable without entering the tab order");
+    // an opener still in place is focused exactly as before
+    other.focus(); dialogs.openAdd(); add.close();
+    assert.equal(focus.active, other);
+  } finally { Object.assign(globalThis, { HTMLElement: priorElement }); }
+});
+
+test("U91: an image-only notice row says it is an image to check in the LMS, never 분류 모름 or empty", () => {
+  const base = page().courses[0]!.items[0]!;
+  const vm = model(page({ courses: [{ courseKey: COURSE, state: "known", items: [
+    { ...base, title: "시험 포스터", unreadable: "image" }, { ...base, title: "영상 안내", artifactId: "student/synthetic/raw/v", unreadable: "media" }] },
+    { courseKey: OTHER, state: "known", items: [] }] }));
+  const html = studentInboxHtml(vm);
+  const poster = html.slice(html.indexOf("시험 포스터")), video = html.slice(html.indexOf("영상 안내"));
+  assert.match(poster, /^시험 포스터<\/h3><p class="t-cap">본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요<\/p>/);
+  assert.match(video, /^영상 안내<\/h3><p class="t-cap">본문이 영상이나 첨부 미디어로만 되어 있어요 · LMS에서 확인해 주세요<\/p>/);
+  assert.doesNotMatch(html, /분류 모름/);
+  assert.equal(vm.inbox[0]!.summary, "본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요");
+});

@@ -22,6 +22,7 @@ import { afterOverlayPops, overlayClosed, overlayOpened } from "../back.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
 import type { ConnectionSubmission, LiveConnection, LivePhase, LiveSource, ViewId } from "../types.js";
+import { composing } from "../ime.js";
 
 // ---------- the borrowed section ----------
 /** Borrows one node into a slot and gives it back to where it was (SPEC §3.5-2). Only the latest slot holds it: an older
@@ -385,6 +386,10 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     // No page listener after this one sees the key (no option shortcut, wherever focus is); the browser's own handling
     // of it (typing, Enter in the form, Space on a button) is untouched.
     e.stopImmediatePropagation();
+    // U105: this trap runs before option C's composition guard, so it applies the same rule itself. A key pressed while a
+    // syllable is composing belongs to the IME: Esc does not close the sheet, and Tab does not move focus (a focus move
+    // mid-syllable commits it early and lands it twice), so Tab's default is cancelled too.
+    if (composing(e)) { if (e.key === "Tab") e.preventDefault(); return; }
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key !== "Tab" || !panel) return;
     const f = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest("[hidden]"));
