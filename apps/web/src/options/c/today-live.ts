@@ -18,6 +18,7 @@ import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag 
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
 import { matsHTML } from "./today.js";
 import { dateWords, inboxCell, studyWords } from "./today-words.js";
+import { keepFocus } from "./focus-keep.js";
 
 /** Server reasons arrive verbatim and may already end a sentence. */
 const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
@@ -172,7 +173,8 @@ export function initTodayLive(app: AppC): ViewMod {
   function paint() {
     if (!built) return;
     const vm = m();
-    paintIdent(vm); renderNeeds(); renderStrip(); renderRows(); renderRail();
+    // a live refresh rebuilds these parts: the focused control comes back instead of focus falling to <body>
+    keepFocus(sec, () => { paintIdent(vm); renderNeeds(); renderStrip(); renderRows(); renderRail(); });
   }
 
   sec.addEventListener("click", e => { const c = closest(e, "#c-strip .cchip[data-course]"); if (c?.dataset.course) ctx.go("courses", c.dataset.course); });

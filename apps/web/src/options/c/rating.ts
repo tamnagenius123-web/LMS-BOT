@@ -14,7 +14,9 @@ interface Draft { rating: "up" | "down" | null; reasons: Set<RatingReason>; purp
   requestId: string; status: "idle" | "sending" | "done"; message: string }
 const states = new Map<string, Draft>();
 const fresh = (): Draft => ({ rating: null, reasons: new Set(), purpose: null, text: "", requestId: crypto.randomUUID(), status: "idle", message: "" });
-let drafts: RatableDraft[] = [], loadedAt = 0, loading: Promise<void> | null = null;
+let drafts: RatableDraft[] = [], loadedAt = 0, loading: Promise<void> | null = null, unreadable = false;
+// A refusal or a conflicting earlier rating is final: sending again cannot succeed, so no 보내기 is offered (DP04.9).
+const FINAL: ReadonlySet<SendResult> = new Set(["refused", "conflict"]);
 
 function card(d: RatableDraft, i: number): string {
   const s = states.get(d.runId) ?? fresh(); states.set(d.runId, s);
@@ -34,21 +36,33 @@ function card(d: RatableDraft, i: number): string {
 }
 
 function paint(box: HTMLElement): void {
-  box.innerHTML = drafts.map(card).join("");
+  // A failed list read names the unknown and offers a reload (a read can be retried); never shown as "nothing to rate".
+  box.innerHTML = unreadable ? `<p class="c-rate-msg" role="status">평가 기록을 불러오지 못했어요. 평가할 결과가 있는지 아직 몰라요.</p>`
+    + `<button type="button" class="btn btn-sm" data-rate-reload>평가할 결과 다시 불러오기</button>` : drafts.map(card).join("");
 }
 
-export function mountRatings(host: HTMLElement, deps = { load: loadRatableDrafts, send: sendRating }): void {
+function load(box: HTMLElement, read: () => Promise<RatableDraft[] | null>): void {
+  loading = read().then(list => {
+    loading = null; unreadable = list === null;
+    if (list) { drafts = list; loadedAt = Date.now(); }
+    if (box.isConnected) paint(box);
+  });
+}
+
+export function mountRatings(host: HTMLElement, deps: { load: () => Promise<RatableDraft[] | null>; send: typeof sendRating } = { load: loadRatableDrafts, send: sendRating }): void {
   let box = host.querySelector<HTMLElement>(":scope > .c-rates");
   if (!box) {
     box = document.createElement("div"); box.className = "c-rates"; host.append(box);
-    box.addEventListener("click", e => void onClick(e, box!, deps.send));
+    box.addEventListener("click", e => {
+      if ((e.target as Element).closest("[data-rate-reload]")) { if (!loading) { unreadable = false; paint(box!); load(box!, deps.load); } return; }
+      void onClick(e, box!, deps.send);
+    });
     box.addEventListener("change", e => onChange(e));
     box.addEventListener("input", e => onChange(e));
   }
   paint(box);
   if (Date.now() - loadedAt < 30_000 || loading) return;
-  const target = box;
-  loading = deps.load().then(list => { drafts = list; loadedAt = Date.now(); loading = null; if (target.isConnected) paint(target); });
+  load(box, deps.load);
 }
 
 function stateOf(e: Event): Draft | null {
@@ -78,6 +92,6 @@ async function onClick(e: Event, box: HTMLElement, send: typeof sendRating): Pro
   s.status = "sending"; s.message = "보내는 중…"; paint(box);
   const result = await send({ requestId: s.requestId, runId: run, rating: s.rating, reasons: s.rating === "down" ? [...s.reasons] : [],
     freeText: s.text.trim() ? s.text.trim() : null, purposeContext: s.purpose, inputFormat: "none" });
-  s.status = DONE[result] ? "done" : "idle"; s.message = DONE[result] ?? FAIL[result] ?? FAIL.unavailable!;
+  s.status = DONE[result] || FINAL.has(result) ? "done" : "idle"; s.message = DONE[result] ?? FAIL[result] ?? FAIL.unavailable!;
   if (box.isConnected) { paint(box); box.querySelector<HTMLElement>(`[data-rate-run="${CSS.escape(run)}"] [role="status"]`)?.focus?.(); }
 }
