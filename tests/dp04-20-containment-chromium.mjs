@@ -1,0 +1,131 @@
+// DP04.20: option C containment of malformed responses and view crashes, over the DP04.8 helper
+// (tests/live-failure-injection.mjs). Build first (node apps/web/build.mjs), then:
+//   node --import tsx tests/dp04-20-containment-chromium.mjs        (synthetic data only, 1440 and 390)
+// Every live read option C makes is answered with a 200 whose body breaks its schema, a non-JSON body, or a truncated one:
+//   - its view names the unknown in Korean, and a retry there reads it again once the gateway heals;
+//   - nothing partial is shown as complete (e.g. no "할 일은 없어요" while the drafts are unreadable);
+//   - no raw body, key or tenant id reaches the page, nothing throws, and the shell still moves between views.
+// A view that throws while it renders shows its own honest state with 다시 그리기, every other view keeps working, and
+// the console carries one named line for it, never the raw error or a line per model change.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { LEAK_SENTINEL, leaked, mountLiveApp } from "./live-failure-injection.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const origin = "https://dp04-20-containment.invalid";
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+const results = [];
+const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null; // e.g. ONLY=throws runs the render-exception cases
+const check = async (name, fn) => {
+  if (ONLY && !ONLY.test(name)) return;
+  try { await fn(); results.push([name, true]); console.log("PASS " + name); }
+  catch (e) { results.push([name, false]); console.log("FAIL " + name + " — " + String(e.message).split("\n")[0].slice(0, 220)); }
+};
+
+/** The three malformed answers. `invalid` goes through the helper's 200 switch; the byte-level two through a later route. */
+const BODIES = {
+  invalid: { json: () => ({ unexpected: LEAK_SENTINEL, courses: "x", items: 7, drafts: { a: 1 }, tasks: null, status: 42 }) },
+  nonjson: { contentType: "text/html", body: `<html><body>Bad gateway ${LEAK_SENTINEL}</body></html>` },
+  truncated: { contentType: "application/json", body: `{"courses":[{"name":"${LEAK_SENTINEL}` },
+};
+/** One row per load-time read: the view where it surfaces, the honest copy it must show there, and what must not be
+ *  claimed while it is unknown. `away` is a view the shell must still reach intact (its own read answered normally); never
+ *  the board, whose 수집함 is folded away at 390. */
+const READS = [
+  { path: "/api/student/overview", view: "courses", named: /시간표/, forbid: /응답하지 않아요|응답 없음/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/connection", view: "settings", named: /연결 상태를 확인하지 못했어요/, forbid: /응답하지 않아|응답 없음/, away: ["notes", /노트/] },
+  { path: "/api/student/inbox", view: "today", named: /새 항목 모름/, away: ["settings", /US\$0\.42/] },
+  { path: "/api/student/tasks", view: "board", named: /에이전트 제안 기록을 읽지 못했어요/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/usage", view: "settings", named: /사용량을 확인할 수 없어요/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/calendar", view: "calendar", named: /적용된 일정을 읽을 수 없어요/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/course-notices", view: "calendar", named: /날짜 후보를 읽지 못했어요/, away: ["settings", /US\$0\.42/] },
+  { path: "/api/student/study-drafts", view: "today", named: /복습 노트 초안을 지금 확인할 수 없어요/, forbid: /할 일은 없어요/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/workspace-proof", view: "settings", named: /Google 연결 상태를 확인할 수 없어요/, away: ["today", /새 소식 3건/] },
+];
+const RETRY = /다시 (확인|읽기|불러오기|시도)|새로고침|재시도/;
+const viewText = (page, view) => page.locator(`#v-${view}`).innerText();
+
+/** A fresh page whose `path` answers `kind`; console errors other than resource loads, and page errors, are collected. */
+async function open(width, { path, kind, answer, init } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
+  const net = await mountLiveApp(context, { html, origin, answer });
+  let broken = Boolean(path);
+  if (path && kind === "invalid") net.fail([path], "empty", BODIES.invalid.json);
+  if (path && kind !== "invalid") await context.route(url => url.pathname === path, route => broken
+    ? route.fulfill({ status: 200, contentType: BODIES[kind].contentType, body: BODIES[kind].body }) : route.fallback());
+  if (init) await context.addInitScript(init);
+  const page = await context.newPage(); page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("console", m => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(m.text()); });
+  page.on("pageerror", e => errors.push("pageerror: " + e.message));
+  const heal = () => { broken = false; net.heal(); };
+  return { context, net, page, errors, heal };
+}
+const go = async (page, view) => { await page.evaluate(v => { location.hash = v; }, view); await page.locator(`#v-${view}.on`).waitFor(); };
+
+try {
+  for (const width of [1440, 390]) {
+    for (const read of READS) for (const kind of Object.keys(BODIES)) {
+      await check(`${width} ${read.path} ${kind}: named in ${read.view}, retry heals it, nothing leaks or throws, shell intact`, async () => {
+        const { context, page, errors, heal } = await open(width, { path: read.path, kind });
+        try {
+          await page.goto(origin + "/?onboarding=0#" + read.view);
+          await page.locator(`#v-${read.view}`).getByText(read.named).first().waitFor();
+          const text = await viewText(page, read.view);
+          if (read.forbid) assert.doesNotMatch(text, read.forbid, "nothing claimed while the read is unknown");
+          const [away, intact] = read.away;
+          await go(page, away);
+          await page.locator(`#v-${away}`).getByText(intact).first().waitFor();
+          assert.equal(leaked(await page.evaluate(() => document.body.innerText)), false, "no raw body, key or tenant id");
+          assert.deepEqual(errors, [], "nothing thrown and no console error for a malformed answer");
+          await go(page, read.view);
+          heal();
+          const retry = page.locator(`#v-${read.view}`).getByRole("button", { name: RETRY });
+          assert.ok(await retry.count() > 0, "the view offers a retry for this read");
+          await retry.first().click();
+          await page.waitForFunction(([v, src]) => !new RegExp(src).test(document.querySelector("#v-" + v)?.innerText ?? ""),
+            [read.view, read.named.source]);
+        } finally { await context.close(); }
+      });
+    }
+
+    // A render exception: every innerHTML write inside the calendar view throws (message carries the sentinel) until cleared.
+    const CRASH = `(() => {
+      window.__crashView = "calendar";
+      const d = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+      Object.defineProperty(Element.prototype, "innerHTML", { configurable: true, get: d.get, set(v) {
+        const host = this.closest && this.closest(".view");
+        if (window.__crashView && host && host.dataset.view === window.__crashView) throw new Error("render bug ${LEAK_SENTINEL}");
+        d.set.call(this, v);
+      } });
+    })()`;
+    await check(`${width} calendar throws while rendering: contained with 다시 그리기, other views work, one named console line`, async () => {
+      const { context, page, errors } = await open(width, { init: CRASH });
+      try {
+        await page.goto(origin + "/?onboarding=0#calendar");
+        const cal = page.locator("#v-calendar");
+        await cal.getByText("이 화면을 그리지 못했어요").waitFor();
+        assert.equal(leaked(await page.evaluate(() => document.body.innerText)), false, "no raw error on the page");
+        for (const [view, intact] of [["today", /새 소식 3건/], ["courses", /테스트 과목/], ["settings", /US\$0\.42/]]) {
+          await go(page, view);
+          await page.locator(`#v-${view}`).getByText(intact).first().waitFor();
+        }
+        await go(page, "calendar");
+        await page.waitForTimeout(1500); // model changes keep arriving (clock, reads); none may add a line
+        assert.equal(errors.length, 1, "one console line, not one per change: " + JSON.stringify(errors.slice(0, 3)));
+        assert.match(errors[0], /^option C: calendar view failed to render/);
+        assert.equal(leaked(errors[0]), false, "the line names the view, not the raw error");
+        await page.evaluate(() => { window.__crashView = null; });
+        await cal.getByRole("button", { name: "다시 그리기" }).click();
+        await cal.getByText("적용된 일정").first().waitFor();
+        assert.equal(await cal.getByText("이 화면을 그리지 못했어요").count(), 0);
+      } finally { await context.close(); }
+    });
+  }
+} finally { await browser.close(); }
+
+const failed = results.filter(([, ok]) => !ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);
