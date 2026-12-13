@@ -53,6 +53,10 @@ const byText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 export function diffRounds(previous: CollectionSnapshot | null, current: CollectionSnapshot): RoundDiff {
   const courses: CourseDiff[] = current.results.map(result => {
     const prior = previous?.results.find(r => r.target.courseKey === result.target.courseKey);
+    // U53: a course the baseline round did not collect has no baseline. Its stored ledger (if it was enrolled
+    // before) or its whole first scan would otherwise all count as added.
+    if (previous && !prior)
+      return { courseKey: result.target.courseKey, added: [], changed: [], removed: null, notDiffable: "no-baseline" };
     // A course whose ledger could not be read in either round is not diffable: comparing
     // against an empty or carried-over ledger would report its whole history as added.
     if (result.snapshot.seenIdsUnknown || prior?.snapshot.seenIdsUnknown)
