@@ -3,6 +3,7 @@ import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type Ow
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
+import { displayQuote, htmlText } from "../core/html-text.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
 class DraftRequestError extends Error {
@@ -111,7 +112,9 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     const title = doc.createElement("h3"), body = doc.createElement("p"), label = doc.createElement("h4"), evidence = doc.createElement("ul");
     title.textContent = value.title; body.textContent = value.body; body.style.whiteSpace = "pre-wrap";
     label.textContent = "과제 원문의 근거";
-    for (const span of value.evidence) { const li = doc.createElement("li"); li.textContent = span.text; evidence.append(li); }
+    // U59: a span judged on the stored (HTML) body is quoted as the words the student reads.
+    const original = htmlText(originalBody);
+    for (const span of value.evidence) { const li = doc.createElement("li"); li.textContent = displayQuote(original, span); evidence.append(li); }
     return [title, body, label, evidence];
   }
   const RATED: Partial<Record<SendResult, string>> = { stored: "보냈어요. 고마워요!", duplicate: "이미 보낸 평가예요." };

@@ -95,6 +95,17 @@ test("the excerpt marks the cited span, lists the cited transcript time, and nam
   assert.equal(studyExcerpt(null, { kind: "page", page: 4 }), null);
 });
 
+test("U59: an HTML original reads as text in the 원문 excerpt, with the span judged on the stored text marking the same words", () => {
+  const text = "<p>공지:</p><p>다음 주 <b>화요일</b> 수업은 휴강입니다 &amp; 보강은 추후.</p><script>steal()</script>";
+  const source = { kind: "notice", title: "t", text, observedAt: "2026-09-01T00:00:00Z", segments: [] };
+  const start = text.indexOf("휴강");
+  assert.deepEqual(studyExcerpt(source, { kind: "span", start, end: start + 2 }),
+    { before: "공지:\n\n다음 주 화요일 수업은 ", mark: "휴강", after: "입니다 & 보강은 추후." });
+  assert.deepEqual(studyExcerpt(source, { kind: "body" }), { before: "", mark: "", after: "공지:\n\n다음 주 화요일 수업은 휴강입니다 & 보강은 추후." });
+  const tag = text.indexOf("<b>");
+  assert.deepEqual(studyExcerpt(source, { kind: "span", start: tag, end: tag + 3 })?.mark, "", "a span of markup alone marks nothing");
+});
+
 // U51.2: F5-R4 markers, one meaning per kind, never by colour alone.
 import { studyMarkerLabel } from "../apps/web/src/live/study-drafts.js";
 
