@@ -288,7 +288,7 @@ function timetableCell(o: StudentOverview | null, caps: LiveCapabilities, asked:
 /** What the first read shows and what is '준비 중', from LIVE_CAPABILITIES only (SPEC's '지금 바로 보이는 것': with the
  *  explicit first-read button, nothing shows before that read). */
 function capabilityLines(caps: LiveCapabilities): GateLine[] {
-  const now = [caps.timetable ? "내 시간표(과목·요일·교시)" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감" : null].filter((x): x is string => x !== null);
+  const now = [caps.timetable ? "내 시간표(과목·요일·교시)" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감 날짜 후보(확인 전)" : null].filter((x): x is string => x !== null);
   const later = [caps.notices ? null : "공지 본문 읽기", caps.deadlines ? null : "마감 읽기"].filter((x): x is string => x !== null);
   return [main(`첫 읽기로 보이는 것 · ${now.length ? now.join(" · ") : "아직 없어요"}`),
     ...later.length ? [main(`준비 중 · ${later.join(" · ")}`)] : []]; // no time word: nothing backs one (r3 D6)

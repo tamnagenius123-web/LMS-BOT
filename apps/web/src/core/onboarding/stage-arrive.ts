@@ -35,7 +35,7 @@ export const ARRIVE = {
 
 /** What a connection reads today, from LIVE_CAPABILITIES; lecture video has no capability at all (준비 중). */
 export function arriveToday(caps: LiveCapabilities): string {
-  const now = [caps.timetable ? "내 시간표" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감" : null].filter((x): x is string => x !== null);
+  const now = [caps.timetable ? "내 시간표" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감 날짜 후보" : null].filter((x): x is string => x !== null);
   const later = [caps.timetable ? null : "시간표", caps.notices ? null : "공지 본문", caps.deadlines ? null : "마감", "강의 영상"].filter((x): x is string => x !== null);
   return `${now.length ? `지금 읽을 수 있는 것은 ${now.join("·")}예요` : "지금은 아직 읽을 수 있는 것이 없어요"} · ${later.join("·")}은 준비 중이에요`;
 }
