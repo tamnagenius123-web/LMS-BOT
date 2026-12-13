@@ -13,7 +13,8 @@ export interface NotebookCourseReceipt {
   /** The committed revision digest binds the source list, notebook and owner's namespace. */
   sourceSetRevisionId: string;
   hits: readonly Hit[];
-  coverage?: { matchingSources: number; requiresSelectionNarrowing?: true };
+  /** `protectedHits`: the leading hits are per-original witnesses that a hybrid plan must keep. */
+  coverage?: { matchingSources: number; protectedHits?: number; requiresSelectionNarrowing?: true };
 }
 export type NotebookCourseMatch = { ref: EvidenceRef; title: string; excerpt: string };
 
