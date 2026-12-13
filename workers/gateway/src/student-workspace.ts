@@ -223,8 +223,10 @@ function threadRequest(body: unknown): string | null {
 }
 
 function draftRequest(body: unknown): WorkspaceDraftRequest | null {
-  if (!isRecord(body) || !exactKeys(body, ["to", "subject", "body", "threadId", "citedSources"])) return null;
-  const { to, subject, body: text, threadId, citedSources } = body;
+  if (!isRecord(body) || !exactKeys(body, ["to", "subject", "body", "threadId", "citedSources", "requestKey"])) return null;
+  const { to, subject, body: text, threadId, citedSources, requestKey } = body;
+  // U67: one key per draft request; a retry with the same key gets the first draft back.
+  if (typeof requestKey !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(requestKey)) return null;
   if (!Array.isArray(to) || to.length < 1 || to.length > 10 || !to.every(a => typeof a === "string" && a.length <= 254)) return null;
   if (typeof subject !== "string" || subject.length > 998 || /[\r\n]/.test(subject)) return null;
   if (typeof text !== "string" || text.length > 20_000 || typeof threadId !== "string" || !ID.test(threadId)) return null;
@@ -232,7 +234,7 @@ function draftRequest(body: unknown): WorkspaceDraftRequest | null {
   if (!Array.isArray(citedSources) || citedSources.length < 1 || citedSources.length > 20 || !citedSources.every(c =>
     isRecord(c) && exactKeys(c, ["messageId", "sourceHash"]) && typeof c.messageId === "string" && ID.test(c.messageId)
     && typeof c.sourceHash === "string" && /^[A-Za-z0-9:_-]{1,200}$/.test(c.sourceHash))) return null;
-  return { to: to as string[], subject, body: text, threadId,
+  return { to: to as string[], subject, body: text, threadId, requestKey,
     citedSources: (citedSources as { messageId: string; sourceHash: string }[]).map(c => ({ messageId: c.messageId, sourceHash: c.sourceHash })) };
 }
 

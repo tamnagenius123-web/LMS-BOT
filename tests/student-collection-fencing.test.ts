@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CollectionError } from "../packages/core/src/collection.js";
 import type { CollectionSnapshot } from "../packages/contracts/src/collection.js";
 import type { AuditEntry, AuditRecord } from "../packages/contracts/src/gateway.js";
 import { collectionNamespace } from "../packages/vault/src/collection-store.js";
@@ -164,4 +165,66 @@ test("an interrupted actual registry recovers committed originals after reconnec
   const allAudits = await auditRecords(f), firstRequestIds = new Set(firstAudits.map(record => record.requestId));
   assertRoundAudits(allAudits.filter(record => firstRequestIds.has(record.requestId)));
   assertRoundAudits(allAudits.filter(record => !firstRequestIds.has(record.requestId)));
+});
+
+// U55: the 120 s run lease is renewed while the round progresses, so a long round that keeps making progress commits.
+// Each school body read here advances the clock by 70 s: the round outlives one lease.
+test("a round that keeps progressing past the 120 s lease still commits", { timeout: 30_000 }, async t => {
+  const f = collectionOnly(); t.after(f.close);
+  // One course at a time, so each 70 s step is one progress interval, not two reads overlapping.
+  f.collectorEnv.FANOUT_POLICY = { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 50 };
+  const cookie = await f.connect();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  f.blockBody(async () => { t.mock.timers.tick(70_000); });
+  const response = await f.request("/api/student/collect", cookie, {});
+  const view = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(view));
+  assert.equal(view.collection.status, "committed", view.collection.reason);
+  assert.equal(view.collection.result.status, "collected");
+  assert.ok(Date.parse(view.collection.result.finishedAt) - Date.parse(view.collection.result.startedAt) > 120_000,
+    "the round outlived one lease");
+});
+
+// U55: two endings that used to share one generic reason are named distinctly. A round that stalled past its lease
+// and was taken over by a newer request says so; a school outage before the course reads says the school is down.
+test("a stalled round taken over by a newer round says it was taken over, and the newer round commits", { timeout: 30_000 }, async t => {
+  const f = collectionOnly(); t.after(f.close);
+  f.collectorEnv.FANOUT_POLICY = { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 50 };
+  const cookie = await f.connect();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const stalledIn = signal(), stalledGo = signal(), newerIn = signal(), newerGo = signal();
+  t.after(stalledGo.resolve); t.after(newerGo.resolve);
+  let phase: "stalled" | "newer" | "free" = "stalled";
+  f.blockBody(async () => {
+    if (phase === "stalled") { phase = "free"; stalledIn.resolve(); await stalledGo.promise; }
+    else if (phase === "newer") { phase = "free"; newerIn.resolve(); await newerGo.promise; }
+  });
+  const stalled = f.request("/api/student/collect", cookie, {});
+  await stalledIn.promise;
+  t.mock.timers.tick(130_000);                 // the first round makes no progress for longer than its lease
+  phase = "newer";
+  const newer = f.request("/api/student/collect", cookie, {});
+  const early = await Promise.race([newerIn.promise.then(() => null), newer.then(r => r.clone().json())]);
+  assert.equal(early, null, `the newer round ended before reading: ${JSON.stringify(early)}`);
+  stalledGo.resolve();                         // the stalled round wakes while the newer one is still reading
+  const first = await (await stalled).json();
+  assert.equal(first.collection.status, "blocked");
+  assert.match(first.collection.reason, /다른 수집 요청이 이 수집을 이어받았어요/);
+  newerGo.resolve();
+  const second = await (await newer).json();
+  assert.equal(second.collection.status, "committed", second.collection.reason);
+});
+
+test("a school outage before the course reads is named as a school outage", { timeout: 30_000 }, async t => {
+  const f = collectionOnly(); t.after(f.close);
+  const cookie = await f.connect();
+  const open = f.collectorEnv.STUDENT_COLLECTION_SOURCE!.open;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const source = await open(owner);
+    return source && { ...source, async timetable() { throw new CollectionError("source_unavailable"); } };
+  } };
+  const view = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(view.collection.status, "blocked");
+  assert.match(view.collection.reason, /학교 LMS 서버가 응답하지 않아요/);
+  assert.equal(f.calls.length, 0, "no course was read");
 });

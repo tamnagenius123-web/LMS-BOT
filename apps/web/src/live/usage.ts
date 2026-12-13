@@ -2,8 +2,16 @@ import { parseStudentUsage, type StudentUsage } from "../../../../packages/contr
 import type { Availability, ViewModel } from "../core/types.js";
 import type { RouteCapability } from "../../../../packages/contracts/src/provider-connection.js";
 
-export type UsageRead = { status: "ready"; value: StudentUsage }
+/** stale (U75): a later re-read failed, so this is the last reading kept, said to be possibly out of date. */
+export type UsageRead = { status: "ready"; value: StudentUsage; stale?: true }
   | { status: "loading" | "signed-out" | "forbidden" | "unavailable" };
+
+/** U75: a paid call (assignment draft, ask) has answered or failed; live/boot.ts reads usage again on it. The summary and
+ *  quiz paths already say so with 'student-proposal-finished', which boot.ts also hears. */
+export const PAID_ACTION_FINISHED_EVENT = "student-paid-action-finished";
+export function paidActionFinished(target: EventTarget | undefined = globalThis.document): void {
+  target?.dispatchEvent(new Event(PAID_ACTION_FINISHED_EVENT));
+}
 
 export async function loadStudentUsage(fetcher: typeof fetch = fetch): Promise<UsageRead> {
   try {
@@ -37,9 +45,12 @@ export function usageView(read?: UsageRead): { availability: Availability; usage
   // BK04.1: the cap the counter enforces today, and whether it is the default or a configured one.
   const limit = currency(capUSD), capLabel = capSource === "default" ? "기본 한도" : "설정된 한도";
   const cap = "일일 한도 " + limit + " (" + capLabel + ")";
+  // U75: never a zero or a blank after a failed re-read; the last reading stays, saying it may be out of date
+  const stale = read.stale ? `최신 사용량을 다시 읽지 못했어요 · 아래 값은 마지막으로 읽은 ${day} 기준이라 최신이 아닐 수 있어요` : undefined;
+  const note = stale ? [stale] : [];
   if (!metered) {
-    return { usage: { ...usage, spent: "유료 호출 없음", limit, capLabel },
-      availability: { state: "ok", reason: [date, "유료 호출 없음", cap].join(" · ") } };
+    return { usage: { ...usage, spent: "유료 호출 없음", limit, capLabel, ...(stale && { stale }) },
+      availability: { state: "ok", reason: [date, "유료 호출 없음", cap, ...note].join(" · ") } };
   }
   const spent = currency(spentUSD);
   const fraction = (amount: number) => Math.min(1, amount / capUSD);
@@ -48,9 +59,9 @@ export function usageView(read?: UsageRead): { availability: Availability; usage
   }));
   // A paid call refused at the cap today: say why it stopped and when the counter's Seoul day boundary refills the cap.
   const stopped = capReached ? `일일 한도에 닿아 유료 호출이 멈췄어요 · 한도는 ${nextDay(day)} 0시(한국 시간)에 다시 채워져요` : undefined;
-  const summary = [date, "정산 " + spent, "오늘 접수분 예약 " + currency(heldUSD), cap, ...parts.map(p => p.label + " " + p.amount)];
+  const summary = [date, "정산 " + spent, "오늘 접수분 예약 " + currency(heldUSD), cap, ...parts.map(p => p.label + " " + p.amount), ...note];
   return { usage: { spent, limit, fraction: fraction(spentUSD), parts, held: currency(heldUSD), heldFraction: fraction(heldUSD),
-    capLabel, ...(stopped && { capReached: stopped }) }, availability: { state: "ok", reason: summary.join(" · ") } };
+    capLabel, ...(stopped && { capReached: stopped }), ...(stale && { stale }) }, availability: { state: "ok", reason: summary.join(" · ") } };
 }
 
 /** The calendar day after a YYYY-MM-DD Seoul day (the counter's day boundary). */
