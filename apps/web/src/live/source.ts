@@ -159,6 +159,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (mode === "refresh") syncDates();
       void calendar.load(mode === "comparisons" ? "comparisons" : mode === "next");
     },
+    calendarDecide(eventKey, action, date) {
+      if (changing || suspended || offline || livePhase({ overview, connection }) !== "verified") return;
+      void calendar.decide(eventKey, action, date);
+    },
     snapshot: () => ({ ...(offline && { offline: true as const }), overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
       ...(calendar.page && { appliedCalendar: calendar.page }),
       ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
