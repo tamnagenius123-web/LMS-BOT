@@ -79,3 +79,29 @@ test("an edit that races a delete elsewhere names the delete and keeps the typed
   assert.ok(typedArea(section), "the typed statement is kept for copying");
   assert.equal(section.button("내 문구로 현재 기억 바꾸기"), undefined);
 });
+
+// DP04.27: the app session ends before 수정한 문구 저장 or 이 문구 저장. The card and the typed statement stay as they were,
+// the refusal is the shared expired state (live/session-expired.ts), and pressing again after sign-in sends the same edit.
+test("an edit refused for an expired session keeps the card and the typed text, and the same button sends it again", async () => {
+  const { section, sent, open } = mount([page(v1), page({ ...v1, revisionId: "r2", statement: "내가 고친 문구" })],
+    [Response.json({ status: "sign_in_required" }, { status: 401 }), Response.json({ state: "edit-confirmed" })]);
+  await open();
+  await editTo(section, "내가 고친 문구");
+  assert.match(section.textContent, /로그인이 만료되었어요/);
+  assert.ok(section.button("다시 로그인"), "offers sign-in");
+  assert.ok(typedArea(section), "the typed statement stays in its own box");
+  assert.match(section.textContent, /원래 문구/, "the card stays");
+  section.click("수정한 문구 저장"); await tick();
+  assert.equal(sent.length, 2);
+  assert.deepEqual([sent[1]!.statement, sent[1]!.revisionId, sent[1]!.action], ["내가 고친 문구", "r1", "edit-confirmed"]);
+});
+
+test("a proposal kept after the session ended keeps the card and offers sign-in", async () => {
+  const proposed = { ...v1, state: "proposed" };
+  const { section, sent, open } = mount([page(proposed)], [Response.json({ status: "sign_in_required" }, { status: 401 })]);
+  await open();
+  section.click("이 문구 저장"); await tick();
+  assert.match(section.textContent, /로그인이 만료되었어요/);
+  assert.ok(section.button("이 문구 저장"), "the proposal's buttons stay");
+  assert.equal(sent.length, 1);
+});

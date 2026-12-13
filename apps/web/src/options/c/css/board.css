@@ -112,7 +112,7 @@
 .wb-tools .tb { position: relative; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--ink-soft); transition: background var(--m-micro) linear, color var(--m-micro) linear, transform var(--m-press) var(--ease-out); }
 .wb-tools .tb:hover { background: var(--field); color: var(--ink); }
 .wb-tools .tb:active { transform: scale(.92); }
-.wb-tools .tb[aria-pressed="true"] { background: var(--ink); color: var(--pane); }
+.wb-tools .tb[aria-pressed="true"] { background: var(--ink); color: var(--pane); outline: 2px solid transparent; outline-offset: -2px; } /* forced colours drop the slab and paint the outline */
 .wb-tools .tb svg { width: 18px; height: 18px; }
 .wb-tools .tb kbd { position: absolute; right: 2px; bottom: 2px; height: 13px; min-width: 13px; padding: 0 2px; font-size: 9px; border: 0; box-shadow: none; background: transparent; color: var(--faint); }
 .wb-tools .tb[aria-pressed="true"] kbd { color: var(--on-ink-soft); } /* the pressed tool is an --ink slab in both themes */

@@ -21,7 +21,7 @@ export type GeneratedSentences = z.infer<typeof sentences>;
 const FALLBACK: Record<(typeof reasons)[number], string> = {
   no_route: "답변을 생성할 모델 연결이 없어요.",
   budget_wait: "오늘 쓸 수 있는 사용 한도에 닿아 답변을 생성하지 않았어요.",
-  reauth_required: "모델 연결을 다시 확인해야 해서 답변을 생성하지 않았어요.",
+  reauth_required: "내 게이트웨이 키가 거부되었거나 취소돼 답변을 생성하지 않았어요.",
   provider_failed: "모델이 응답하지 않아 답변을 생성하지 못했어요.",
   invalid_output: "모델 답변의 형식이 맞지 않아 표시하지 않았어요.",
   no_verified_sentence: "원문으로 확인되는 문장이 없어 생성된 답변을 표시하지 않았어요.",

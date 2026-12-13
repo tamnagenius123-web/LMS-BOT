@@ -12,6 +12,7 @@ import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import { meetingOccurrence, type Timetable } from "../../../packages/contracts/src/timetable.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import type { CalendarDecisionStore } from "./calendar-decision.js";
 
 // Calendar apply (F4, unit U44): the deterministic internal calendar.
 // A digest revision (U43) is applied candidate by candidate, in the
@@ -58,7 +59,7 @@ export interface CalendarDeps {
   now(): string; release: string;
 }
 
-const ownerPrefix = (namespace: string) => `calendar-events/date-candidates/${namespace}/`;
+export const ownerPrefix = (namespace: string) => `calendar-events/date-candidates/${namespace}/`;
 const eventKeyOf = (data: NoticeDateDigestData, candidateIndex: number): string =>
   `${data.courseKey}#${data.itemId}#${candidateIndex}`;
 
@@ -210,9 +211,13 @@ export class CalendarStore {
     return { rows, cursor: page.cursor };
   }
 
-  async list(input: ListCalendarEventsInput): Promise<ListCalendarEventsOutput> {
+  /** DP04.34: with a decision reader, each event also reads back its head revision and the student's decision on it. */
+  async list(input: ListCalendarEventsInput, decisions?: Pick<CalendarDecisionStore, "heads">): Promise<ListCalendarEventsOutput> {
     const page = await this.eventPage(input.tenantId, ownerPrefix(await collectionNamespace(input)), input.cursor, 4);
-    return { events: page.rows.map(row => row.data), cursor: page.cursor };
+    const events = page.rows.map(row => row.data);
+    if (!decisions) return { events, cursor: page.cursor };
+    const refs = page.rows.map(row => row.ref), heads = await decisions.heads(input.tenantId, refs);
+    return { events, cursor: page.cursor, heads: refs.map((event, i) => ({ event, ...heads[i]! })) };
   }
 
   async read(input: ReadCalendarEventInput): Promise<ReadCalendarEventOutput> {
@@ -290,13 +295,14 @@ export function calendarReadAction(store: CalendarStore): ActionRegistration<Rea
     execute: input => store.read(input) };
 }
 
-export function calendarListAction(store: CalendarStore): ActionRegistration<ListCalendarEventsInput, ListCalendarEventsOutput> {
+export function calendarListAction(store: CalendarStore,
+  decisions?: Pick<CalendarDecisionStore, "heads">): ActionRegistration<ListCalendarEventsInput, ListCalendarEventsOutput> {
   const listManifest: PluginManifest = { ...manifest, capabilities: ["read-source"], stages: { list: { kind: "code" } } };
   return { id: "calendar-apply.list", manifest: listManifest, capabilities: listManifest.capabilities,
-    nonReplayable: true, secretResult: ["events", "cursor"], inputTenant: input => input.tenantId,
+    nonReplayable: true, secretResult: ["events", "cursor", "heads"], inputTenant: input => input.tenantId,
     validateInput: (value): value is ListCalendarEventsInput => {
       const input = hasShape(value, new Set(["tenantId", "userId", "cursor"]));
       return !!input && text(input.tenantId) && text(input.userId)
         && (input.cursor === undefined || (text(input.cursor) && input.cursor.length <= 4096));
-    }, execute: input => store.list(input) };
+    }, execute: input => store.list(input, decisions) };
 }

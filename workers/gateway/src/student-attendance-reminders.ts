@@ -1,0 +1,111 @@
+import { z } from "zod";
+import type { Reminder, ReminderReceipt, ReminderSubject, ReminderWindowSetting } from "../../../packages/contracts/src/attendance-reminder.js";
+import { scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
+import type { R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
+import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+
+// U33a (F3-R14): the student reminder route and its per-user receipt store.
+// list runs the pure scheduler and stores each newly due reminder put-if-absent, so a
+// replayed or concurrent round stores one receipt per key. shown and acknowledge set
+// their time once. There is no attendance action and no external delivery here.
+
+type Owner = { tenantId: string; userId: string };
+export type ReminderSubjectsPort = (owner: Owner) => Promise<readonly ReminderSubject[]>;
+export interface AttendanceReminderDeps { bucket?: R2BucketLike; subjects?: ReminderSubjectsPort; now?: () => string }
+
+const key = z.string().min(1).max(512);
+const commands = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("set-windows"), windows: z.array(z.strictObject({
+    kind: z.enum(["attendance", "deadline"]), leadMinutes: z.number().int().min(1).max(60 * 24 * 30) })).max(8) }),
+  z.strictObject({ action: z.literal("shown"), key }),
+  z.strictObject({ action: z.literal("acknowledge"), key }),
+]);
+const reply = (status: number, value: unknown = null) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
+
+const encoder = new TextEncoder();
+const prefix = (owner: Owner) => `attendance-reminders/${encodeURIComponent(owner.tenantId)}/${encodeURIComponent(owner.userId)}/`;
+const receiptPath = (owner: Owner, reminderKey: string) => `${prefix(owner)}receipts/${encodeURIComponent(reminderKey)}.json`;
+
+class ReceiptStore {
+  constructor(private readonly bucket: R2BucketLike) {}
+  private async read<T>(path: string): Promise<{ value: T; etag: string } | null> {
+    const found = await this.bucket.get(path);
+    return found ? { value: JSON.parse(new TextDecoder().decode(await found.arrayBuffer())) as T, etag: found.etag } : null;
+  }
+  async setting(owner: Owner): Promise<ReminderWindowSetting> {
+    return (await this.read<ReminderWindowSetting>(`${prefix(owner)}setting.json`))?.value ?? { windows: [], updatedAt: null };
+  }
+  async writeSetting(owner: Owner, setting: ReminderWindowSetting): Promise<void> {
+    await this.bucket.put(`${prefix(owner)}setting.json`, encoder.encode(JSON.stringify(setting)));
+  }
+  async receipts(owner: Owner): Promise<ReminderReceipt[]> {
+    const paths: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.bucket.list({ prefix: `${prefix(owner)}receipts/`, cursor });
+      paths.push(...page.objects.map(object => object.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    const found = await Promise.all(paths.map(path => this.read<ReminderReceipt>(path)));
+    return found.flatMap(entry => entry ? [entry.value] : [])
+      .sort((a, b) => a.reminder.dueAt.localeCompare(b.reminder.dueAt) || a.reminder.key.localeCompare(b.reminder.key));
+  }
+  // Put-if-absent: the first writer of a key wins, every replay is a no-op.
+  async record(owner: Owner, reminder: Reminder, at: string): Promise<void> {
+    const receipt: ReminderReceipt = { reminder, emittedAt: at, shownAt: null, acknowledgedAt: null };
+    await this.bucket.put(receiptPath(owner, reminder.key), encoder.encode(JSON.stringify(receipt)), { onlyIf: { etagDoesNotMatch: "*" } });
+  }
+  async mark(owner: Owner, reminderKey: string, field: "shown" | "acknowledge", at: string): Promise<ReminderReceipt | null> {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const current = await this.read<ReminderReceipt>(receiptPath(owner, reminderKey));
+      if (!current) return null;
+      const next = { ...current.value, shownAt: current.value.shownAt ?? at,
+        acknowledgedAt: field === "acknowledge" ? current.value.acknowledgedAt ?? at : current.value.acknowledgedAt };
+      if (next.shownAt === current.value.shownAt && next.acknowledgedAt === current.value.acknowledgedAt) return current.value;
+      const written = await this.bucket.put(receiptPath(owner, reminderKey), encoder.encode(JSON.stringify(next)), { onlyIf: { etagMatches: current.etag } });
+      if (written) return next;
+    }
+    throw new Error("reminder receipt contended");
+  }
+}
+
+export async function handleStudentAttendanceReminders(request: Request, sessions: BrowserAuthEnv["APP_SESSIONS"],
+  deps: AttendanceReminderDeps): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin || url.search) return reply(403);
+  const token = sessionCookie(request);
+  if (!token) return reply(401);
+  if (!sessions || !deps.bucket || !deps.subjects) return reply(503);
+  try {
+    const actor = await readAppSession(token, sessions);
+    if (!actor) return reply(401);
+    const text = await request.text();
+    if (text.length > 4096) return reply(400);
+    let body: unknown;
+    try { body = JSON.parse(text); } catch { return reply(400); }
+    const input = commands.safeParse(body);
+    if (!input.success) return reply(400);
+    const command = input.data;
+    const owner = { tenantId: actor.tenantId, userId: actor.userId };
+    const store = new ReceiptStore(deps.bucket);
+    const now = deps.now?.() ?? new Date().toISOString();
+    if (command.action === "set-windows") {
+      const unique = new Map(command.windows.map(window => [`${window.kind}:${window.leadMinutes}`, window]));
+      const setting = { windows: [...unique.values()], updatedAt: now };
+      await store.writeSetting(owner, setting);
+      return reply(200, { setting });
+    }
+    if (command.action === "shown" || command.action === "acknowledge") {
+      const receipt = await store.mark(owner, command.key, command.action, now);
+      return receipt ? reply(200, receipt) : reply(404);
+    }
+    const setting = await store.setting(owner);
+    if (setting.windows.length > 0) {
+      const emitted = new Set((await store.receipts(owner)).map(receipt => receipt.reminder.key));
+      const due = scheduleReminders({ now, setting, subjects: await deps.subjects(owner), emitted });
+      for (const reminder of due) await store.record(owner, reminder, now);
+    }
+    return reply(200, { setting, receipts: await store.receipts(owner) });
+  } catch { return reply(503); }
+}

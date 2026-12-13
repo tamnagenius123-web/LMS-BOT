@@ -1,3 +1,4 @@
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import type { ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
 import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
 
@@ -32,7 +33,9 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
   const date = doc.createElement("input"); date.type = "date"; date.setAttribute("aria-label", "수업 날짜");
   const days = doc.createElement("p"); days.setAttribute("data-attribution-days", "");
   const submit = doc.createElement("button"); submit.type = "button"; submit.textContent = "이 수업으로 지정";
-  group.append(legend, course, date, days, submit, status);
+  // DP04.27: the shared expired state (live/session-expired.ts) beside the status line; every paint clears it.
+  const expired = doc.createElement("div");
+  group.append(legend, course, date, days, submit, status, expired);
   root.append(group);
 
   // One saved file, or every saved segment of one live recording: all get the same course meeting.
@@ -40,6 +43,7 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
   const ready = () => recordings.length > 0 && !!course.value && !!date.value;
   function paint(message: string, editable: boolean) {
     status.textContent = message;
+    expired.replaceChildren();
     course.disabled = date.disabled = !editable;
     submit.disabled = !editable || !ready();
     const chosen = courses.find(item => item.id === course.value);
@@ -87,7 +91,9 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
         if (op.signal.aborted) return;
         body = await response.json().catch(() => null);
         if (op.signal.aborted) return;
-        if (response.status === 401 || response.status === 403) { paint("다시 로그인한 뒤 지정해 주세요." + partial(done), false); return; }
+        // The course and date stay; the same choice goes again after sign-in (the route replays segments already done).
+        if (isSessionExpired(response)) { paint(partial(done).trim(), true); expired.replaceChildren(expiredBlock(doc)); return; }
+        if (response.status === 403) { paint("이 계정으로는 수업을 지정할 수 없어요. 학생 계정을 확인해 주세요." + partial(done), false); return; }
         if (!response.ok) { paint((refusal[body?.reason ?? ""] ?? "수업을 지정하지 못했어요.") + partial(done), true); return; }
         replayed &&= body?.replayed === true; done++;
       }
