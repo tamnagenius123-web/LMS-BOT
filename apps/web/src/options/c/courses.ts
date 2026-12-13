@@ -43,7 +43,11 @@ export function initCourses(app: AppC): ViewMod {
         <h3>${esc(c.name)}</h3>
         ${newsRow(c)}
         <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>날짜</span><span>${esc(dateWords(vm, c.id).line)}</span><span>수업</span><span>${esc(where)}</span></div>
-        <p class="t-cap muted cc-cap">${esc(c.caption)}</p></button>`;
+        <p class="t-cap muted cc-cap">${esc(c.caption)}</p>${timesOf(c, vm)}</button>`;
+  }
+  /** U29.2: a course with clock times says where they came from; one without says it knows weekdays and periods only. */
+  function timesOf(c: CourseView, vm: ViewModel): string {
+    return c.meetings.some(x => x.start) && vm.periodCitation ? `<p class="t-cap muted cc-cite">수업 시각 · ${esc(vm.periodCitation)}</p>` : "";
   }
   /** #courses/<id>: one course from the timetable, its stored-round state and the entry points that exist for it. */
   function renderCourse(c: CourseView, vm: ViewModel) {
@@ -55,7 +59,7 @@ export function initCourses(app: AppC): ViewMod {
     must("#v-courses").innerHTML = `<div class="view-inner course-page c-${c.swatch}" data-course-page="${esc(c.id)}">
       <a class="btn-link back" href="#courses">← 과목 전체</a>
       <header class="cp-head"><span class="sw" aria-hidden="true"></span><h2 class="t-section" tabindex="-1" id="c-course-h">${esc(c.name)}</h2>${statusTag(cState(c), courseWord(vm, c))}</header>
-      <p class="t-cap muted cp-where">${esc(where)}${c.next ? ` · 다음 수업 ${esc(c.next)}` : ""} · 교시 시각은 아직 몰라요</p>
+      <p class="t-cap muted cp-where">${esc(where)}${c.next ? ` · 다음 수업 ${esc(c.next)}` : ""} · ${c.meetings.some(x => x.start) && vm.periodCitation ? `수업 시각 ${esc(vm.periodCitation)}` : "교시 시각은 아직 몰라요"}</p>
       <section class="cp-state tone-${st.tone}" aria-labelledby="c-cp-state"><div><h3 id="c-cp-state">${esc(st.title)}</h3>${st.body ? `<p>${esc(st.body)}</p>` : ""}</div>${st.action ? `<button class="btn btn-sm" type="button" data-cp-go="${st.action.view}">${esc(st.action.label)}</button>` : ""}</section>
       <div class="cp-grid">
         <a class="cp-tile" href="#today"><span class="t-label">공지·과제</span><b>${esc(news)}</b><span class="t-cap muted">${esc(inboxAv.state === "ok" || inboxAv.state === "empty" ? "오늘의 새로 온 것에서 열어요" : inboxAv.reason)}</span></a>

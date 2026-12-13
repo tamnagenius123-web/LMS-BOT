@@ -277,8 +277,9 @@ export interface OnboardingRecord {
 // ---------- view model ----------
 /** `collectedAt` and `cost` are measured figures: '' and '$—' for a course this run did not finish (waiting, queued,
  *  collecting, or failed outside the live story), never the fixture's numbers next to 인증 대기 · 실패 · 대기. */
-/** One timetable meeting: `day` 0–6 is 월–일, `period` is the source's own period wording (never a clock time). */
-export interface CourseMeeting { day: number; dow: string; period: string }
+/** One timetable meeting: `day` 0–6 is 월–일, `period` is the source's own period wording (never parsed). `start`/`end`
+ *  ("HH:MM") come only from the published period table the overview names (U29.2); both null otherwise. */
+export interface CourseMeeting { day: number; dow: string; period: string; room: string | null; start: string | null; end: string | null }
 export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "newCount"> {
   status: CourseStatus; statusWord: string; tone: StatusTone;
   /** null = 모름 (not collected this run); never 0 for an unread course. */
@@ -291,7 +292,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
    *  '이전 수집 결과' for a retained round, or why there is no result ('이번 수집 결과에 없어요', '수집이 막혔어요', …);
    *  '' when the status word says it all. Preview: '' (the caption is the story's own line). */
   detail: string;
-  /** Live: the meetings parsed from the timetable's schedule text ([] when it has none). Preview: [] (the story uses
+  /** Live: the overview's structured meetings ([] when it has none). Preview: [] (the story uses
    *  classes and week events). */
   meetings: CourseMeeting[];
 }
@@ -477,6 +478,9 @@ export interface ViewModel {
   /** DP04.29: the academic term the server says the timetable is for (live, ready overview only). Never derived from
    *  dates in the browser; absent while nothing is collected and in preview. */
   term?: import("../student-live.js").AcademicTerm;
+  /** Live (U29.2): where the class clock times came from ("u-Saint 시간표 기준 · 2026-12-13"), printed wherever a time
+   *  appears; absent when no meeting has a clock time. */
+  periodCitation?: string;
   needs: NeedView[];
   /** Print this instead of needs.length (see NeedsCount). */
   needsCount: NeedsCount;

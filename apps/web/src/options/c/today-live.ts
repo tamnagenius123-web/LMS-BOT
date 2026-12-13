@@ -15,7 +15,7 @@ import type { Change, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, keepFocus, must, receive, statusTag } from "./kit.js";
-import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
+import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, timeLanes, todayMeetings, toMin } from "./shell.js";
 import { matsHTML } from "./today.js";
 import { mountAttendanceReminders } from "./attendance-reminders.js";
 import { dateWords, inboxCell, studyWords } from "./today-words.js";
@@ -160,13 +160,31 @@ export function initTodayLive(app: AppC): ViewMod {
     must("#c-mats").innerHTML = matsHTML(vm.materials);
   }
 
-  // ---------- rail: today's meetings (no times), then what is not connected yet ----------
+  // U29.2: today's classes with clock times (a published period table) on a timeline at those times, the hours widened
+  // to fit them; the line says where the times came from.
+  function timelineHTML(vm: ViewModel): string {
+    const lo = Math.min(9, ...vm.classes.map(c => Math.floor(c.start))), hi = Math.max(17, ...vm.classes.map(c => Math.ceil(c.end)));
+    const Y = (x: number) => (x - lo) * 31.5, now = toMin(vm.clock.time) / 60;
+    const hours = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    const lanes = timeLanes(vm.classes);
+    const cls = vm.classes.map((c, i) => {
+      const co = vm.courses.find(x => x.id === c.courseId), [time, room] = c.note.split(" · "), { lane, of } = lanes[i]!;
+      const across = of > 1 ? `left:calc(8px + (100% - 8px) * ${lane / of});right:auto;width:calc((100% - 8px) / ${of} - 2px);` : "";
+      return `<a href="#courses/${encodeURIComponent(c.courseId)}" class="cls c-${co?.swatch ?? "mint"} ok" style="${across}top:${Y(c.start)}px;height:${Y(c.end) - Y(c.start)}px" title="${esc(`${c.title} · ${c.note}`)}" aria-label="${esc(`${c.title} ${time} · ${room}`)}"><b>${esc(c.title)}</b><span class="t-mono">${esc(time ?? "")} · ${esc(room ?? "")}</span></a>`;
+    }).join("");
+    return `<div class="tl" style="height:${Y(hi)}px">${hours.map(hh => `<span class="hr ${Math.abs(now - hh) < 0.4 ? "hide" : ""}" style="top:${Y(hh)}px">${String(hh).padStart(2, "0")}</span><span class="hl" style="top:${Y(hh)}px"></span>`).join("")}
+      ${cls}${now >= lo && now <= hi ? `<div class="now" style="top:${Y(now)}px"><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`;
+  }
+
+  // ---------- rail: today's classes (at their times when the period table gives them), then what is not connected yet ----------
   function renderRail() {
-    const vm = m(), meet = todayMeetings(vm), ok = vm.availability.courses.state === "ok";
+    const vm = m(), all = todayMeetings(vm), ok = vm.availability.courses.state === "ok";
+    // timed meetings are drawn on the timeline; a meeting without clock times keeps its weekday and period wording
+    const meet = vm.classes.length ? all.filter(x => !x.timed) : all;
     const day = /\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel, study = studyWords(vm);
-    const list = ok ? (meet.length
+    const list = ok ? (vm.classes.length ? timelineHTML(vm) : "") + (meet.length
       ? `<div class="meets">${meet.map(x => `<a href="#courses/${encodeURIComponent(x.course.id)}" class="meet c-${x.course.swatch}" title="${esc(x.course.name)}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
-      : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
+      : vm.classes.length ? "" : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
       <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
       <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">날짜 후보</h3><lms-course-dates></lms-course-dates></div>

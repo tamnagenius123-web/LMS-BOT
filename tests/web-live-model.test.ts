@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initialState, liveInitialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
-import { AREAS, buildLiveViewModel, LIVE_CAPABILITIES, liveDefaultView, livePhase, liveReadback, parseMeetings, type LiveModelInput } from "../apps/web/src/core/live-model.js";
+import { AREAS, buildLiveViewModel, LIVE_CAPABILITIES, liveDefaultView, livePhase, liveReadback, type LiveModelInput } from "../apps/web/src/core/live-model.js";
 import { buildViewModel } from "../apps/web/src/core/model.js";
 import type { LiveConnection, StudentConnectionView, StudentOverview, ViewModel } from "../apps/web/src/core/types.js";
 import { createLiveSource } from "../apps/web/src/live/source.js";
@@ -21,10 +21,13 @@ const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView
   verification: { status: "verified", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null, ...patch,
 });
 const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
+// The overview's structured meetings (U29.2) under an unspecified period table: weekday and period wording only.
+const untimed = (dayOfWeek: "mon" | "tue" | "thu", periodText: string, room: string | null = null) => ({ dayOfWeek, periodText, room, start: null, end: null });
 const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [
-  { id: "2026-2:CSE2010:01", name: "자료구조", schedule: "화 3-4 · 목 3-4", room: "정보과학관 21203" },
-  { id: "2026-2:MAT1001:02", name: "선형대수", schedule: "월 5-6", room: null },
-  { id: "2026-2:ENG1003:07", name: "대학영어", schedule: null, room: null },
+  { id: "2026-2:CSE2010:01", name: "자료구조", schedule: "화 3-4 · 목 3-4", room: "정보과학관 21203",
+    meetings: [untimed("tue", "3-4", "정보과학관 21203"), untimed("thu", "3-4", "정보과학관 21203")] },
+  { id: "2026-2:MAT1001:02", name: "선형대수", schedule: "월 5-6", room: null, meetings: [untimed("mon", "5-6")] },
+  { id: "2026-2:ENG1003:07", name: "대학영어", schedule: null, room: null, meetings: [] },
 ] };
 
 test("candidate reads start only for verified courses and a late reply cannot populate the next account", async () => {
@@ -173,7 +176,8 @@ test("verified with a ready overview: real courses with weekday meetings only, h
   assertNoFixture(vm, "ready");
   assert.deepEqual(vm.courses.map(c => c.name), ["자료구조", "선형대수", "대학영어"]);
   assert.deepEqual(vm.courses.map(c => [c.schedule, c.room]), [["화 3-4 · 목 3-4", "정보과학관 21203"], ["월 5-6", ""], ["", ""]]);
-  assert.deepEqual(vm.courses[0]!.meetings, [{ day: 1, dow: "화", period: "3-4" }, { day: 3, dow: "목", period: "3-4" }]);
+  assert.deepEqual(vm.courses[0]!.meetings, [{ day: 1, dow: "화", period: "3-4", room: "정보과학관 21203", start: null, end: null },
+    { day: 3, dow: "목", period: "3-4", room: "정보과학관 21203", start: null, end: null }]);
   assert.match(vm.courses[0]!.next, /^오늘/, "Tuesday: today's class is named by its period");
   assert.ok(vm.courses.every(c => c.statusWord !== "수집됨" && c.collectedAt === "" && c.cost === "$—"));
   assert.equal(vm.availability.courses.state, "ok");
@@ -256,10 +260,10 @@ test("the student's own local board, notes and materials are real; the live seed
   assert.equal(live(READY, view()).availability.board.state, "empty");
 });
 
-test("schedule text parses into weekday meetings only", () => {
-  assert.deepEqual(parseMeetings("월 3-4 · 수 5-6"), [{ day: 0, dow: "월", period: "3-4" }, { day: 2, dow: "수", period: "5-6" }]);
-  assert.deepEqual(parseMeetings(null), []);
-  assert.deepEqual(parseMeetings("시간 미정"), []);
+test("the schedule string is display text only: meetings come from the overview's structured meetings", () => {
+  const vm = live({ ...READY, courses: [{ ...READY.courses[0]!, meetings: undefined }] } as StudentOverview, view());
+  assert.deepEqual(vm.courses[0]!.meetings, [], "a course without structured meetings has none; its schedule text is not re-parsed");
+  assert.equal(vm.courses[0]!.schedule, "화 3-4 · 목 3-4");
 });
 
 test("an account change clears live data at once and a late overview from the old account is dropped", async () => {
