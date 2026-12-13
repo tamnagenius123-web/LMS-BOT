@@ -1,3 +1,4 @@
+import { toAttemptItem, type ExamItem } from "../../contracts/src/exam-prep.js";
 import { ModelFault, type ModelPort } from "../../contracts/src/model.js";
 import { decodeStudentProposalSource } from "../../contracts/src/student-proposal-source.js";
 import { hashValue } from "../../core/src/collection.js";
@@ -15,7 +16,11 @@ interface StudentSourceInput {
   body: string;
 }
 
-export async function generateStudentProposal(input: StudentSourceInput, model: ModelPort) {
+/** SK05.3: `saveQuiz` keeps a board quiz's validated items (with answers) in the student's own store before the quiz
+ *  is returned; the cards themselves carry only the answer-free attempt view. */
+export type SaveQuiz = (quizId: string, items: readonly ExamItem[]) => Promise<void>;
+
+export async function generateStudentProposal(input: StudentSourceInput, model: ModelPort, saveQuiz?: SaveQuiz) {
   const { tenantId, requestId, kind, sourceId, revisionId, title, body } = input;
   const id = await hashValue(["student-agent-proposal", tenantId, requestId, kind, sourceId, revisionId]);
   const opts = { model, runId: id, language: "한국어" };
@@ -34,6 +39,7 @@ export async function generateStudentProposal(input: StudentSourceInput, model: 
   // SK05.2 ItemValidityGate: only items answerable from this exact revision of the student's text are offered.
   const gate = gateExamItems(prep.items, [{ ...declared, text: body }]);
   if (!gate.validated.length) throw new ModelFault("invalid_output", "no quiz item passed validation");
+  await saveQuiz?.(id, gate.validated);
   return { id, kind, title: title + " 퀴즈", summary,
     validation: { offered: gate.validated.length, rejected: prep.items.length - gate.validated.length, reasons: gate.reasons },
     steps: gate.validated.map(item => {
@@ -42,6 +48,6 @@ export async function generateStudentProposal(input: StudentSourceInput, model: 
       const correct = item.choices[item.correctChoice];
       lines.push(`정답: ${item.correctChoice + 1}. ${correct}`);
       if (item.answer !== correct) lines.push(item.answer);
-      return { kind: "add-card" as const, sourceId, title: item.prompt, text: lines.join("\n") };
+      return { kind: "add-card" as const, sourceId, title: item.prompt, text: lines.join("\n"), quizId: id, item: toAttemptItem(item) };
     }) };
 }

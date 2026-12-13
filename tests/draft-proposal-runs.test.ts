@@ -103,6 +103,12 @@ test("an agent proposal is one ratable run with its runId; a replay is refused a
   assert.equal(body.proposal.kind, "board-quiz");
   assert.match(body.runId, /^proposal:[a-f0-9]{64}$/);
   const owner = { tenantId: tenant, userId: tenant };
+  // SK05.3: the route saved the quiz's validated item in the student's store; the card names it without its answer.
+  const card = body.proposal.steps[0];
+  assert.equal("answer" in card.item || "correctChoice" in card.item, false);
+  const attempt = await f.runtime.quizAnswer(owner, { quizId: card.quizId, itemId: card.item.id, itemRevision: card.item.revision,
+    sourceRevision: card.item.sourceRevision, choice: 1, hintShown: false, attemptKey: "k-1" });
+  assert.equal(attempt.status === "admitted" && attempt.reveal.outcome, "correct");
   const history = () => new TaskTelemetry(f.state.sql).history(taskRunTenant(owner));
   assert.deepEqual(history().map(r => [r.attemptId, r.taskType, r.route, r.settledUSD]), [[body.runId, "agent-proposal", "openai-api-key", 0.004]]);
   assert.equal((await send()).status, 409);
