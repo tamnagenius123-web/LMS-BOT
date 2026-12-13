@@ -1,4 +1,7 @@
 // Explicit synthetic E2E: build the web app, then run with Playwright and LMS_CHROMIUM_BIN if needed.
+// DP04.50: at 1440 and 390, each width on a fresh gateway fixture. The panel's connection actions are compared apart from
+// the account area's sign-out pair (DP04.32), and at every state the pair shows exactly while this browser holds a live
+// app session: never after an unverified submission, which issues none (#753).
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -14,6 +17,7 @@ const app = withStudentWeb(gateway, () => html);
 const origin = "https://connection.invalid", loginId = "synthetic-connection-student";
 const password = "synthetic-browser-fixture-only";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+async function run(width) {
 const fixture = authorityFixture();
 try {
   let verification = "unavailable", collections = 0, receiptlessLegacy = false;
@@ -33,7 +37,7 @@ try {
         courses: [{ courseKey: "synthetic-course", status: "collected" }] } };
     },
   };
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, serviceWorkers: "block" });
   await context.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
     origins.push(url.origin);
@@ -68,6 +72,15 @@ try {
     assert.ok(value);
     return value;
   };
+  // DP04.50: the connection actions, without the sign-out pair; and whether the pair follows the session.
+  const actions = () => panel.getByRole("button").evaluateAll(buttons => buttons.filter(b => !b.dataset.signOut).map(b => b.textContent));
+  const signOutShown = () => panel.getByRole("group", { name: "로그아웃", exact: true }).isVisible();
+  const holdsSession = async () => {
+    const current = await cookie();
+    return !!current && !!(await readAppSession(current.value, authorityBrowserEnv(fixture.env).APP_SESSIONS));
+  };
+  const pairFollowsSession = async where =>
+    assert.equal(await signOutShown(), await holdsSession(), `${width} ${where}: 로그아웃 shows exactly while this browser holds a session`);
   const submit = async id => {
     await idInput.fill(id);
     await passwordInput.fill(password);
@@ -79,6 +92,7 @@ try {
     assert.equal(await passwordInput.inputValue(), "");
     await panel.getByText("학생 계정이 연결되어 있지 않아요.", { exact: true }).waitFor();
     assert.equal(await cookie(), undefined);
+    assert.equal(await signOutShown(), false, "연결 해제 cleared the session, so 로그아웃 is gone");
     assert.equal(await collectButton().count(), 0);
     await connectButton().waitFor();
   };
@@ -87,7 +101,8 @@ try {
   await connectButton().click();
   await submit(loginId);
   await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
+  assert.deepEqual(await actions(), ["로그인 다시 확인"]);
+  await pairFollowsSession("unavailable verification");
   assert.equal(collections, 0);
   assert.equal(await passwordInput.inputValue(), "");
   assert.equal(await cookie(), undefined, "unverified authentication must not issue an app session");
@@ -98,8 +113,9 @@ try {
   verification = "needs_user_action";
   await submit(loginId);
   await panel.getByText("학교 승인 단계를 마쳐 주세요.", { exact: true }).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
+  assert.deepEqual(await actions(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
   assert.equal(await cookie(), undefined);
+  assert.equal(await signOutShown(), false, `${width}: no 로그아웃 after an unverified submission, which issued no session`);
   assert.equal(await passwordInput.inputValue(), "");
   assert.equal(collections, 0);
   await panel.getByRole("button", { name: "다시 연결하기", exact: true }).click();
@@ -109,6 +125,7 @@ try {
   await submit(loginId);
   await collectButton().waitFor();
   const verified = await session(), oldCookie = (await cookie()).value;
+  assert.equal(await signOutShown(), true, `${width}: a verified submission issued a session, so 로그아웃 shows`);
   assert.deepEqual({ tenantId: verified.tenantId, userId: verified.userId }, verifiedOwners.at(-1));
   assert.equal(verified.studentMemoryVerified, true);
   assert.deepEqual(verified.enabledCapabilities, ["read-source"]);
@@ -122,12 +139,13 @@ try {
   await page.reload();
   await panel.getByText("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.", { exact: true }).waitFor();
   assert.equal(await panel.getByText("수집이 완료됐어요.", { exact: true }).count(), 0);
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 수집", "연결 해제"]);
+  assert.deepEqual(await actions(), ["다시 수집", "연결 해제"]);
+  await pairFollowsSession("receiptless legacy read");
   receiptlessLegacy = false;
   await disconnect();
 
-  // Passive reads preserve cookies. A revoked valid token needs an explicit 401 reset,
-  // followed by manual credential entry; credentials must never be replayed automatically.
+  // Passive reads preserve cookies. A revoked valid token is no session (DP04.39): one typed submit takes the cookieless
+  // path, and its verified answer replaces the dead cookie. Credentials are never replayed automatically.
   for (const [index, staleCookie] of ["malformed-session", oldCookie].entries()) {
     const before = submissions.length;
     await context.addCookies([{ name: "__Host-lms-session", value: staleCookie, url: origin, secure: true, httpOnly: true }]);
@@ -140,21 +158,15 @@ try {
     const verificationsBefore = verifiedOwners.length;
     await submit("synthetic-recovery-" + index);
     if (index === 1) {
-      await panel.getByText("다시 로그인해 주세요.", { exact: true }).waitFor();
-      assert.equal(connectStatuses.at(-1), 401);
-      assert.equal(await cookie(), undefined);
-      assert.equal(await passwordInput.inputValue(), "");
-      assert.equal(submissions.length, before + 1);
-      assert.equal(verifiedOwners.length, verificationsBefore);
-      await connectButton().click();
-      assert.equal(await idInput.inputValue(), "");
-      assert.equal(await passwordInput.inputValue(), "");
-      assert.equal(submissions.length, before + 1);
-      await submit("synthetic-recovery-" + index);
+      await collectButton().waitFor();
+      assert.equal(verifiedOwners.length, verificationsBefore + 1, "one school verification for one submit");
+      assert.notEqual((await cookie()).value, staleCookie, "the verified answer replaces the dead cookie");
+      assert.equal(await signOutShown(), true, `${width}: the new session offers 로그아웃`);
     }
     if (index === 0) {
       await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();
-      assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
+      assert.deepEqual(await actions(), ["로그인 다시 확인"]);
+      await pairFollowsSession("stale cookie, unverified submission");
       assert.equal((await cookie()).value, staleCookie);
       assert.equal(await readAppSession(staleCookie, authorityBrowserEnv(fixture.env).APP_SESSIONS), null);
       assert.equal(connectStatuses.at(-1), 200);
@@ -167,7 +179,7 @@ try {
     }
     await collectButton().waitFor();
     assert.equal(connectStatuses.at(-1), 200);
-    assert.equal(submissions.length, before + 2);
+    assert.equal(submissions.length, before + (index === 0 ? 2 : 1), "only typed submits reach the gateway");
     assert.notEqual((await session()).tenantId, verified.tenantId);
     assert.equal(await passwordInput.inputValue(), "");
     await disconnect();
@@ -184,7 +196,8 @@ try {
   const beforeReload = submissions.length;
   await page.reload();
   await panel.getByText("학교 로그인 확인을 기다리고 있어요.", { exact: true }).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
+  assert.deepEqual(await actions(), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
+  assert.equal(await signOutShown(), true, `${width}: an authenticated pending owner can sign out`);
   assert.equal(submissions.length, beforeReload);
   await panel.getByRole("button", { name: "로그인 다시 확인", exact: true }).click();
   assert.equal(await idInput.inputValue(), legacyLogin);
@@ -194,5 +207,7 @@ try {
   assert.equal(submissions.length, beforeReload);
   assert.deepEqual([...new Set(origins)], [origin]);
   assert.deepEqual(errors, []);
-  console.log("PASS built student connection: unverified submissions allow retry, verification enables collection, and an existing authenticated owner can disconnect.");
-} finally { await browser.close(); fixture.close(); }
+  console.log(`PASS built student connection at ${width}: unverified submissions allow retry, verification enables collection, and an existing authenticated owner can disconnect; 로그아웃 follows the session.`);
+} finally { fixture.close(); }
+}
+try { for (const width of [1440, 390]) await run(width); } finally { await browser.close(); }
