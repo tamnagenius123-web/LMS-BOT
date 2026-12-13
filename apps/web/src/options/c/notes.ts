@@ -5,6 +5,7 @@
 // hold-to-confirm (M9) bound to the draft hash, and the student's own materials as reading pages.
 // Every edit is a ctx.actions.notes / study / materials / agent call.
 import { mountRatings } from "./rating.js";
+import { openAlignmentReview } from "./alignment-review.js";
 import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
@@ -125,7 +126,7 @@ export function initNotes(app: AppC): ViewMod {
       out.push(`<div class="blk p" data-b="u${i}-p"><div class="ed ro">${esc(u.body)}</div>${s.confirmed ? "" : '<span class="prov" title="파생 · 에이전트 초안"><span class="orb orb-mini"></span></span>'}</div>`);
       if (i === 0) out.push(`<div class="blk math" data-b="u0-m"><div class="mx" role="math" aria-label="엡실론 = 수요량 변화율 나누기 가격 변화율"><i>ε</i><span class="op">=</span><span class="frac"><span>Δ<i>Q</i> / <i>Q</i></span><span>Δ<i>P</i> / <i>P</i></span></span><span class="op">,</span><span class="t-mono mx-r">|ε| &gt; 1 → 탄력적</span></div><div class="mx-cap">${esc(u.locator)}</div></div>`);
       if (u.quote) out.push(`<div class="blk seg" data-b="u${i}-s" data-src-of="${esc(u.quote.sourceId)}">${segHTML(u.quote.text, vm.sources[u.quote.sourceId], "", u.quote.timecode)}</div>`);
-      else out.push(`<div class="blk book" data-b="u${i}-b"><div class="bk"><span class="pg">${esc(/p\.\d+/.exec(u.locator)?.[0] ?? "교재")}</span><div><b class="bk-t">교재 위치 · 오프라인 매핑</b><div class="bk-x">${esc(u.locator)}</div></div></div></div>`);
+      else out.push(`<div class="blk book" data-b="u${i}-b"><div class="bk"><span class="pg">${esc(/p\.\d+/.exec(u.locator)?.[0] ?? "교재")}</span><div><b class="bk-t">교재 위치 · 오프라인 매핑</b><div class="bk-x">${esc(u.locator)}</div><div class="mk"><button type="button" class="tag line" data-align-review>매핑 검토</button></div></div></div></div>`);
       const read = s.read.includes(i);
       out.push(`<div class="blk read" data-b="u${i}-r"><div class="readchk ${read ? "done" : ""}" role="checkbox" aria-checked="${read}" tabindex="0" data-read="${i}"><span class="cbox"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.5 9.5 3.5"/></svg></span>읽음 확인 · ${i + 1}. ${esc(u.title)}<span class="t-cap muted rc-note">진도는 읽음 확인으로만 세요</span></div></div>`);
     });
@@ -433,6 +434,9 @@ export function initNotes(app: AppC): ViewMod {
   sec.addEventListener("click", e => {
     const p = page(), vm = m();
     if (closest(e, "[data-cmdk]")) { app.overlays.cmdk.open({ from: closest(e, "[data-cmdk]") }); return; }
+    // U48: span-by-span review of the offline mapping (read only).
+    const review = closest(e, "[data-align-review]");
+    if (review) { openAlignmentReview(review, { courseName: key => vm.courses.find(c => c.id === key)?.name ?? null }); return; }
     const fold = closest(e, "[data-fold]");
     if (fold) { const s = fold.nextElementSibling as HTMLElement | null, o = fold.getAttribute("aria-expanded") === "true"; fold.setAttribute("aria-expanded", String(!o)); if (s) { s.hidden = o; if (!o) anim(s, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 }); } return; }
     const jump = closest(e, "[data-jump], [data-jump-b]");
