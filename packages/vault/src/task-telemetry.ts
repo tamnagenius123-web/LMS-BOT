@@ -88,6 +88,11 @@ export class TaskTelemetry {
     });
   }
 
+  // One recorded run, for TF02 feedback to attach its context from.
+  run(tenant: string, attemptId: string): TaskRunView | null {
+    return this.history(tenant).find(run => run.attemptId === attemptId) ?? null;
+  }
+
   history(tenant: string): TaskRunView[] {
     return this.sql.rows("SELECT * FROM task_runs WHERE tenant=? ORDER BY day, attempt_id", tenant).map(row => {
       const cause = row.failure_cause === null ? null : String(row.failure_cause) as FailureCause;
