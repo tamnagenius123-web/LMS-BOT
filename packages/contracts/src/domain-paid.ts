@@ -1,4 +1,4 @@
-import { ModelFault, PaidCallActive, type ModelRequest, type ModelResult, type TaskKind } from "./model.js";
+import { ModelFault, PaidCallActive, PaidOutcomeUnknown, type ModelRequest, type ModelResult, type TaskKind } from "./model.js";
 import type { MeteredSpeechResult, SpeechChunk, SpeechProfile } from "./speech.js";
 import { studentCollectionAuthoritySchema, type StudentCollectionAuthority } from "./student-collection.js";
 
@@ -10,7 +10,7 @@ export const domainTasks = {
 export type DomainPaidAction = keyof typeof domainTasks;
 export type DomainModelAction = Exclude<DomainPaidAction, "media-transcribe.transcribe">;
 
-export type DomainReply<T> = { ok: true; value: T } | { ok: false; code: ModelFault["code"] | "paid_call_active" };
+export type DomainReply<T> = { ok: true; value: T } | { ok: false; code: ModelFault["code"] | "paid_call_active" | "outcome_unknown" };
 export interface DomainModelBinding {
   generate(authority: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest): Promise<DomainReply<ModelResult>>;
 }
@@ -29,5 +29,6 @@ export function paidOwner(envelope?: PaidEnvelope) {
 export function unwrapDomainReply<T>(reply: DomainReply<T>): T {
   if (reply.ok) return reply.value;
   if (reply.code === "paid_call_active") throw new PaidCallActive();
+  if (reply.code === "outcome_unknown") throw new PaidOutcomeUnknown();
   throw new ModelFault(reply.code, "domain paid service " + reply.code);
 }
