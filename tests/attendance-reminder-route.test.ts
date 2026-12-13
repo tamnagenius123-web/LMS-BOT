@@ -12,7 +12,7 @@ test("the gateway routes the reminder route: unauthenticated is refused, a windo
   assert.equal((await post({ action: "list" })).status, 401);
   const empty = await post({ action: "list" }, f.cookie);
   assert.equal(empty.status, 200);
-  assert.deepEqual(await empty.json(), { setting: { windows: [], updatedAt: null }, receipts: [] });
+  assert.deepEqual(await empty.json(), { setting: { windows: [], updatedAt: null }, receipts: [], nextOpensAt: null });
   const set = await post({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 }] }, f.cookie);
   assert.equal(set.status, 200);
   assert.deepEqual((await set.json() as { setting: { windows: unknown[] } }).setting.windows, [{ kind: "deadline", leadMinutes: 60 }]);
