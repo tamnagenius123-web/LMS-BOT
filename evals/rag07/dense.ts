@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 import { QWEN_EMBEDDING_MODEL } from "../../packages/contracts/src/provider-connection.js";
 import { hostedEmbeddingProfile, MAX_EMBEDDING_INPUTS, prepareEmbeddingBatch, readEmbeddingVectors } from "../../packages/providers/src/embedding-batch.js";
 import { loadEmbeddingTokenizer } from "../../packages/runtime/src/embedding-tokenizers.js";
-import { validateEvalCorpus, type EvalCorpus } from "./corpus.js";
+import { eligibleSource, validateEvalCorpus, type EvalCorpus } from "./corpus.js";
 
 // RAG-07 slice 4: the dense lane for the dense-only and hybrid-dense arms, as a separately labelled paid run (memo §5).
 // The route is the RAG-03 pin (qwen/qwen3-embedding-8b at 1,024 dimensions) and batches go through the production
@@ -42,7 +42,7 @@ export async function embedCorpus(corpus: EvalCorpus, call: EmbedCall, cap: Spen
   const profile = hostedEmbeddingProfile({ model: QWEN_EMBEDDING_MODEL, modelRevision: "openrouter-listing",
     tokenizerRevision: tokenizer.revision, priceSnapshot: "openrouter-listing", payerRef: "rag07-eval" });
   const upperTokens = (input: string[]) => Math.ceil(input.reduce((n, t) => n + tokenizer.countInput(t), 0) * CAP_TOKEN_HEADROOM);
-  const eligible = [...sources.values()].filter(s => !s.deleted);
+  const eligible = [...sources.values()].filter(eligibleSource);
   const items = [
     ...eligible.map(s => ({ key: "s:" + s.id, role: "document" as const,
       text: [s.corpus, s.kind, s.course, s.section, s.term].filter(Boolean).join(" · ") + "\n" + s.text })),
