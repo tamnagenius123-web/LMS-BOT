@@ -451,6 +451,8 @@ export interface LiveSource {
   calendarDecide?(eventKey: string, action: import("../live/applied-calendar.js").CalendarDecisionAction, date?: string): void;
   /** Called after every snapshot change; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
+  /** U110 (live/source.ts): whether what was read at an inbox epoch still speaks for this account; core's 원문 보기 asks. */
+  continuity?(epoch: number): "same" | "held" | "changed";
   /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
   readonly accountHost: HTMLElement;
   /** The connection section's handle (DP03.3 gate), attached once student-live has mounted; null until then. */

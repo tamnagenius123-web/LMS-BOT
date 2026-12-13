@@ -11,6 +11,7 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { createNotebookNoteService } from "../../study/src/notebook-note-service.js";
+import { claimAsk } from "./notebook-ask-record.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
@@ -120,10 +121,22 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
     if (intent.action === "save-note" || intent.action === "save-answer") return reply({ noteId: result.value.noteId }, 200);
     if (intent.action === "ask") {
       const { requestId, notebookId, sourceSetRevisionId, question, passages } = intent;
-      const answer = await notes.ask({ requestId, notebookId, sourceSetRevisionId, question, passages },
-        answerModel ? await answerModel(owner) : null);
+      // U101: a repeated request id (a retry after a timeout or a lost reply) is answered from its record, never paid again.
+      const claim = await claimAsk(objects, owner, requestId, { notebookId, sourceSetRevisionId, question, passages });
+      if (claim.kind !== "run") {
+        await authorize();
+        return claim.kind === "answered" ? reply(claim.body, claim.status)
+          : claim.kind === "pending" ? reply({ status: "pending" }, 202) : reply({ status: "closed" }, 409);
+      }
+      let answer: Awaited<ReturnType<typeof notes.ask>>;
+      try {
+        answer = await notes.ask({ requestId, notebookId, sourceSetRevisionId, question, passages },
+          answerModel ? await answerModel(owner) : null);
+      } catch (error) { await claim.fail(); throw error; }
+      const [status, body] = answer.status === "unavailable" ? [404, {}] : answer.status === "invalid_request" ? [400, {}] : [200, answer];
+      await claim.settle(status, body);
       await authorize();
-      return answer.status === "unavailable" ? reply({}, 404) : answer.status === "invalid_request" ? reply({}, 400) : reply(answer, 200);
+      return reply(body, status);
     }
     if (intent.action === "read-note") {
       const note = await notes.read({ notebookId: intent.notebookId, noteId: intent.noteId });

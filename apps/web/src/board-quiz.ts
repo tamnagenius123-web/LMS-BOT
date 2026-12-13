@@ -4,6 +4,8 @@ import { z } from "zod";
 import { courseNotePageSchema } from "../../../packages/contracts/src/student-course-notes.js";
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 import type { AppContext } from "./core/types.js";
+import { dialogHistory } from "./core/back.js";
+import { openerPlace, standIn } from "./core/dialogs.js";
 
 // SK05.3: a quiz card carries its stored item's answer-free attempt view (id, revisions, prompt, choices, topic).
 const attemptItem = z.object({ id: z.string().min(1), revision: z.string().min(1), sourceRevision: z.string().min(1),
@@ -33,12 +35,13 @@ const answers = new Map<string, { attemptKey: string; hintShown: boolean; choice
 
 export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeof fetch = fetch): () => void {
   const doc = host.ownerDocument;
-  let dismiss: (() => void) | null = null;
+  let dismiss: ((focusBack: boolean) => void) | null = null;
   const open = (event: MouseEvent) => {
-    if (ctx.model.source !== "live" || ctx.route.view !== "board" || !(event.target instanceof Element)
-      || !event.target.closest("[data-live-quiz], [data-sa=quiz], [data-sb=quiz], [data-sel=quiz]")) return;
+    const control = ctx.model.source === "live" && ctx.route.view === "board" && event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-live-quiz], [data-sa=quiz], [data-sb=quiz], [data-sel=quiz]") : null;
+    if (!control) return;
     event.stopImmediatePropagation();
-    dismiss?.();
+    dismiss?.(false);
     const dialog = doc.createElement("dialog");
     dialog.setAttribute("aria-label", "강의 노트로 보드 퀴즈 만들기");
     dialog.style.cssText = "max-width:min(34rem,90vw);max-height:85vh;overflow:auto;overflow-wrap:anywhere";
@@ -54,12 +57,22 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
     if (!ctx.model.courses.length) status.textContent = "시간표에서 과목을 확인한 뒤 노트를 선택할 수 있어요.";
     let context = "", cursor: string | null = null, pending: AbortController | null = null;
     const cancel = () => { pending?.abort(); pending = null; };
-    const close = () => {
-      cancel(); dialog.remove(); dialog.replaceChildren(); dismiss = null;
+    // U109: the quiz takes a Back entry (core/back.ts), so Back closes it before the view changes; a generation in flight
+    // keeps running (U63). 닫기, Esc and Back all end in the dialog's close event. DP04.59: that returns focus to the
+    // opener, or to what stands in its place after a re-render (DP04.58); the quiet clears (a reopen, a view change,
+    // pagehide, teardown) close it without moving focus.
+    const history = dialogHistory(dialog), place = openerPlace(control);
+    let done = false;
+    // Takes the quiz off the page at once (the close event comes a task later); runs once, whichever way it closed.
+    const finish = (focusBack: boolean) => {
+      if (done) return; done = true;
+      cancel(); dialog.remove(); dialog.replaceChildren(); if (dismiss === close) dismiss = null;
+      if (focusBack) (control.isConnected ? control : standIn(doc, place))?.focus();
     };
+    const close = (focusBack = true) => { history.close(); finish(focusBack); };
     dismiss = close;
-    dialog.addEventListener("cancel", close);
-    dialog.querySelector("[data-close]")!.addEventListener("click", close);
+    dialog.addEventListener("close", () => finish(true)); // Esc and Back
+    dialog.querySelector("[data-close]")!.addEventListener("click", () => close());
     const start = () => { cancel(); pending = new AbortController(); return pending; };
     const post = async (path: string, body: object, ctl: AbortController) => {
       const response = await fetcher("/api/student/" + path, { method: "POST", credentials: "same-origin",
@@ -214,20 +227,21 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
       return card;
     }
     doc.body.append(dialog);
-    dialog.showModal();
+    dialog.showModal(); history.opened();
   };
-  const clear = () => dismiss?.();
+  const clear = (focusBack = false) => dismiss?.(focusBack);
   // U63: hiding the page (a phone switching apps) keeps the quiz; leaving the page (pagehide) still closes it.
-  const offRoute = ctx.onRoute(clear);
+  const offRoute = ctx.onRoute(() => clear());
   // A hidden page suspends the live source, which reads the timetable again on return ('loading' meanwhile): that keeps
   // the quiz. A definite loss (signed out, unavailable) closes it, and another account takes it away with what it kept.
-  const offState = ctx.subscribe(model => { const state = model.availability.courses.state; if (state !== "ok" && state !== "loading") clear(); });
-  const otherAccount = () => { clear(); delivered.clear(); answers.clear(); attempts.clear(); };
+  const offState = ctx.subscribe(model => { const state = model.availability.courses.state; if (state !== "ok" && state !== "loading") clear(true); });
+  const otherAccount = () => { clear(true); delivered.clear(); answers.clear(); attempts.clear(); };
   doc.addEventListener(ACCOUNT_CHANGED_EVENT, otherAccount);
   host.addEventListener("click", open, true);
-  doc.defaultView?.addEventListener("pagehide", clear);
+  const onPageHide = () => clear();
+  doc.defaultView?.addEventListener("pagehide", onPageHide);
   return () => {
     clear(); offRoute(); offState(); host.removeEventListener("click", open, true); doc.removeEventListener(ACCOUNT_CHANGED_EVENT, otherAccount);
-    doc.defaultView?.removeEventListener("pagehide", clear);
+    doc.defaultView?.removeEventListener("pagehide", onPageHide);
   };
 }

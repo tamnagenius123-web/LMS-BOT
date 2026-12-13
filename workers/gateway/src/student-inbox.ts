@@ -149,13 +149,15 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       for (const ref of result.snapshot.newRevisionRefs) if (fresh.has(refKey(ref))) candidates.push({ courseKey: result.target.courseKey, ref, removed: false });
       // U57: a removal is the last revision the ledger recorded for an item a complete scan no longer lists.
       // That stored revision stays the evidence; nothing is deleted.
-      const prior = new Map((baseline?.data.results.find(r => r.target.courseKey === result.target.courseKey)?.snapshot.seenIds ?? [])
-        .map(s => [s.itemId, s.revisionId]));
+      const priorResult = baseline?.data.results.find(r => r.target.courseKey === result.target.courseKey);
+      const prior = new Map((priorResult?.snapshot.seenIds ?? []).map(s => [s.itemId, s.revisionId]));
       for (const itemId of change.removed ?? []) {
-        const revisionId = latestRevisions.get(itemId) ?? prior.get(itemId);
+        // U129: a revision read from the baseline's ledger lives under the baseline's own source.
+        const current = latestRevisions.get(itemId), revisionId = current ?? prior.get(itemId);
         if (revisionId === undefined) throw new Unavailable(409);
+        const sourceId = current !== undefined ? result.target.sourceId : priorResult!.target.sourceId;
         candidates.push({ courseKey: result.target.courseKey, removed: true, ref: { tenantId: owner.tenantId, revisionId,
-          artifactId: `${namespace}/raw/${encodeURIComponent(result.target.sourceId)}/${encodeURIComponent(itemId)}` } });
+          artifactId: `${namespace}/raw/${encodeURIComponent(sourceId)}/${encodeURIComponent(itemId)}` } });
       }
     }
     const start = decodeCursor(intent.cursor, cursorScope, candidates.length), end = Math.min(start + 16, candidates.length);

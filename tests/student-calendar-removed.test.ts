@@ -7,7 +7,7 @@ import { studentCollectionFixture } from "./student-collection-fixture.js";
 // U57 slice 2: a calendar event whose notice the school deleted is no longer proposed; one the student (or the
 // calendar) already confirmed stays, flagged removed for the student to review. Nothing is removed automatically.
 interface Event { eventKey: string; courseKey: string; status: string; ref: { artifactId: string; revisionId: string };
-  decision: { decision: string } | null; removed?: true }
+  decision: { decision: string } | null; removed?: true; decisionRevision: string | null }
 async function setup(t: { after(fn: () => void): void }) {
   const f = studentCollectionFixture(); t.after(f.close);
   f.env.DIGEST = { fetch: request => digest.fetch(request, { OBJECTS: f.objects, AUDIT: new ObjectAudit(f.objects) }) };
@@ -42,7 +42,7 @@ test("after the school deletes both notices, the undecided proposal disappears a
   assert.equal(courses.length, 2, "one proposed event per course");
   const kept = before.find(event => event.courseKey === courses[0])!, dropped = before.find(event => event.courseKey === courses[1])!;
   assert.ok(before.every(event => !event.removed));
-  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: kept.ref, date: "2099-03-03" })).status, 200);
+  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: kept.ref, date: "2099-03-03", decisionBase: kept.decisionRevision })).status, 200);
   deleted.add("synthetic-source-101"); deleted.add("synthetic-source-102");
   await collect();
   const after = await list();

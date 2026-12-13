@@ -46,9 +46,12 @@ function setup() {
     const ref = applied.changes[0]!.event;
     return { ref, data: (await vault.readRevision(ref))!.data as CalendarEventData };
   };
-  const call = (input: Omit<DecideCalendarEventInput, "tenantId" | "userId" | "runId">, requestId: string) =>
+  // U118: a press that names no decisionBase is a fresh tab's: it was shown the decision chain's current head.
+  const freshBase = async (event: ArtifactRef) => (await vault.readHeadEntry("tenant-a", "calendar-decisions/" + event.artifactId))?.artifact.revisionId ?? null;
+  const call = async (input: Omit<DecideCalendarEventInput, "tenantId" | "userId" | "runId" | "decisionBase"> & { decisionBase?: string | null }, requestId: string) =>
     dispatchAction(AUTH, { tenantId: "tenant-a", pluginId: decide.manifest.id, actionId: decide.id, requestId, resourceRefs: [input.event],
-      input: { tenantId: "tenant-a", userId: "user-a", runId: "run-1", ...input } }, decide, audit, () => NOW) as Promise<GatewayResult<DecideCalendarEventOutput>>;
+      input: { tenantId: "tenant-a", userId: "user-a", runId: "run-1", ...input,
+        decisionBase: input.decisionBase === undefined ? await freshBase(input.event) : input.decisionBase } }, decide, audit, () => NOW) as Promise<GatewayResult<DecideCalendarEventOutput>>;
   const readList = async () => {
     const r = await dispatchAction(AUTH, { tenantId: "tenant-a", pluginId: list.manifest.id, actionId: list.id, requestId: "list-" + Math.random(),
       resourceRefs: [], input: { tenantId: "tenant-a", userId: "user-a" } }, list, audit, () => NOW);
@@ -112,8 +115,9 @@ test("a decision on a revision that is no longer the head is refused with the cu
 test("undo returns to 제안, a repeated press is never applied twice, and history stays on the chain", async () => {
   const h = setup();
   const ev = await h.applyBody("item-1", "과제는 12월 3일 자정까지 제출하세요.");
-  const first = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-1");
-  const replay = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-1");
+  // a retried press resends the same body, decisionBase included
+  const first = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "press-1");
+  const replay = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "press-1");
   assert.deepEqual(replay, first, "the same request key is answered from its audit row");
   const again = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-2");
   assert.ok(first.ok && again.ok && first.value.status === "decided" && again.value.status === "decided");
@@ -137,4 +141,36 @@ test("a conflict proposal records the holding event as what was open", async () 
   const d = decided(await h.call({ event: second.ref, decision: "confirm", date: "2026-12-07" }, "c"));
   assert.deepEqual(d.open, [`conflict:${COURSE}#item-1#0`]);
   assert.equal(d.time, "23:59");
+});
+
+// U118 (from the DP04.46 two-tab probe, 8b8257da): a decision names the decision revision its row was shown
+// (decisionBase, null for none). One made in a tab that never saw the other tab's newer decision is refused as
+// "changed" with the current decision; it never silently replaces it. A matching decision stays idempotent.
+test("U118: a stale tab's decision does not replace the other tab's newer one; it is told what stands now", async () => {
+  const h = setup();
+  const ev = await h.applyBody("item-1", "시험은 12월 3일 2시에 봅니다.");
+  const seen = (await h.readList()).heads!.find(x => x.event.artifactId === ev.ref.artifactId)! as { decisionRevision?: string | null };
+  assert.equal(seen.decisionRevision, null, "both tabs read the proposal undecided");
+  const a = decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-a"));
+  const b = await h.call({ event: ev.ref, decision: "dismiss", decisionBase: null }, "req-b");
+  assert.ok(b.ok);
+  if (!b.ok) return;
+  assert.equal(b.value.status, "changed", JSON.stringify(b.value));
+  if (b.value.status !== "changed") return;
+  assert.deepEqual(b.value.current, a, "B is given A's confirmation to show");
+  const head = (await h.readList()).heads!.find(x => x.event.artifactId === ev.ref.artifactId)! as { decision: CalendarDecisionData | null; decisionRevision?: string | null };
+  assert.equal(head.decision?.decision, "confirmed", "A's confirmation stands");
+  assert.equal(b.value.decisionRevision, head.decisionRevision, "B learns the revision to base its next press on");
+  const undo = await h.call({ event: ev.ref, decision: "undo", decisionBase: null }, "req-b-undo");
+  assert.ok(undo.ok && undo.value.status === "changed", "a stale undo is refused the same way");
+  // B, now showing A's decision, decides on that base: accepted
+  const fresh = decided(await h.call({ event: ev.ref, decision: "dismiss", decisionBase: head.decisionRevision! }, "req-b-fresh"));
+  assert.equal(fresh.decision, "dismissed");
+});
+
+test("U118: the same decision from a stale tab is idempotent, not refused", async () => {
+  const h = setup();
+  const ev = await h.applyBody("item-1", "시험은 12월 3일 2시에 봅니다.");
+  const a = decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-a"));
+  assert.deepEqual(decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-b")), a);
 });

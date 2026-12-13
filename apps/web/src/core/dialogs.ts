@@ -36,16 +36,16 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
 /** DP04.58: where a dialog's opener stood. A live update while the dialog is open (since #1562 a usage re-read after a
  *  paid draft; also a new inbox page or calendar read) can re-render the view and replace the opener with a new element.
  *  Its key is what it opens: its id, or its data-* attributes (data-student-inbox-source, data-src, ...), never its text. */
-interface OpenerPlace { tag: string; id: string; data: [string, string][]; regionId: string; viewId: string }
+export interface OpenerPlace { tag: string; id: string; data: [string, string][]; regionId: string; viewId: string }
 const dataOf = (el: Element) => el.getAttributeNames().filter(name => name.startsWith("data-")).map(name => [name, el.getAttribute(name) ?? ""] as [string, string]);
 const shown = (el: Element) => el.getClientRects().length > 0;
-function openerPlace(el: HTMLElement): OpenerPlace {
+export function openerPlace(el: HTMLElement): OpenerPlace {
   return { tag: el.tagName, id: el.id, data: dataOf(el), regionId: el.parentElement?.closest<HTMLElement>("[id]")?.id ?? "",
     viewId: el.closest<HTMLElement>(".view[id]")?.id ?? "" };
 }
 /** Where focus goes when a dialog closes and its opener was replaced: the element now standing in its place (the same key,
  *  in its old region, then in its view), else the current view's heading, so focus is never left on <body>. */
-function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
+export function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
   const byId = place.id ? doc.getElementById(place.id) : null;
   if (byId && !byId.closest("dialog")) return byId;
   const same = (el: Element): el is HTMLElement => el instanceof HTMLElement && el.tagName === place.tag && !el.closest("dialog")
@@ -63,7 +63,8 @@ function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
 }
 
 export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch,
-  openSavedNote?: (ref: SavedAssignmentNote) => void): Dialogs {
+  openSavedNote?: (ref: SavedAssignmentNote) => void,
+  continuity?: (epoch: number) => "same" | "held" | "changed"): Dialogs {
   const add = need<HTMLDialogElement>(doc, "#lms-add-dialog"), form = need<HTMLFormElement>(add, "form");
   const source = need<HTMLDialogElement>(doc, "#lms-source-dialog");
   const material = need<HTMLDialogElement>(doc, "#lms-material-dialog"), matBody = need<HTMLElement>(material, ".lms-dialog__body");
@@ -72,13 +73,53 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   let bodyRead: { controller: AbortController; sourceId: string; ref: StudentInboxRef } | null = null;
   let closeDraft: (() => void) | undefined, origin: HTMLElement | null = null;
   const cancelBody = () => { closeDraft?.(); closeDraft = undefined; origin?.remove(); origin = null; bodyRead?.controller.abort(); bodyRead = null; };
-  const currentBody = () => {
-    if (!bodyRead) return false;
-    const current = getModel().sources[bodyRead.sourceId]?.readRef;
-    return !!current && current.epoch === bodyRead.ref.epoch && current.courseKey === bodyRead.ref.courseKey
-      && current.artifactId === bodyRead.ref.artifactId && current.revisionId === bodyRead.ref.revisionId;
+  /** The body on screen: 'current' while the read it came from still lists it; 'held' (U110) after a hide, until the
+   *  live source confirms the same account and the re-read lists the same revision again (then it is re-keyed to the new
+   *  read); 'gone' otherwise. */
+  const bodyState = (): "current" | "held" | "gone" => {
+    if (!bodyRead) return "gone";
+    const model = getModel(), current = model.sources[bodyRead.sourceId]?.readRef, ref = bodyRead.ref;
+    const same = !!current && current.courseKey === ref.courseKey && current.artifactId === ref.artifactId && current.revisionId === ref.revisionId;
+    if (current?.epoch === ref.epoch) return same ? "current" : "gone";
+    const since = continuity?.(ref.epoch) ?? "changed";
+    if (since !== "same") return since === "held" ? "held" : "gone";
+    if (!current) return model.availability.inbox?.state === "ok" ? "gone" : "held";
+    if (!same) return "gone";
+    bodyRead.ref = current;
+    return "current";
   };
+  const currentBody = () => bodyState() !== "gone";
+  // U110: while held, everything but the heading is hidden and inert, and one status line (made on first use) says why
+  let held: HTMLElement | null = null, heldFocus: HTMLElement | null = null;
+  function mask(on: boolean) {
+    if (!on && !held) return;
+    if (!held) {
+      held = doc.createElement("p");
+      held.className = "lms-source__note"; held.dataset.sourceHeld = ""; held.setAttribute("role", "status"); held.tabIndex = -1;
+      held.hidden = true;
+      source.querySelector(".lms-dialog__head")?.after(held);
+    }
+    if (on) held.textContent = doc.defaultView?.navigator.onLine === false
+      ? "오프라인이에요 · 다시 연결되면 새로 읽어요" : "같은 계정인지 확인하고 있어요 · 확인되면 원문을 다시 보여 줘요";
+    if (on === source.hasAttribute("data-held")) return;
+    const content = [...source.children].filter(child => child !== held && !child.classList.contains("lms-dialog__head")) as HTMLElement[];
+    if (on) {
+      const active = doc.activeElement;
+      heldFocus = active instanceof HTMLElement && content.some(child => child.contains(active)) ? active : null;
+      source.setAttribute("data-held", "");
+      for (const child of content) child.inert = true;
+      held.hidden = false;
+      if (heldFocus) held.focus();
+    } else {
+      source.removeAttribute("data-held");
+      for (const child of content) child.inert = false;
+      held.hidden = true;
+      if (heldFocus?.isConnected && source.open) heldFocus.focus();
+      heldFocus = null;
+    }
+  }
   source.addEventListener("close", cancelBody);
+  source.addEventListener("close", () => mask(false));
 
   // DP04.17: each dialog takes a history entry while an option takes part (core/back.ts): Back closes it
   const entries = new Map([add, source, material].map(d => [d, dialogHistory(d)] as const));
@@ -296,11 +337,12 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
       // DP04.39: while the student signs in from this dialog (the connect gate is mounted inside it), a read that finds
       // the session ended does not close it: a cancelled or refused sign-in leaves the dialog and their work as they were.
       const signingIn = source.open && !!source.querySelector("#lms-onboarding:not([hidden])");
-      if (bodyRead && !currentBody() && !signingIn) {
+      const state = bodyRead && !signingIn ? bodyState() : null;
+      if (state === "gone") {
         cancelBody();
         for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
         if (source.open) source.close();
-      }
+      } else if (state) mask(state === "held");
       if (!material.open) return;
       const focused = doc.activeElement?.getAttribute("aria-label");
       render();

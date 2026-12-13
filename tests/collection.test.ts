@@ -223,6 +223,17 @@ test("U94: a course a continuation carried over unread is not diffable (not-read
   assert.equal(diffRounds(carried, next).courses[0]!.notDiffable, undefined, "a carried round is still a baseline");
 });
 
+test("U129: a course whose source changed since the baseline has no baseline (no-baseline), with no removal claimed", async () => {
+  const ports = fixture();
+  const r1 = (await collectRound(round("r1"), ports)).data;
+  const moved = { ...r1, roundId: "r2", results: r1.results.map(r => ({ ...r, target: { ...r.target, sourceId: r.target.sourceId + "-moved" },
+    snapshot: { ...r.snapshot, seenIds: [{ itemId: "moved-1", revisionId: "rev-moved-1" }], completeScanIds: ["moved-1"] } })) };
+  const course = diffRounds(r1, moved).courses[0]!;
+  assert.equal(course.notDiffable, "no-baseline");
+  assert.deepEqual([course.added, course.changed, course.removed], [[], [], null]);
+  assert.equal(diffRounds(r1, r1).courses[0]!.notDiffable, undefined, "the same source still diffs");
+});
+
 test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
   const ports = fixture(); let text = "A", at = Date.now();
   ports.now = () => new Date(at += 1000).toISOString();

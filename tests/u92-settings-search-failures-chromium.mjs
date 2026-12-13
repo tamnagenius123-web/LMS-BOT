@@ -18,7 +18,7 @@ const OFFLINE = "오프라인이에요. 인터넷에 연결되면 다시 시도�
 const SAID = {
   search: { offline: OFFLINE, timeout: "응답이 늦어 검색을 멈췄어요. 다시 시도해 주세요." },
   prepare: { offline: OFFLINE, timeout: "응답이 늦어 색인 준비를 멈췄어요. 다시 시도해 주세요." },
-  answer: { offline: OFFLINE, timeout: "응답이 늦어 답변을 멈췄어요. 다시 시도해 주세요." },
+  answer: { offline: OFFLINE, timeout: "응답이 늦어 기다리기를 멈췄어요. 답변은 아직 만들어지고 있을 수 있어요 · 다시 누르면 같은 요청의 결과를 확인해요 (추가 비용 없음)." }, // U101
 };
 let searches = 0;
 function answer(method, path, body) {
