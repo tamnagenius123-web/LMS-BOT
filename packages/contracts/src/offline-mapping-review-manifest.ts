@@ -7,7 +7,8 @@ import type { AdmissionReview, FutureTaskTypeManifest } from "./task-type-admiss
 // catalog and grants no execution, payment or gateway authority by itself. The binding is U48.4.
 //
 // Names follow U48.2 (packages/contracts/src/offline-mapping.ts): TextbookTypoPort.propose, TextbookTypoRequest/Reply,
-// acceptTextbookTypos, MappingResult.textbookTypos (TextbookTypo) and MappingRunData.typoReview.
+// acceptTextbookTypos, MappingResult.textbookTypos (TextbookTypo) and MappingRunData.typoReview (#1499). 'budget-wait' is
+// not in TypoReviewState yet: the U48.4 binding, the only producer of that state, adds it.
 export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
   schemaVersion: 1,
   manifestVersion: "1.0.0",
@@ -60,7 +61,7 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
     "MappingResult.materialText: the primary anchor's own material text",
     "MappingResult.textbookTypos: TextbookTypo { quote, suggested, anchorId, blockIndex, page } whose quote occurs verbatim in the cited material block and page",
     "MappingResult.sttCorrections: CorrectionProposal { heard, suggested, anchorId }, kept separate from typos",
-    "MappingRunData.typoReview: 'checked' (also when no span was mapped) | 'no-student-key' | 'not-enabled' (no port bound; legacy runs read so) | 'failed' | 'budget-wait' (held back by the BK04 daily cap; nothing sent)",
+    "MappingRunData.typoReview: 'checked' (also when no span was mapped) | 'no-student-key' | 'not-enabled' (no port bound; legacy runs read so) | 'failed', plus 'budget-wait' (held back by the BK04 daily cap; nothing sent; retried on a later day), which the U48.4 binding adds to TypoReviewState and the wire enum",
   ],
   observableCompletion: [
     "the published mapping run reads back with typoReview set",
