@@ -2,7 +2,7 @@ import { refKey, sameTenantRef, type ArtifactRef, type EvidenceRef } from "../..
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import {
   MAPPING_ALGORITHM, mapTranscriptToAnchors, type AttributedRecording, type MappingAttemptData, type MappingAttemptStatus,
-  type MappingRunData,
+  type MappingRunData, type MappingTranscript,
 } from "../../../packages/contracts/src/offline-mapping.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
@@ -82,33 +82,39 @@ export class OfflineMappingStore {
 
   async mapRecording(input: MapRecordingInput): Promise<MapRecordingOutput> {
     const transcript = await this.deps.vault.readRevision(input.transcript);
-    if (!transcript || transcript.kind !== "Transcript" || transcript.tenantId !== input.tenantId)
+    if (!transcript || transcript.tenantId !== input.tenantId || !["Transcript", "RecordingTranscript"].includes(transcript.kind))
       return { status: "refused", reason: "transcript revision not found" };
     if (!transcript.inputRefs.some(ref => refKey(ref) === refKey(input.recording.recording)))
       return { status: "refused", reason: "transcript does not cite this recording" };
+    // A student upload's stitch carries no course of its own: it is read under the attribution that cites it.
+    const data: MappingTranscript = transcript.kind === "Transcript" ? transcript.data as TranscriptData
+      : { courseKey: input.recording.courseKey, segments: (transcript.data as { segments: MappingTranscript["segments"] }).segments };
     const materials = await this.currentMaterials(input.tenantId, input.recording.courseKey);
     let attempt: Omit<MappingAttemptData, "recording" | "transcript" | "materials">;
     if (materials.length === 0) attempt = { status: "no-material", mapping: null, reason: null };
     else {
-      const out = await this.map({ ...input, materials });
+      const out = await this.mapResolved({ ...input, materials }, data);
       attempt = out.status === "mapped" ? { status: "mapped", mapping: out.mapping, reason: null }
         : { status: "failed", mapping: null, reason: out.reason };
     }
-    const data: MappingAttemptData = { recording: input.recording, transcript: input.transcript, materials, ...attempt };
+    const record: MappingAttemptData = { recording: input.recording, transcript: input.transcript, materials, ...attempt };
     const published = await publishRevision(this.deps.vault, {
       schemaVersion: "1", tenantId: input.tenantId, artifactId: await mappingAttemptArtifactId(input.recording.recording),
       kind: "MappingAttempt", courseKey: input.recording.courseKey,
       provenance: { state: "derived", method: MAPPING_ALGORITHM }, state: "complete",
       producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
-      inputRefs: [input.transcript, ...materials, ...(data.mapping ? [data.mapping] : [])], evidenceRefs: [], data,
+      inputRefs: [input.transcript, ...materials, ...(record.mapping ? [record.mapping] : [])], evidenceRefs: [], data: record,
     }, this.deps.now);
-    return { status: data.status, attempt: published.ref, publication: published.status, mapping: data.mapping };
+    return { status: record.status, attempt: published.ref, publication: published.status, mapping: record.mapping };
   }
 
   async map(input: OfflineMapInput): Promise<OfflineMapOutput> {
     const transcript = await this.deps.vault.readRevision(input.transcript);
     if (!transcript || transcript.kind !== "Transcript") return { status: "refused", reason: "transcript revision not found" };
-    const data = transcript.data as TranscriptData;
+    return this.mapResolved(input, transcript.data as TranscriptData);
+  }
+
+  private async mapResolved(input: OfflineMapInput, data: MappingTranscript): Promise<OfflineMapOutput> {
     const store = new MaterialAnchorStore(this.deps.objects, input.tenantId);
     const anchors = [];
     for (const material of input.materials) {
