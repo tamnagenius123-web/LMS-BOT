@@ -23,17 +23,25 @@ export interface StudentCollectionEnv extends CollectorPorts {
 const inputSchema = studentCollectionAuthoritySchema;
 const timetableSourceKeys = new Set(["term", "capture", "mappings"]);
 interface RoundPointer { roundId: string; sequence: number; generation: number; targets: readonly CourseTarget[]; recoverable?: true }
-interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; prepared: boolean; interrupted?: true }
+// renewedAt (U55): the last progress check that renewed the lease; the lease runs from it, or from startedAt before any.
+interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; prepared: boolean;
+  interrupted?: true; renewedAt?: number }
 interface Runs { owner: { tenantId: string; userId: string }; sequence: number; last: RoundPointer | null; active: Running | null }
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const sameTargets = (a: readonly CourseTarget[], b: readonly CourseTarget[]) => JSON.stringify(a) === JSON.stringify(b);
-// A bounded execution lease, not a measured school-session lifetime.
-const RUN_LEASE_MS = 120_000;
+// A bounded execution lease, not a measured school-session lifetime. U55: a progress check renews it once a quarter
+// of it has passed, so a round that keeps progressing keeps its lease and only a round that stalls loses it.
+const RUN_LEASE_MS = 120_000, RENEW_AFTER_MS = RUN_LEASE_MS / 4;
+const leaseAge = (row: Running) => Date.now() - (row.renewedAt ?? row.startedAt);
 const reason = {
   source: "학교 시간표와 자료를 읽는 연결이 아직 준비되지 않았어요. 학교 연결 확인을 기다려 주세요.",
   authority: "현재 로그인 연결을 확인할 수 없어요. 로그인 확인 후 다시 시도해 주세요.",
   changed: "로그인 또는 수강 정보가 바뀌어 수집을 멈췄어요. 현재 연결을 확인한 뒤 다시 시도해 주세요.",
   unavailable: "수집 결과를 저장하거나 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  // U55: endings that used to read as `changed` or `unavailable`, named for what happened.
+  takenOver: "다른 수집 요청이 이 수집을 이어받았어요. 이 수집이 2분 넘게 진행되지 않았기 때문이에요. 잠시 후 상태를 확인해 주세요.",
+  stalled: "학교 응답이 2분 넘게 오지 않아 수집을 멈췄어요. 잠시 후 다시 시도해 주세요.",
+  outage: "학교 LMS 서버가 응답하지 않아요(학교 서버 오류). 학교 사이트가 정상으로 돌아온 뒤 다시 시도해 주세요.",
 };
 const json = (value: StudentCollectionOutcome, status = 200) => Response.json(value, {
   status, headers: { "cache-control": "private, no-store" },
@@ -55,6 +63,8 @@ export async function handleStudentCollection(request: Request, env: StudentColl
   let leaseCurrent = async () => false;
   let currentBindings: (() => Promise<boolean>) | undefined;
   let schoolExpired = false;
+  // U55: why this round's lease was lost, and whether the school answered with an outage before the course reads.
+  let leaseLost: "taken-over" | "expired" | null = null, schoolDown = false;
   const readRuns = async () => {
     const object = await objects.get(key);
     const value: Runs = object ? JSON.parse(new TextDecoder().decode(object.body)) as Runs
@@ -64,7 +74,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     return { value, etag: object?.etag ?? null };
   };
   const busy = async (active: Running | null) => !!active && !active.interrupted
-    && Date.now() - active.startedAt < RUN_LEASE_MS && await auth.current(active.authority);
+    && leaseAge(active) < RUN_LEASE_MS && await auth.current(active.authority);
   try {
     if (!await auth.current(authority)) return json({ ok: false, reason: reason.authority }, 403);
     const prior = await readRuns(), priorActive = prior.value.active;
@@ -80,15 +90,26 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       return json({ ok: false, reason: "다른 수집 요청이 먼저 시작됐어요. 잠시 후 상태를 확인해 주세요." });
     activeId = requestId;
     leaseCurrent = async () => {
-      const row = (await readRuns()).value.active;
-      return row?.requestId === requestId && !row.interrupted && Date.now() - row.startedAt < RUN_LEASE_MS;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const state = await readRuns(), row = state.value.active;
+        if (row?.requestId !== requestId) { leaseLost = row ? "taken-over" : leaseLost; return false; }
+        if (row.interrupted) return false;
+        if (leaseAge(row) >= RUN_LEASE_MS) { leaseLost = "expired"; return false; }
+        if (leaseAge(row) < RENEW_AFTER_MS) return true;
+        // U55: this check is progress; renew the lease (a lost race re-reads and decides again).
+        if (await objects.putIfMatch(key, bytes({ ...state.value, active: { ...row, renewedAt: Date.now() } }), state.etag)) return true;
+      }
+      return false;
     };
     const source = await env.STUDENT_COLLECTION_SOURCE.open(owner);
     if (!source || source.owner.tenantId !== owner.tenantId || source.owner.userId !== owner.userId || !source.timetable)
       return json({ ok: false, reason: reason.source }, 503);
     const connectionCurrent = async () => {
       if (await auth.current(authority) !== true) throw new AuthorityChanged();
-      const schoolCurrent = await source.current();
+      const schoolCurrent = await source.current().catch(error => {
+        if (error instanceof CollectionError && error.code === "source_unavailable") schoolDown = true;
+        throw error;
+      });
       if (await auth.current(authority) !== true) throw new AuthorityChanged();
       if (schoolCurrent === false) {
         schoolExpired = true;
@@ -134,6 +155,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
           return isTimetableSyncInput(sync) && sync.term === term ? await timetables.sync(sync) : null;
         } catch (error) {
           if (error instanceof CollectionError && error.code === "reauth_required") schoolExpired = true;
+          if (error instanceof CollectionError && error.code === "source_unavailable") schoolDown = true;
           throw error;
         }
       },
@@ -167,7 +189,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     const preparedState = await readRuns();
     if (preparedState.value.active?.requestId !== requestId
       || !await objects.putIfMatch(key, bytes({ ...preparedState.value,
-        active: { ...running, targets: scope.targets, prepared: true } }), preparedState.etag))
+        active: { ...preparedState.value.active, targets: scope.targets, prepared: true } }), preparedState.etag))
       throw new Error("collection preparation superseded");
     const check = async () => {
       await sourceCurrent();
@@ -239,7 +261,8 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     if (!await currentBindings()) throw new AuthorityChanged();
     return json({ ok: true, result: receipt });
   } catch (error) {
-    if (error instanceof AuthorityChanged) return json({ ok: false, reason: reason.changed }, 403);
+    if (error instanceof AuthorityChanged) return json({ ok: false, reason: leaseLost === "taken-over" ? reason.takenOver
+      : leaseLost === "expired" ? reason.stalled : reason.changed }, 403);
     if (error instanceof CollectionError && error.code === "reauth_required") {
       try {
         if (await auth.current(authority) !== true || (activeId && !await leaseCurrent())
@@ -249,7 +272,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
           fault: "reauth_required" }, 403);
       } catch { /* A failed authority read is unavailable, not evidence of school expiry. */ }
     }
-    return json({ ok: false, reason: reason.unavailable }, 503);
+    return json({ ok: false, reason: schoolDown ? reason.outage : reason.unavailable }, 503);
   } finally {
     if (activeId) {
       try {
