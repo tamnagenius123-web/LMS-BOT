@@ -21,6 +21,7 @@
     {"file": "tests/c-attendance-automation-chromium.mjs", "seconds": 6, "paths": ["@web"]},
     {"file": "tests/c-back-forward-chromium.mjs", "seconds": 62, "heavy": true, "paths": []},
     {"file": "tests/c-board-quiz-attempt-chromium.mjs", "seconds": 6, "paths": ["@web"]},
+    {"file": "tests/c-board-retry-chromium.mjs", "seconds": 10, "paths": ["@web"]},
     {"file": "tests/c-calendar-confirm-chromium.mjs", "seconds": 11, "paths": ["@web"]},
     {"file": "tests/c-calendar-restore-chromium.mjs", "seconds": 3, "paths": ["@web"]},
     {"file": "tests/c-calendar-views-chromium.mjs", "seconds": 10, "paths": ["@web"]},
@@ -90,6 +91,7 @@
     {"file": "tests/u48-1-study-mapping-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/u48-2-typo-review-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/u53-course-set-change-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
+    {"file": "tests/u75-usage-reread-chromium.mjs", "seconds": 3, "paths": ["@web"]},
     {"file": "tests/web-option-c-e2e-chromium.mjs", "seconds": 158, "heavy": true, "paths": []},
     {"file": "tests/web-option-lazy-chromium.mjs", "seconds": 14, "paths": ["@web"]},
     {"file": "tests/web-performance-chromium.mjs", "seconds": 50, "paths": ["@web", "@gateway"]}
