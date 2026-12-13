@@ -38,10 +38,12 @@ export function registerDomainPaidPolicy(sql: SqlPort, owner: string, value: z.i
   sql.run("INSERT INTO domain_paid_grant VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET policy=excluded.policy", owner, policy);
 }
 const unavailable = () => new ModelFault("budget_wait", "domain funding unavailable");
-export async function paidReply<T>(run: () => Promise<T>): Promise<DomainReply<T>> {
+/** A typed reply, so a fault keeps its class across Workers RPC. Only the code crosses, never the message.
+ * An unexpected error is a refusal (`budget_wait`) unless `dispatched` says a paid call may have been sent. */
+export async function paidReply<T>(run: () => Promise<T>, dispatched: () => boolean = () => false): Promise<DomainReply<T>> {
   try { return { ok: true, value: await run() }; }
   catch (error) { return { ok: false, code: error instanceof PaidCallActive ? "paid_call_active"
-    : error instanceof ModelFault ? error.code : "budget_wait" }; }
+    : error instanceof ModelFault ? error.code : dispatched() ? "outcome_unknown" : "budget_wait" }; }
 }
 export class DomainPaidFunding {
   constructor(private readonly sql: SqlPort, private readonly env: Readonly<Record<string, string | undefined>>,
