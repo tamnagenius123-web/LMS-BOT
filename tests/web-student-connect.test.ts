@@ -1082,3 +1082,21 @@ test("a reauth round offers the handoff and shows the lease the collection alrea
   assert.match(h.boxText(), /지금은 학교 로그인 인계를 시작할 수 없어요/);
   assert.equal(h.ui.form().hidden, true);
 });
+
+// U53: the collector's refusal is a sentence written for the student (unresolved course links, a running round, an
+// unread timetable). The panel prints that sentence, not a generic "try again later" that hides why; internal codes
+// such as worker_unavailable or source_unavailable stay hidden (the tests above).
+test("a blocked collection prints the collector's own sentence, with and without a retained round", () => {
+  const told = "시간표의 1개 과목에서 정확한 학교 자료 연결을 확인하지 못했어요.";
+  const previous = { ...roundResult("collected", [{ courseKey: "수학", status: "collected" }]), sequence: 2 };
+  const withRound = collectedView(previous);
+  withRound.collection = { status: "blocked", reason: told, result: previous };
+  const shown = describeConnection(withRound, "session", named);
+  assert.equal(shown.lines[0], told);
+  assert.doesNotMatch(shown.lines.join(" "), /새 수집 결과를 확인하지 못했어요/);
+  assert.ok(shown.lines.findIndex(line => /이전에 저장된/.test(line)) > 0);
+  const first = describeConnection(view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null }, collection: { status: "blocked", reason: told } }));
+  assert.ok(first.lines.includes(told), first.lines.join(" | "));
+  assert.doesNotMatch(first.lines.join(" "), /잠시 후 다시 시도해 주세요/);
+});
