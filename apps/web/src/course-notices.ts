@@ -1,12 +1,10 @@
 import { z } from "zod";
-import { parseNoticeClassification, type NoticeCategory } from "../../../packages/contracts/src/notice-classification.js";
+import { parseNoticeClassification } from "../../../packages/contracts/src/notice-classification.js";
+import { categoryLabel } from "./live/classification-labels.js";
 
 const notice = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1), title: z.string() });
 const page = z.object({ notices: z.array(notice), cursor: z.string().min(1).nullable() });
 const detail = z.object({ title: z.string(), body: z.string(), classification: z.unknown().optional() });
-const labels: Record<NoticeCategory, string> = {
-  deadline: "마감", exam: "시험", submission: "제출", "class-cancellation": "휴강", general: "일반", unknown: "분류 미정",
-};
 
 export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch) {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
@@ -79,7 +77,7 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
           if (classification) {
             const details = el("dl");
             for (const { kind, evidence } of classification.categories) {
-              details.append(el("dt", "분류 · " + labels[kind]), el("dd", "원문 근거 “" + evidence.text + "”"));
+              details.append(el("dt", "분류 · " + categoryLabel[kind]), el("dd", "원문 근거 “" + evidence.text + "”"));
             }
             const urgent = classification.urgency.level === "explicit_urgent";
             details.append(el("dt", "긴급도 · " + (urgent ? "긴급 명시" : "명시되지 않음")));
