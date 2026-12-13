@@ -7,7 +7,7 @@ import type { AppC } from "./app.js";
 import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
-import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
+import { askNotebookQuestion, FAILED_SENTENCE, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
 import { fallbackNodes, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
 import { mountSourceDetail } from "../../memory/source-detail.js";
 import { expiredBlock } from "../../live/session-expired.js";
@@ -148,8 +148,7 @@ export function initOverlays(app: AppC) {
       return;
     }
     if (outcome.kind === "denied") { note.textContent = paletteSearchView({ phase: "done", query: q, outcome }).status; return; }
-    note.textContent = outcome.cause === "timeout" ? "응답이 늦어 답변을 멈췄어요. 다시 시도해 주세요."
-      : outcome.cause === "offline" ? "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요." : "답변을 가져오지 못했어요. 다시 시도해 주세요.";
+    note.textContent = FAILED_SENTENCE.answer[outcome.cause];
   }
   function rows(): Row[] {
     const vm = m(), go = (v: Parameters<typeof ctx.go>[0], sub?: string) => () => ctx.go(v, sub ?? null);

@@ -42,6 +42,11 @@ async function finishedTranscript(vault: VaultStore, owner: Owner, courseKey: st
     || (stored.state !== "complete" && stored.state !== "partial") || data?.status !== stored.state
     || data.itemId !== itemId || data.courseKey !== courseKey || typeof data.text !== "string" || !data.text.trim()
     || !bundle || !sameTenantRef(bundle, owner.tenantId) || bundle.artifactId !== `media-bundle/${courseKey}/${itemId}`) return null;
+  // U89 (ARCHITECTURE §4.4): only the transcript of the recording the course serves now, as the lecture row requires
+  // (student-lectures.ts): built from the bundle's current head, and that head is not a failed record. A replaced
+  // recording moves the head on, so its old words are never quoted as this lecture's.
+  const head = await vault.readHead(owner.tenantId, bundle.artifactId);
+  if (!head || head.revisionId !== bundle.revisionId || head.kind !== "MediaBundle" || head.state === "failed") return null;
   return artifactRef(stored);
 }
 
@@ -78,8 +83,10 @@ export async function roundStudyPacks(objects: ObjectStorePort, owner: Owner, re
       // A lecture item is not a study source itself; its finished transcript joins the week the item is grouped in.
       const member = observed.data.kind === "video" ? await finishedTranscript(vault, owner, courseKey, observed.data.itemId)
         : ["notice", "assignment", "material"].includes(observed.data.kind) && observed.data.body?.trim() ? artifactRef(source) : null;
-      if (!member) continue;
+      // A week holding a lecture is offered even when its transcript is not quotable (U89): a quote that dropped out
+      // rebuilds the week once, and an unchanged member set is skipped by its run key.
       if (observed.data.kind === "video") lectures.add(weekKey);
+      if (!member) continue;
       const members = groups.get(weekKey) ?? [];
       members.push(member); groups.set(weekKey, members);
     }

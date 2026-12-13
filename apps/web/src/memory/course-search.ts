@@ -26,8 +26,20 @@ export type AskOutcome = { kind: "generated"; answer: Extract<z.infer<typeof ask
       retryAfterSeconds?: number; passages: AnswerCitation[] }
   | Refusal;
 const DENIED = [401, 403, 404, 409] as const;
+type Failed = Extract<Refusal, { kind: "failed" }>;
+/** U92: one wording for a request that failed, shared by 설정's notebook search and the ⌘K palette (palette-search.ts,
+ *  overlays.ts): a lost connection and a timeout are named; anything else is a plain "could not". */
+export const FAILED_SENTENCE: Record<"search" | "prepare" | "answer", Record<Failed["cause"], string>> = (() => {
+  const offline = "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요.";
+  const plain = (could: string, late: string) => ({ server: could, invalid: could, offline, timeout: late });
+  return {
+    search: plain("검색 결과를 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 검색을 멈췄어요. 다시 시도해 주세요."),
+    prepare: plain("검색 결과를 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 색인 준비를 멈췄어요. 다시 시도해 주세요."),
+    answer: plain("답변을 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 답변을 멈췄어요. 다시 시도해 주세요."),
+  };
+})();
 /** A thrown fetch is classified, never echoed: a timeout, a lost connection, or (anything else) an unusable answer. */
-function failure(error: unknown): Refusal {
+function failure(error: unknown): Failed {
   if (error instanceof DOMException && error.name === "TimeoutError") return { kind: "failed", cause: "timeout" };
   if (error instanceof TypeError) return { kind: "failed", cause: "offline" };
   return { kind: "failed", cause: "invalid" };
@@ -332,7 +344,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         if (!current()) return;
         if (outcome.kind === "denied" && outcome.status === 401) { note.replaceChildren(expiredBlock(doc)); return; }
         if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
-        if (outcome.kind === "failed") throw new Error("answer unavailable");
+        if (outcome.kind === "failed") { note.textContent = FAILED_SENTENCE.answer[outcome.cause]; return; }
         if (outcome.kind === "passages_only") {
           // DP04.27 / U88: an own-key stop is named with its action: the key settings (the button stays off until the key
           // or its credits change), or a bounded wait that holds the button and then gives it back.
@@ -369,7 +381,9 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   async function run(preparing: boolean, requestedPage = 0) {
     clearResults();
     const query = input.value.trim();
-    if (!selected || doc.hidden || (preparing ? !semantic.checked : !query)) return;
+    if (!selected || doc.hidden || (preparing && !semantic.checked)) return;
+    // U92: a query of only spaces passes the form's required check; say so instead of clearing the results silently
+    if (!preparing && !query) { status.textContent = "검색어를 입력해 주세요."; input.focus(); return; }
     const controller = new AbortController();
     pending = controller;
     status.textContent = preparing ? "선택 자료를 준비하고 있어요…" : "검색 중…";
@@ -384,7 +398,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         if (pending !== controller) return;
         if (!res.ok) {
           if ([401, 403, 404, 409].includes(res.status)) invalidateSelection(res.status);
-          else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+          else status.textContent = FAILED_SENTENCE.prepare.server;
           return;
         }
         const body: unknown = await res.json();
@@ -398,7 +412,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         fetcher, controller.signal);
       if (pending !== controller || doc.hidden) return;
       if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
-      if (outcome.kind === "failed") { status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요."; return; }
+      if (outcome.kind === "failed") { status.textContent = FAILED_SENTENCE.search[outcome.cause]; return; }
       const page = outcome;
       for (const hit of page.matches) {
         const li = el("li"), title = el("button", hit.title || "제목 없는 자료");
@@ -429,8 +443,8 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       }
       if (page.pagination?.requiresSelectionNarrowing)
         status.textContent += " · 일치하는 자료가 많아 일부 근거만 표시했어요. 노트북의 선택 자료를 나눠 검색해 주세요.";
-    } catch {
-      if (pending === controller) status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+    } catch (error) {
+      if (pending === controller) status.textContent = FAILED_SENTENCE[preparing ? "prepare" : "search"][failure(error).cause];
     } finally {
       if (pending === controller) { pending = null; submit.disabled = prepare.disabled = !selected; }
     }

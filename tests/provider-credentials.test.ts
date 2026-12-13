@@ -15,9 +15,9 @@ const KEY_B = Buffer.alloc(32, 9).toString("base64");
 const REF: ProviderCredentialRef = { tenantId: "tenant-a", userId: "user-a", connectionId: "conn-openai-1" };
 const PAYLOADS: readonly ProviderCredentialPayload[] = [
   { kind: "openai-api-key", apiKey: "sk-synthetic-openai-0001" },
-  { kind: "anthropic-api-key", apiKey: "sk-synthetic-anthropic-0002" },
+  { kind: "anthropic-api-key", apiKey: "sk-synthetic-anthropic" },
   { kind: "openrouter-api-key", apiKey: "sk-synthetic-openrouter-0003" },
-  { kind: "ssu-baze-api-key", apiKey: "baze-synthetic-0004" },
+  { kind: "ssu-baze-api-key", apiKey: "baze-test-4" },
   { kind: "chatgpt-sign-in", accessToken: "oauth-access-synthetic-0005", refreshToken: "oauth-refresh-synthetic-0006" },
   { kind: "google-workspace", accessToken: "oauth-access-synthetic-0007", refreshToken: "oauth-refresh-synthetic-0008" },
 ];
@@ -54,7 +54,7 @@ test("rotation bumps the version: old-version reads and pre-rotation leases fail
   const s = setup();
   try {
     const first = PAYLOADS[0]!;
-    const next: ProviderCredentialPayload = { kind: "openai-api-key", apiKey: "sk-synthetic-rotated-0010" };
+    const next: ProviderCredentialPayload = { kind: "openai-api-key", apiKey: "sk-test-rotated-10" };
     assert.equal(s.vault.store(REF, first), 1);
     const staleLease = s.vault.lease(REF)!;
     assert.equal(s.vault.store(REF, next), 2);
@@ -98,7 +98,7 @@ test("a rolled-back envelope row fails against the monotonic version counter", (
   try {
     s.vault.store(REF, PAYLOADS[0]!);
     const v1 = JSON.stringify(s.vault.storedEnvelope(REF));
-    s.vault.store(REF, { kind: "openai-api-key", apiKey: "sk-synthetic-rotated-0011" });
+    s.vault.store(REF, { kind: "openai-api-key", apiKey: "sk-test-rotated-11" });
     s.sql.run("UPDATE provider_credential_secrets SET envelope = ? WHERE connection_id = ?", v1, REF.connectionId);
     assert.throws(() => s.vault.retrieve(REF),
       (e: unknown) => e instanceof CredentialVaultError && e.code === "credential_integrity");
@@ -145,7 +145,7 @@ test("payloads are typed exactly: a key in the school-password shape or for the 
       { kind: "chatgpt-sign-in", accessToken: "" },                    // empty token
       { kind: "chatgpt-sign-in", accessToken: "tok", password: "x" },  // password-shaped field
       { kind: "openai-api-key", password: "synthetic-pw" },            // school-password shape, not a provider payload
-      { kind: "openai-api-key", loginId: "20229999", apiKey: "sk-x" }, // school material keys
+      { kind: "openai-api-key", loginId: "syn-login-1", apiKey: "sk-x" }, // school material keys
       { kind: "openai-api-key", apiKey: "" },                          // empty key
       { kind: "openai-api-key", apiKey: "sk-x", extra: 1 },            // unknown key
       { kind: "unknown-kind", apiKey: "sk-x" },                        // not a connection kind

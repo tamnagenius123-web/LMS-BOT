@@ -23,7 +23,7 @@ import { ProviderCredentialVault } from "../packages/vault/src/provider-credenti
 // No live gateway call is made or claimed.
 const DAY = "2026-11-29";
 const KEY = Buffer.alloc(32, 7).toString("base64");
-const BAZE_KEY = "synthetic-baze-key-3003";
+const BAZE_KEY = "baze-test-key";
 const CHAT_MODEL = "fixture-chat-1";
 const FREE_MODEL = "fixture-free-1";
 
