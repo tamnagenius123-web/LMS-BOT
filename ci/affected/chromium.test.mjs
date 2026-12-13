@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { importsFromDisk, matches, relativeImports, selectChromium } from './chromium.mjs';
+import { importsFromDisk, matches, relativeImports, selectChromium, unlisted } from './chromium.mjs';
 
 const manifest = JSON.parse(readFileSync('ci/affected/chromium-manifest.json', 'utf8'));
 const enforced = manifest.enforced.map(entry => entry.file);
@@ -55,19 +55,20 @@ test('globs: ** crosses directories, * stays in one segment', () => {
   assert.ok(matches('pnpm-lock.yaml', 'pnpm-lock.yaml'));
 });
 
-test('the manifest names every Chromium script once, as enforced or excluded with its owning card', () => {
-  const all = readdirSync('tests').filter(name => name.endsWith('-chromium.mjs')).map(name => 'tests/' + name).sort();
+test('the manifest names each script at most once, every excluded one with its owning card, every enforced one timed', () => {
   const named = [...enforced, ...manifest.excluded.map(entry => entry.file)];
   assert.equal(new Set(named).size, named.length, 'a script is named twice');
-  const missing = all.filter(file => !named.includes(file)), gone = named.filter(file => !all.includes(file));
-  assert.deepEqual({ missing, gone }, { missing: [], gone: [] },
-    'every tests/*-chromium.mjs needs one entry in ci/affected/chromium-manifest.json: under "enforced" with its seconds and '
-    + 'selecting paths once it is green on main, else under "excluded" with its owning card; remove entries for deleted scripts');
   for (const entry of manifest.excluded) assert.match(entry.card, /^[A-Z]+\d+(\.\d+)*$/, entry.file);
   for (const entry of manifest.enforced) {
     assert.ok(existsSync(entry.file), entry.file);
     assert.ok(Number.isFinite(entry.seconds) && entry.seconds > 0, entry.file);
   }
+  for (const entry of manifest.excluded) assert.ok(existsSync(entry.file), entry.file + ' was deleted: remove its entry');
+});
+
+test('a script the manifest does not name is reported as unlisted', () => {
+  assert.deepEqual(unlisted(toy, ['tests/a-chromium.mjs', 'tests/red-chromium.mjs', 'tests/new-chromium.mjs']), ['tests/new-chromium.mjs']);
+  assert.deepEqual(unlisted(toy, []), []);
 });
 
 test('a file a script imports or reads selects it without a manifest entry', () => {

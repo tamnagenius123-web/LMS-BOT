@@ -41,6 +41,12 @@ export function selectChromium(manifest, files, importsOf = () => []) {
   return { label: scripts.length === 0 ? 'NONE' : scripts.length === all.length ? 'ALL' : 'SELECTED', scripts };
 }
 
+/** Chromium scripts in the repository that the manifest names neither as enforced nor as excluded. */
+export function unlisted(manifest, scripts) {
+  const named = new Set([...manifest.enforced, ...manifest.excluded].map(entry => entry.file));
+  return scripts.filter(file => !named.has(file));
+}
+
 /** Repository files a script imports or reads by a literal relative path (import, dynamic import, new URL). */
 export function relativeImports(file, source) {
   const dir = posix.dirname(file), found = new Set();
