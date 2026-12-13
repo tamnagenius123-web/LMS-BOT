@@ -1,4 +1,5 @@
 import { renderStudentDrafts } from "../live/study-view.js";
+import { mountNextStudy, nextStudyState } from "../live/next-study.js";
 // Wires store → state → view model → AppContext, the shared dialogs and the option host.
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
@@ -335,6 +336,15 @@ export function boot(input: BootInput): AppContext {
         if (!live || route.view !== "notes" || (route.sub !== "study" &&
           (route.sub || model.notes.defaultId || !live.snapshot().studyDrafts))) return false;
         renderStudentDrafts(host, live, announce, model.availability.study.state !== "unavailable"); return true;
+      },
+      // SK06.1: the next-study list over the overview, study drafts and applied calendar the web already reads.
+      renderNextStudy(host) {
+        if (!live) return false;
+        const s = live.snapshot();
+        if (!s.appliedCalendar) live.calendarPage?.("first");
+        const names = new Map(s.overview?.status === "ready" ? s.overview.courses.map(c => [c.id, c.name]) : []);
+        return mountNextStudy(host, nextStudyState({ overview: s.overview, drafts: s.studyDrafts, calendar: s.appliedCalendar },
+          model.clock.iso.slice(0, 10)), key => names.get(key) ?? key);
       },
       renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
       theme: resolvedTheme,

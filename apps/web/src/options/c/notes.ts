@@ -29,6 +29,7 @@ export function initNotes(app: AppC): ViewMod {
   const seenAI = new Set<string>(), streaming = new Set<string>();
   for (const p of ctx.model.proposals) for (const s of p.steps) if (s.op.op === "insert" && "block" in s.op) seenAI.add(s.op.block.id);
   const timers = new Map<string, number>();
+  let nextStudyOff: (() => void) | undefined;
 
   /** Like the trial, the notes view opens on the study draft while it still waits for the student's hold-to-confirm
    *  (V-13: only while a draft exists; with none it opens the default note). */
@@ -199,6 +200,7 @@ export function initNotes(app: AppC): ViewMod {
     must("#v-notes").innerHTML = `<div class="nt">
       <nav class="ntree" aria-label="노트 목록">${treeHTML(vm)}</nav>
       <div class="npage-wrap"><div class="cover c-${sw}"><span class="big" aria-hidden="true">${esc(big)}</span></div>
+        <div class="c-next-study" id="c-next-study"></div>
         <article class="npage" id="c-npage">
           <div class="pico c-${sw}">${esc(icon)}</div>
           <h1 class="t-page ptitle" ${p && !study ? 'contenteditable="true"' : ""} spellcheck="false" id="c-n-title">${esc(title)}</h1>
@@ -206,6 +208,8 @@ export function initNotes(app: AppC): ViewMod {
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
         </article></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
+    // SK06.1: what to study next (live only); re-mounted with every render of the notes view.
+    nextStudyOff?.(); const nextStudy = ctx.ui.renderNextStudy?.(must("#c-next-study")); nextStudyOff = nextStudy || undefined;
     if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); mountRatings(must("#c-npage")); mountStudySlides(must("#c-npage")); dirty = false; return; }
     const hold = $("#c-hold"); if (hold) bindHold(hold);
     startStreams();
