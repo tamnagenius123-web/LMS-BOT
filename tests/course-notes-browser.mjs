@@ -85,7 +85,8 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
     for (const refresh of [() => transition("pageshow"), () => retryTimetable.click()]) {
       const [failed] = await Promise.all([page.waitForResponse(overviewUrl), refresh()]);
       assert.equal(failed.status(), 503);
-      await page.getByText(/시간표를 읽지 못했어요/).waitFor();
+      // the timetable status that hosts the notes region (several option C surfaces name an unread timetable since DP04.17)
+      await page.locator("#live-course-list").getByText(/^시간표를 읽지 못했어요\./).waitFor();
       assert.equal(await region.isVisible(), false);
       assert.equal(await page.locator(".course-notes form input").inputValue(), "");
       assert.equal(await editorValue(), "");
