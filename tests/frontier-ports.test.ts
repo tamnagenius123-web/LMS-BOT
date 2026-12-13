@@ -3,7 +3,7 @@ import test from "node:test";
 import type { LaneProfile } from "../packages/contracts/src/claim-lease.js";
 import type { TaskEnvelope, TaskStage } from "../packages/contracts/src/task-envelope.js";
 import { emptyBook } from "../packages/core/src/claim-lease.js";
-import { bottleneckSignalPort, readyFrontierPort, type FrontierSnapshot } from "../packages/core/src/frontier-ports.js";
+import { nativeBottleneckSignal, nativeReadyFrontier, type FrontierSnapshot } from "../packages/core/src/harness/components.js";
 import type { BottleneckSignalPort, ReadyFrontierPort } from "../packages/core/src/harness/task-graph.js";
 import { checkpointFromEnvelope } from "../packages/core/src/task-scheduler.js";
 
@@ -24,19 +24,19 @@ const store = new Map<number, FrontierSnapshot>([[7, snapshot], [8, { ...snapsho
 const source = async (revision: number) => store.get(revision) ?? null;
 
 test("the OR05 ready-frontier port answers with the AR03 ready set for that revision", async () => {
-  const port: ReadyFrontierPort = readyFrontierPort(source);
+  const port: ReadyFrontierPort = nativeReadyFrontier(source);
   assert.equal(port.version, 1);
   assert.deepEqual(await port.frontier(7), { graphRevision: 7, ready: ["a", "e"] });
 });
 
 test("the OR05 bottleneck port ranks blocking stages by the Algorithm A tuple", async () => {
-  const port: BottleneckSignalPort = bottleneckSignalPort(source);
+  const port: BottleneckSignalPort = nativeBottleneckSignal(source);
   assert.equal(port.version, 1);
   assert.deepEqual(await port.rank({ graphRevision: 7 }), [{ stageId: "a", signalRef: "ar03-bottleneck/v1/7/a/2,2,2,2" }]);
 });
 
 test("an unknown or mismatched graph revision is refused, never answered from another revision", async () => {
-  await assert.rejects(readyFrontierPort(source).frontier(6), /no snapshot for graph revision 6/);
-  await assert.rejects(readyFrontierPort(source).frontier(8), /snapshot is for graph revision 9, not 8/);
-  await assert.rejects(bottleneckSignalPort(source).rank({ graphRevision: 8 }), /not 8/);
+  await assert.rejects(nativeReadyFrontier(source).frontier(6), /no snapshot for graph revision 6/);
+  await assert.rejects(nativeReadyFrontier(source).frontier(8), /snapshot is for graph revision 9, not 8/);
+  await assert.rejects(nativeBottleneckSignal(source).rank({ graphRevision: 8 }), /not 8/);
 });
