@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
+import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
 
 // U40 (F4-R11): the student says which course and class meeting an uploaded
 // recording belongs to. Courses and meeting days come from the student's own
@@ -50,8 +51,9 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
     if (offline()) { paint("오프라인이에요. 연결되면 다시 열어 주세요.", false); return; }
     const op = operation = new AbortController();
     paint("과목 목록을 불러오고 있어요.", false);
+    const bound = bounded(op.signal, RECORDING_LIMITS.attributeMs);
     try {
-      const response = await send("/api/student/overview", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send("/api/student/overview", { credentials: "same-origin", cache: "no-store", signal: bound.signal });
       if (op.signal.aborted) return;
       if (!response.ok) throw Error();
       const view = await response.json();
@@ -65,7 +67,8 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
       }));
       paint(courses.length ? "녹음한 수업의 과목과 날짜를 골라 주세요." : "시간표에 과목이 없어 수업을 지정할 수 없어요.",
         courses.length > 0);
-    } catch { if (!op.signal.aborted) paint("과목 목록을 불러오지 못했어요.", false); }
+    } catch { if (!op.signal.aborted) paint(bound.timedOut() ? "과목 목록 응답이 없어요. 녹음을 다시 열어 주세요." : "과목 목록을 불러오지 못했어요.", false); }
+    finally { bound.done(); }
   }
   async function attribute() {
     if (!ready()) return;
@@ -74,11 +77,12 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
     // A retry resends every segment: the route replays ones it already attributed.
     const partial = (done: number) => total > 1 && done > 0 ? ` (${total}개 구간 중 ${done}개 지정됨)` : "";
     paint("수업을 지정하고 있어요.", false);
-    let body: Reply | null = null, replayed = true, done = 0;
+    let body: Reply | null = null, replayed = true, done = 0, bound: ReturnType<typeof bounded> | undefined;
     try {
       for (const recording of targets) {
+        bound?.done(); bound = bounded(op.signal, RECORDING_LIMITS.attributeMs);
         const response = await send("/api/student/recordings/attribute", { method: "POST", credentials: "same-origin",
-          cache: "no-store", headers: { "content-type": "application/json" }, signal: op.signal,
+          cache: "no-store", headers: { "content-type": "application/json" }, signal: bound.signal,
           body: JSON.stringify({ recording, selection: { courseKey: course.value, date: date.value } }) });
         if (op.signal.aborted) return;
         body = await response.json().catch(() => null);
@@ -91,7 +95,9 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
       const periods = (body?.occurrence?.meetings ?? []).map(m => m.periodText).join(", ");
       const when = `${body?.occurrence?.date} (${(body?.occurrence?.dayOfWeek ? dayName[body.occurrence.dayOfWeek] : "")}) ${periods}`.trim();
       paint(`${name} ${when} 수업으로 ${replayed ? "이미 지정돼 있어요." : "지정했어요."}` + (total > 1 ? ` (${total}개 구간)` : ""), false);
-    } catch { if (!op.signal.aborted) paint("수업 지정을 확인하지 못했어요." + partial(done), true); }
+    } catch {
+      if (!op.signal.aborted) paint((bound?.timedOut() ? "응답이 없어 지정하지 못했어요. 다시 시도해 주세요." : "수업 지정을 확인하지 못했어요.") + partial(done), true);
+    } finally { bound?.done(); }
   }
   course.addEventListener("change", () => paint(status.textContent ?? "", true));
   date.addEventListener("change", () => paint(status.textContent ?? "", true));

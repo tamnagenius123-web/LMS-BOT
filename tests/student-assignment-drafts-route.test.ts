@@ -5,6 +5,7 @@ import { timetableOverviewPort } from "../workers/collector/src/student-timetabl
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
 import type { ModelRequest, ModelResult } from "../packages/contracts/src/model.js";
 import { sourceDetailFixture, DETAIL_BODY } from "./student-source-detail-fixture.js";
+import { asRpc } from "./secret-rpc.js";
 
 const route = "/api/student/assignment-drafts";
 async function fixture(kind: "notice" | "assignment" = "assignment") {
@@ -30,13 +31,13 @@ test("an owned assignment draft is generated once, read by hash and explicitly s
   assert.equal((await f.request(route, { ...intent, requestId: "no-funding" })).status, 503);
   const ready = t.mock.method(f.secret, "assignmentDraftReady", async () => true);
   const text = "기말고사 안내", start = DETAIL_BODY.indexOf(text);
-  const remote = t.mock.method(f.secret, "generateAssignmentDraft", async (tenant: string, user: string, req: ModelRequest): Promise<ModelResult> => {
+  const remote = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async (tenant: string, user: string, req: ModelRequest): Promise<ModelResult> => {
     assert.equal(tenant, f.owner.tenantId); assert.equal(user, f.owner.userId); assert.equal(req.task, "form-draft");
     assert.ok(f.db.sql.rows("SELECT * FROM action_audit WHERE outcome='allowed'").length);
     return { provider: "openai", model: "fixture", effort: req.effort, text: JSON.stringify({
       body: "Synthetic draft only.", evidence: [{ start, end: start + text.length, text }] }),
       receipt: { providerRequestId: "fixture", inputTokens: 10, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } };
-  });
+  }));
   const response = await f.request(route, intent); assert.equal(response.status, 200);
   const draft = await response.json();
   assert.equal(draft.body, "Synthetic draft only.");
@@ -63,10 +64,10 @@ test("an owned assignment draft is generated once, read by hash and explicitly s
 test("a binding withdrawn while the model is running cannot publish or disclose a draft", async t => {
   const f = await fixture(); t.after(f.close);
   t.mock.method(f.secret, "assignmentDraftReady", async () => true);
-  const remote = t.mock.method(f.secret, "generateAssignmentDraft", async () => {
+  const remote = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async () => {
     await f.enroll("different-section");
     return { text: JSON.stringify({ body: "private generated fixture", evidence: [{ start: 0, end: 1, text: DETAIL_BODY[0] }] }) };
-  });
+  }));
   const requestId = "interrupted";
   const denied = await f.request(route, { ...f.intent, requestId });
   assert.equal(denied.status, 404);

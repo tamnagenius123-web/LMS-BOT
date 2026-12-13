@@ -40,6 +40,14 @@ COPY packages/runtime/assets/qwen3-embedding-8b/LICENSE packages/runtime/assets/
 COPY packages/vault/src/memory-object-store.ts packages/vault/src/node-sqlite.ts packages/vault/src/sql-audit.ts \
      packages/vault/src/vault-store.ts packages/vault/src/
 
+# LV04 media host (media-host.ts): the F3 host-side media stores it composes and their runtime imports.
+COPY packages/contracts/src/model.ts packages/contracts/src/
+COPY packages/core/src/failure-diagnostic.ts packages/core/src/
+COPY packages/runtime/src/media-host.ts packages/runtime/src/part-upload.ts packages/runtime/src/
+COPY packages/vault/src/object-parts.ts packages/vault/src/publish-revision.ts packages/vault/src/
+COPY workers/media/src/capture-frames.ts workers/media/src/download.ts workers/media/src/extract-audio.ts \
+     workers/media/src/media-bytes.ts workers/media/src/
+
 # The container serves exactly one tenant for its lifetime and never switches;
 # it runs as the image's non-root node user.
 ENV LMS_CHROMIUM_BIN=/usr/bin/chromium RUNTIME_PORT=8080

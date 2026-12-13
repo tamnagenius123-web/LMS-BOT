@@ -13,6 +13,7 @@ import { encodeStudentProposalSource } from "../packages/contracts/src/student-p
 import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.js";
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
 import { sourceDetailFixture } from "./student-source-detail-fixture.js";
+import { asRpc } from "./secret-rpc.js";
 
 const tenant = "app:" + "a".repeat(32), courseKey = "test-course";
 const origin = "https://gateway.fixture.invalid", cookie = "__Host-lms-session=" + "b".repeat(43);
@@ -71,7 +72,7 @@ test("owner proposals audit before generation, replay without another call, and 
   assert.equal(missing.status, 503);
   assert.deepEqual(await missing.json(), { code: "agent_unavailable", retryable: true });
   t.mock.method(secret, "studentProposalReady", async () => true);
-  const remote = t.mock.method(secret, "generateStudentProposal", async (scope: string, user: string, req: ModelRequest): Promise<ModelResult> => {
+  const remote = t.mock.method(secret, "generateStudentProposal", asRpc(async (scope: string, user: string, req: ModelRequest): Promise<ModelResult> => {
     assert.equal(scope, tenant); assert.equal(user, tenant);
     assert.ok(f.state.sql.rows("SELECT * FROM action_audit WHERE outcome='allowed'").length);
     calls.push(req.task);
@@ -82,7 +83,7 @@ test("owner proposals audit before generation, replay without another call, and 
     return { provider: "openai", model: "fixture", effort: req.effort, text,
       receipt: { accountedUSD: 0.01, accounting: "conservative-upper-bound", providerRequestId: "fixture",
         inputTokens: 10, outputTokens: 3 } };
-  });
+  }));
   const before = await objects.list("");
   const response = await send(env, { sourceId, kind: "board-quiz" });
   assert.equal(response.status, 200);
@@ -129,10 +130,10 @@ test("generating from a collected notice requires its exact current revision and
   f.env.STUDENT_OVERVIEW = timetableOverviewPort(timetable, term);
   const secret = f.env.USER_SECRET!.get(f.env.USER_SECRET!.idFromName(await authorityName("secret", f.owner.tenantId)));
   t.mock.method(secret, "studentProposalReady", async () => true);
-  const remote = t.mock.method(secret, "generateStudentProposal", async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
+  const remote = t.mock.method(secret, "generateStudentProposal", asRpc(async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
     provider: "openai", model: "synthetic", effort: req.effort, text: JSON.stringify([{ text: "Grounded", sources: [0] }]),
     receipt: { providerRequestId: "fixture", inputTokens: 1, outputTokens: 1, accountedUSD: 0.001, accounting: "conservative-upper-bound" },
-  }));
+  })));
   const path = "/api/student/agent/proposals";
   const sourceId = encodeStudentProposalSource({ kind: "notice", ...f.source });
   const intent = { courseKey, kind: "note-summary", sourceId };

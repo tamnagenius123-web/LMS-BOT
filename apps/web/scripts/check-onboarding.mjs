@@ -1915,6 +1915,7 @@ export async function runOnboarding(env) {
   if (want("r8")) for (const o of options) {
     for (const [w, h] of [[1366, 768], [1280, 720]]) for (const path of ["connect", "main"]) await r8Gate(path, o, w, h);
     await r8Gate("connect", o, 1280, 720, true);
+    for (const [w, h] of [[1366, 768], [1280, 720]]) await r8Gate("main", o, w, h, true); // #857: reduced motion's main path
     await r8Gate("connect", o, 390, 560);
     await r8Answer("rejected", o, 360, 740);
     await r8Answer("verified", o, 390, 844);

@@ -5,6 +5,7 @@ import type { StudentCollectionAuthority } from "../../../../packages/contracts/
 import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/src/speech.js";
 import type { SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
 import { DomainPaidFunding, paidReply } from "./domain-paid-funding.js";
+import { lastReceiptRow, paidAttemptSince } from "./settled-call-cost.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
@@ -69,6 +70,7 @@ export class UserSecretAuthority {
   workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
   workspacePick(...args: Parameters<WorkspaceAuthority["workspacePick"]>) { return this.workspace.workspacePick(...args); }
+  workspaceExportSlides(...args: Parameters<WorkspaceAuthority["workspaceExportSlides"]>) { return this.workspace.workspaceExportSlides(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -125,20 +127,21 @@ export class UserSecretAuthority {
     return (await this.domainFunding(a)).ready(action);
   }
   domainGenerate(a: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest) {
-    return paidReply(async () => (await this.domainFunding(a)).generate(action, request));
+    return this.reply(a.tenantId, async () => (await this.domainFunding(a)).generate(action, request));
   }
   domainTranscribe(a: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {
-    return paidReply(async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
+    return this.reply(a.tenantId, async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
   }
-  async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
-    return this.generateStudentModel("proposal", tenantId, userId, request);
+  /** Typed replies (TF01): a thrown fault loses its code across Workers RPC, so the code travels as data. */
+  generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
+    return this.reply(tenantId, () => this.generateStudentModel("proposal", tenantId, userId, request));
   }
   async assignmentDraftReady(tenantId: string, userId: string) {
     await this.authorize(tenantId, userId);
     return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed, "assignment");
   }
-  async generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
-    return this.generateStudentModel("assignment", tenantId, userId, request);
+  generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
+    return this.reply(tenantId, () => this.generateStudentModel("assignment", tenantId, userId, request));
   }
   /** MY07.3: notebook answers on the student's own gateway key only; false sends the student the verified passages. */
   async notebookAnswerReady(tenantId: string, userId: string) {
@@ -147,7 +150,12 @@ export class UserSecretAuthority {
   }
   /** A typed reply, so budget and reauthentication refusals keep their codes across the RPC boundary. */
   generateNotebookAnswer(tenantId: string, userId: string, request: ModelRequest) {
-    return paidReply(() => this.generateStudentModel("notebook", tenantId, userId, request));
+    return this.reply(tenantId, () => this.generateStudentModel("notebook", tenantId, userId, request));
+  }
+  /** The typed reply of a paid generation; this DO's own ledger says whether an unexpected error came after dispatch. */
+  private reply<T>(owner: string, run: () => Promise<T>) {
+    const before = lastReceiptRow(this.sql, owner);
+    return paidReply(run, () => paidAttemptSince(this.sql, owner, before));
   }
   private async generateStudentModel(use: "proposal" | "assignment" | "notebook", tenantId: string, userId: string, request: ModelRequest) {
     await this.authorize(tenantId, userId);
@@ -226,7 +234,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
   | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
-  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick">;
+  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick" | "workspaceExportSlides">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };
