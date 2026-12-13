@@ -1,6 +1,6 @@
 // U59 projection, shared from packages/core since U91. Only the DOM rendering lives in the web app.
 import type { HtmlText } from "../../../../packages/core/src/html-text.js";
-export { displayQuote, displayRange, htmlText, isHtmlBody, type HtmlText, type TextLink } from "../../../../packages/core/src/html-text.js";
+export { displayQuote, displayRange, htmlText, isHtmlBody, unreadableBodyKind, type HtmlText, type TextLink } from "../../../../packages/core/src/html-text.js";
 
 /** The projected text of `view` as text nodes and safe links (new tab, no referrer or opener) inside `host`. A
  *  `mark` range (display offsets) is wrapped in <mark class="lms-mark">; the first mark element is returned. */

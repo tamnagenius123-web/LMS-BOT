@@ -26,6 +26,7 @@ const htmlItem = { ...htmlPin, title: "HTML 공지", kind: "notice", modifiedAt:
 // U91: a notice whose body is only a poster image was not judged; the row says to read it in the LMS.
 const posterItem = { artifactId: "raw/synthetic/poster", revisionId: "revision-01", title: "중간고사 포스터", kind: "notice",
   modifiedAt: "2099-01-01T03:00:00Z", classification: null, unreadable: "image" };
+const posterBody = '<p><img src="https://lms.synthetic.invalid/files/9/preview" alt="중간고사는 2099년 3월 10일"></p>';
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 try {
   for (const option of ["a", "b", "c", "d"]) {
@@ -47,6 +48,8 @@ try {
         if (url.pathname === "/api/student/course-notices" && req.postDataJSON()?.action === "read") {
           reads.push(req.postDataJSON());
           if (req.postDataJSON().artifactId === htmlPin.artifactId) return route.fulfill({ json: { ...htmlPin, title: htmlItem.title, body: htmlBody } });
+          if (req.postDataJSON().artifactId === posterItem.artifactId) return route.fulfill({ json: { artifactId: posterItem.artifactId,
+            revisionId: posterItem.revisionId, title: posterItem.title, body: posterBody, sourceUrl: "https://lms.synthetic.invalid/poster", attachmentCount: 0 } });
           if (outcome === "denied") return route.fulfill({ status: 403, json: { status: "forbidden" } });
           return route.fulfill({ json: { ...pin, title: item.title, body: outcome === "stale" ? "새 본문" : body } });
         }
@@ -111,9 +114,16 @@ try {
         const box = await poster.boundingBox();
         assert.ok(box && box.x >= 0 && box.x + box.width <= width + 0.5, `the image-only row fits ${width}px`);
         if (option === "c") await poster.screenshot({ path: (process.env.U59_SHOTS ?? "/tmp") + `/u91-poster-${width}.png` });
+        await poster.getByRole("button", { name: "본문 열기", exact: true }).click();
+        await original.getByText("본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요", { exact: true }).waitFor();
+        assert.doesNotMatch(await dialog.textContent(), /본문이 비어 있어요|2099년 3월 10일/, "never empty, and the alt text is not shown as body");
+        assert.equal(await dialog.getByRole("link", { name: "LMS에서 원문 열기 ↗", exact: true }).count(), 1);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the dialog fits " + width + "px");
+        if (option === "c") { await page.waitForTimeout(600); await page.screenshot({ path: (process.env.U59_SHOTS ?? "/tmp") + `/u91-dialog-${width}.png` }); }
+        await dialog.getByRole("button", { name: "닫기", exact: true }).click();
       }
       assert.equal(external, 0);
-      console.log(option + ": exact category and urgency spans, null label, stale and denied original; HTML original read as text with spans marked at 390 and 1440; image-only row worded at 390 and 1440");
+      console.log(option + ": exact category and urgency spans, null label, stale and denied original; HTML original read as text with spans marked at 390 and 1440; image-only row and dialog worded at 390 and 1440");
     } finally { await ctx.close(); }
   }
 } finally { await browser.close(); }
