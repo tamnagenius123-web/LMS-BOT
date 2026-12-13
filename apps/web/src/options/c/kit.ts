@@ -28,15 +28,25 @@ export function focusable(el: ParentNode): HTMLElement[] {
   return [...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
     .filter(x => !x.closest("[inert], [hidden]") && x.getClientRects().length > 0);
 }
-/** Re-renders `el` and puts focus back on the control that had it (matched by its data-* hook), so a model change
- *  never drops keyboard focus to <body>. */
+/** Re-renders `el` and puts focus back on the control that had it, so a model change never drops keyboard focus to
+ *  <body>. The control is found again by its id, else by all of its data-* / aria-label / href / role attributes,
+ *  else by its position among same-tag controls with the same text (DP04.12: matching only the first data-* attribute
+ *  lost controls without one and moved focus to a sibling that shared it). */
 export function keepFocus(el: HTMLElement, render: () => void): void {
   const a = document.activeElement;
-  const hook = a instanceof HTMLElement && el.contains(a) ? [...a.attributes].find(x => x.name.startsWith("data-")) : undefined;
+  if (!(a instanceof HTMLElement) || a === document.body || !el.contains(a)) { render(); return; }
+  const attrs = [...a.attributes].filter(x => x.name.startsWith("data-") || ["aria-label", "href", "role"].includes(x.name)).map(x => [x.name, x.value] as const);
+  const text = (a.textContent ?? "").trim(), tag = a.tagName, id = a.id;
+  const sameText = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(tag)].filter(x => (x.textContent ?? "").trim() === text);
+  const nth = sameText(el).indexOf(a);
   render();
-  if (!hook || (a as HTMLElement).isConnected) return;
-  const sel = `[${hook.name}${hook.value ? `="${CSS.escape(hook.value)}"` : ""}]`;
-  el.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+  const now = document.activeElement;
+  if (a.isConnected || (now instanceof HTMLElement && now !== document.body && el.contains(now))) return;
+  const byId = id ? document.getElementById(id) : null;
+  const byAttrs = attrs.length ? [...el.querySelectorAll<HTMLElement>(tag)].filter(x => attrs.every(([k, v]) => x.getAttribute(k) === v)) : [];
+  const same = sameText(el);
+  const target = byId && el.contains(byId) ? byId : byAttrs.length === 1 ? byAttrs[0] : same[nth] ?? byAttrs[0] ?? same[0];
+  target?.focus({ preventScroll: true });
 }
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
