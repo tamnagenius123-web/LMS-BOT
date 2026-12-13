@@ -1,4 +1,5 @@
 import { handleStudentCalendar, StudentCalendar } from "./student-calendar.js";
+import { handleAttendanceRemindersRoute } from "./attendance-reminder-wiring.js";
 import { CollectionNoticeClassification } from "./collection-notice-classification.js";
 
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
@@ -390,6 +391,8 @@ export default {
       return handleStudentRunHistory(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/attendance-reminders")
+      return handleAttendanceRemindersRoute(request, resolveBrowserEnv(env).APP_SESSIONS, env.VAULT, collectionConsumersFor(env, request)?.calendar);
     if (request.method === "POST" && url.pathname === "/api/student/calendar") {
       const ports = resolveBrowserEnv(env);
       return handleStudentCalendar(request, ports.APP_SESSIONS, collectionConsumersFor(env, request)?.calendar, env.AUDIT ?? ports.BROWSER_AUDIT);
