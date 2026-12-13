@@ -73,12 +73,12 @@ export const timetableArtifactId = (kind: "timetable" | "bindings", userId: stri
 // Exact period values come from capture (F2 source gaps), so the wording is
 // retained verbatim. It is never parsed or guessed into clock times; the only
 // clock times a meeting can carry come from a versioned, cited period table
-// below, by exact periodText match (decision row, issue #819 part B).
+// below, by exact periodText match (decision rows, issue #819 part B; U29.2).
 export interface TimetableMeeting { dayOfWeek: Weekday; periodText: string; room: string }
 
-// The school's published period -> clock-time table, as a versioned artifact.
-// "unspecified" means no official table has been cited yet: it has no entries,
-// so every meeting's clock time stays an explicit unknown (null).
+// The school's period -> clock-time table, as a versioned artifact. "published" cites the school page it was read
+// from; entries keep that page's order, which is the period order. "unspecified" means no school source has been
+// cited: it has no entries, so every meeting's clock time stays an explicit unknown (null).
 export const clockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const periodEntrySchema = z.strictObject({ periodText: z.string().min(1).max(300), start: clockTimeSchema, end: clockTimeSchema })
   .refine(entry => entry.start < entry.end, "a period must end after it starts");
@@ -97,12 +97,27 @@ export const periodTableSchema = z.discriminatedUnion("status", [
 export type PeriodTable = z.infer<typeof periodTableSchema>;
 export type PeriodTableRef = z.infer<typeof periodTableRefSchema>;
 
-// Soongsil University's class periods. No officially published period table
-// could be reached and cited yet (owner question on issue #819), so this
-// artifact is unspecified and maps nothing. Replace it with a "published"
-// version carrying the page URL and retrieval date; never guessed values.
+// Soongsil University's class periods (U29.2), from the school's own timetable: u-Saint 개인수업시간표조회
+// (WebDynpro ZCMW2102), observed 2026-12-13 (BA11, tests/fixtures/ssu-observed/usaint-timetable.html). Its column 1
+// labels each grid row 'N 교시 (HH:MM-HH:MM)'; each entry is that label verbatim, in grid order, with the clock times
+// the label states. Nothing is guessed: any other wording ('3-4' ranges, merged periods, spacing variants) maps to
+// null. Convention for the u-Saint capture (BA12.2): one meeting per grid row, with the row label verbatim as
+// periodText, so a captured meeting matches its entry exactly. The citation names the app, never a session id.
 export const SOONGSIL_PERIOD_TABLE: PeriodTable = periodTableSchema.parse({
-  status: "unspecified", version: "ssu-periods/unspecified-1", source: null, entries: [],
+  status: "published", version: "ssu-periods/usaint-zcmw2102-2026-12-13",
+  source: { url: "https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102", retrievedOn: "2026-12-13" },
+  entries: [
+    { periodText: "1 교시 (08:00-08:50)", start: "08:00", end: "08:50" },
+    { periodText: "2 교시 (09:00-10:15)", start: "09:00", end: "10:15" },
+    { periodText: "3 교시 (10:30-11:45)", start: "10:30", end: "11:45" },
+    { periodText: "4 교시 (12:00-13:15)", start: "12:00", end: "13:15" },
+    { periodText: "5 교시 (13:30-14:45)", start: "13:30", end: "14:45" },
+    { periodText: "6 교시 (15:00-16:15)", start: "15:00", end: "16:15" },
+    { periodText: "7 교시 (16:30-17:45)", start: "16:30", end: "17:45" },
+    { periodText: "8 교시 (18:00-19:15)", start: "18:00", end: "19:15" },
+    { periodText: "9 교시 (19:30-20:45)", start: "19:30", end: "20:45" },
+    { periodText: "10 교시 (21:00-22:15)", start: "21:00", end: "22:15" },
+  ],
 });
 
 /** Exact periodText match only; any other wording (spacing, ranges, merged periods) stays unknown. */
