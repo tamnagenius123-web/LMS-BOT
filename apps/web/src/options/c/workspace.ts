@@ -29,6 +29,16 @@ const REASON: Record<string, string> = {
 const blank = (): Record<WorkspaceOperation, Op> =>
   Object.fromEntries(OPERATIONS.map(o => [o, { phase: "blocked", text: "", remoteId: null }])) as Record<WorkspaceOperation, Op>;
 
+// U66: what the last Calendar export found in Google. An older receipt only says an event was written once; after the
+// student deletes it in Google that receipt is still there, so the pane words this run's answer instead.
+function exported(value: Record<string, unknown>): Op {
+  const remoteId = typeof value.remoteEventId === "string" ? value.remoteEventId : null;
+  if (value.present !== true) return { phase: "failed", text: "Google 캘린더에 넣지 못했어요. 캘린더를 확인한 뒤 다시 시도해 주세요.", remoteId: null };
+  const text = value.action === "unchanged" ? "이미 Google 캘린더에 있어요. 다시 넣지 않았어요."
+    : value.action === "create" ? "Google 캘린더에 넣었어요." : "Google 캘린더에 다시 넣었어요.";
+  return { phase: "done", text, remoteId };
+}
+
 function fromServer(s: WorkspaceOperationStatus): Op {
   if (s.status === "verified") return { phase: "done", text: REASON.receipt!, remoteId: s.remoteId };
   const ready = s.reason === "no_receipt" || (s.status === "synthetic");
@@ -43,6 +53,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
   let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
   let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
+  let exportSaid: Op | null = null; // this pane's last Calendar export answer; it outranks an older receipt
   const loadPickers = () => {
     threads = folders = recordings = undefined;
     void pickThreads(o.fetcher).then(r => { threads = r; render(); });
@@ -170,6 +181,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const local = ops;
     ops = next.status === "ready" ? Object.fromEntries(next.value.operations.map(s => {
       const prev = local[s.operation], server = fromServer(s);
+      if (s.operation === "calendarCreate" && exportSaid && server.phase !== "blocked") return [s.operation, exportSaid];
       // a failure stays visible until the next run; the server's record wins otherwise
       return [s.operation, prev.phase === "failed" && server.phase !== "done" ? prev : server];
     })) as Record<WorkspaceOperation, Op> : blank();
@@ -191,7 +203,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       : op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
         citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) }
       : { eventKey: data.eventKey };
-    if (op === "calendarCreate") confirmed = false;
+    if (op === "calendarCreate") { confirmed = false; exportSaid = null; }
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
@@ -200,6 +212,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
         if (result.unknown) void refresh(); // the server's record decides whether it happened after all
         return;
       }
+      if (op === "calendarCreate") exportSaid = exported(result.value);
       if (op === "gmailRead") {
         const messages = (result.value.messages as Source[] | undefined) ?? [];
         thread = { threadId: String(result.value.threadId), messages };
