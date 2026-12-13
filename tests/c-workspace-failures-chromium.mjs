@@ -128,7 +128,7 @@ try {
       const before = reads();
       t.net.fail(["/api/student/workspace/proof/professor-draft"], "timeout");
       await draft.getByRole("button", { name: "초안 만들기" }).click();
-      await draft.getByText("응답을 받지 못해 Google에서 실행됐는지 알 수 없어요. 기록된 상태를 다시 읽었어요.").waitFor();
+      await draft.getByText("응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요.").waitFor(); // U67
       for (let i = 0; i < 40 && reads() <= before; i++) await t.page.waitForTimeout(100); // let the re-read land
       assert.ok(reads() > before, at("the recorded status is re-read after an unknown outcome"));
       // A read that gets no answer is safe to repeat and says so.
