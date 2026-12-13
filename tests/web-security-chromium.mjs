@@ -75,6 +75,14 @@ try {
     const violations = () => page.evaluate(() => window.__csp.slice());
     const shot = name => page.screenshot({ path: join(out, `c-${width}-${name}.png`) });
     const settle = () => page.waitForTimeout(400);
+    // DP04.54: an overlay closed from its own UI pops its history entry (core/back.ts, DP04.17). That Back step lands
+    // asynchronously, and a navigation started before it lands is cancelled by it (net::ERR_ABORTED). So a close that
+    // is followed by a navigation waits for that step: the popstate the product promises, not a timer.
+    const closesWithBack = async close => {
+      await page.evaluate(() => { window.__backLanded = false; addEventListener("popstate", () => { window.__backLanded = true; }, { once: true }); });
+      await close();
+      await page.waitForFunction(() => window.__backLanded === true);
+    };
 
     // the onboarding stage on a first visit (a verified live student never sees it, rule K2, so the preview shows it
     // under the same document and headers), then leave it and continue live
@@ -96,7 +104,7 @@ try {
     }
     await page.click("[data-check-hit]");
     await page.locator("#lms-connections-dialog[open]").waitFor(); await shot("dialog");
-    await page.keyboard.press("Escape");
+    await closesWithBack(() => page.keyboard.press("Escape"));
     await page.goto(origin + "/?ui=c&onboarding=0");
     await page.waitForFunction(() => (document.querySelector("#app")?.childElementCount ?? 0) > 0); await settle();
     // every option C view
@@ -106,7 +114,7 @@ try {
     // the command palette and the connections dialog
     await page.evaluate(() => { location.hash = "#today"; }); await settle();
     await page.keyboard.press("Control+k"); await page.locator("#c-cmdk:not([hidden])").waitFor(); await shot("palette");
-    await page.keyboard.press("Escape");
+    await closesWithBack(() => page.keyboard.press("Escape"));
     // a live recording start (fake microphone), then stop
     await page.evaluate(() => { location.hash = "#settings"; }); await settle();
     const recording = page.locator("[data-live-recording]");

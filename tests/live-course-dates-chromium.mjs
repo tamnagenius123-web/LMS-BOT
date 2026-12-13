@@ -39,7 +39,11 @@ async function run(browser, width, plan = {}) {
     try {
       await sleep(step.delay ?? 0);
       if (step.status) return await route.fulfill({ status: step.status, json: { status: "unavailable", detail: "LEAK-app:tenant-9f2" } });
-      return await route.fulfill({ json: datePage(body.courseKey, body.cursor) });
+      const json = datePage(body.courseKey, body.cursor);
+      // U57: the gateway sends a source the school deleted with no dates and no LMS deadline.
+      if (step.removed && !body.cursor) json.sources.push({ artifactId: `gone-${body.courseKey}`, revisionId: "1", kind: "assignment",
+        title: "합성 날짜 삭제됨", dates: [], removed: true });
+      return await route.fulfill({ json });
     } catch { /* the page already aborted this read */ } finally { inFlight--; }
   });
   const page = await context.newPage(), errors = [], aborted = [];
@@ -59,6 +63,7 @@ async function run(browser, width, plan = {}) {
   assert.ok(!leaked(text), "no raw error body reaches the page");
   return {
     rows: text.split("\n").filter(l => /합성 날짜 \d/.test(l)),
+    removedShown: text.includes("합성 날짜 삭제됨"),
     partial: text.includes("일부 과목의 본문을 읽지 못해"),
     reads, maxInFlight, aborted,
   };
@@ -87,6 +92,10 @@ try {
     assert.deepEqual(fatal.rows, [], "no partial list is presented as the dates");
     // A and C were still out when B failed: the page aborts them. (B's own unread 503 body is cancelled by the same abort.)
     assert.ok([A, C].every(k => fatal.aborted.includes(k)), "the other in-flight reads were aborted by the page");
+    // U57: a deleted source in the answer proposes nothing and never costs the calendar its other dates.
+    const removed = await run(browser, width, { [A]: { removed: true } });
+    assert.deepEqual(removed.rows, base.rows, "a removed source leaves every other row in place");
+    assert.equal(removed.partial, false); assert.equal(removed.removedShown, false, "the deleted source is not proposed");
     console.log(`ok ${width}: ${base.rows.length} rows; reordered identical; refused keeps ${refused.rows.length}; fatal aborts ${fatal.aborted.length}`);
   }
   console.log("PASS course dates: concurrent reads, same rows whatever answer order, refused named, fatal aborts others, at 1440 and 390.");

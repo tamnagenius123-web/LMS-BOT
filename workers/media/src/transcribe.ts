@@ -92,7 +92,7 @@ export class MediaTranscribeStore {
     let accountedUSD = 0;
     let dispatched = false;
     let failures = 0; // consecutive failed dispatches in this pass
-    let stop: { status: "waiting_budget" | "waiting_paid_call" | "partial"; reason: string } | null = null;
+    let stop: { status: "waiting_budget" | "waiting_paid_call" | "reauth_required" | "partial"; reason: string } | null = null;
     const terminal = new Set<number>(); // U60: chunks whose empty-transcript attempts are used up
     const chunks = [...detail.audio.chunks].sort((a, b) => a.index - b.index);
     for (const chunkRef of chunks) {
@@ -138,9 +138,9 @@ export class MediaTranscribeStore {
         }
         push(chunkRef.index, "failed", null, null, reason);
         failures += 1;
-        // Invalid credentials are not an availability failure (DESIGN §7.3): stop at once.
+        // Invalid credentials are not an availability failure (DESIGN §7.3): stop at once, as its own outcome (U62).
         if (error instanceof ModelFault && error.code === "reauth_required")
-          stop = { status: "partial", reason };
+          stop = { status: "reauth_required", reason };
         else if (failures > FAILURE_BACKOFF_MS.length)
           stop = { status: "partial", reason: "provider_failed: consecutive chunk failures; follow the existing retry policy." };
         continue;

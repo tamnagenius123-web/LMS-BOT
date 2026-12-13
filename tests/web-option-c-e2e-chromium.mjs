@@ -458,10 +458,19 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.ok(await open.evaluate(el => el === document.activeElement), "closing returns focus to the block's 원문 보기");
     });
     // U78: the transcript-citing 교수 해석 is proven after the lecture comparison step below, once the lecture is transcribed.
-    await target("n/a: the study Worker refuses evidence-less blocks", "study draft: a block without evidence is labelled 생성된 해설 · 근거 없음", async () => {
-      // workers/study/src/build-page.ts parseUnit fails a unit whose block has no evidence, so a built draft never carries
-      // one; the label is proven over a fixture draft in c-study-unit-chromium.
-      assert.ok(await draftCard(STUDY_TITLE).getByText("생성된 해설 · 근거 없음").count() > 0, "no evidence-less block in a built draft");
+    // DP04.55 (005 F5-R1, F5-R7): only evidence-backed blocks exist. The study Worker refuses a unit whose block has no
+    // evidence (tests/study-page-grounding.test.ts), and nothing on either round-built draft is shown without its source.
+    await must("study draft (DP04.55): no block without evidence reaches the page; every block opens its 원문 and none reads 근거 없음", async () => {
+      for (const title of [STUDY_TITLE, OTHER_STUDY_TITLE]) {
+        const card = draftCard(title);
+        await card.getByRole("heading", { name: "합성 단원" }).waitFor();
+        const blocks = card.locator("[data-study-block]");
+        assert.ok(await blocks.count() >= 1, `${title} has blocks`);
+        const unsourced = await blocks.evaluateAll(nodes => nodes.filter(n => !n.querySelector("button[aria-label$='원문 보기']")
+          && !/교재 p\.\d+/.test(n.textContent ?? "")).map(n => n.textContent));
+        assert.deepEqual(unsourced, [], `every block of ${title} links its source`);
+        assert.equal(await card.getByText("근거 없음").count(), 0, `${title} shows no evidence-less label`);
+      }
     });
     // DP04.47 (U51.2 on the journey's own draft): the round's unit carries F5-R4 markers; each is placed in the body with its
     // label in words, the exam point has its margin note, the legend names the kinds, and the list opens each one's 원문.
