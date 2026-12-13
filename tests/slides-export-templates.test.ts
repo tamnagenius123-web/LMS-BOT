@@ -77,3 +77,37 @@ for (const id of ["bold-title", "dark-keynote"]) test(`${id}: the plan applied t
   const failed = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(lossy.fetch) }, plan);
   assert.deepEqual(failed.readback, { result: "FAILED", mismatches: ["e_cover_title text differs"] });
 });
+
+// SK03.15b: card-grid card bullets. Each cited point is its own card on the CARD_CSS lattice (3 across, 2×2 for four;
+// 24px gutters, rows half the slot less a gutter), a rounded rectangle with the card fill and a 1px border role, holding a
+// text box inset by the 24px card padding. Slides cannot set the corner radius or grow a card with its text: both are losses.
+test("card-grid: each bullet becomes a filled, outlined card with its text and citations, and the gaps are named losses", async () => {
+  const deck = await courseDeck("card-grid"), plan = planSlidesExport(deck, tokens), colors = tokens.modes.paper.slides.colors;
+  assertNoSilentDrop(deck, plan);
+  assert.deepEqual(plan.ledger.map(e => e.element).sort(), deckElements(deck).sort());
+  const content = deck.slides.find(s => s.type === "content")!;
+  const slot = reportSlots(content, deck).find(s => s.kind === "bullets")!;
+  assert.ok(slot.kind === "bullets" && slot.card);
+  if (slot.kind !== "bullets") return;
+  const columns = slot.bullets.length === 4 ? 2 : 3, w = (1152 - (columns - 1) * 24) / columns, h = (472 - 24) / 2;
+  slot.bullets.forEach((b, i) => {
+    const card = plan.requests.find(r => op(r) === "createShape" && body(r).objectId === `e_${content.id}_bullets_c${i}`)!;
+    assert.equal(body(card).shapeType, "ROUND_RECTANGLE");
+    const t = body(card).elementProperties.transform;
+    assert.deepEqual([t.translateX, t.translateY], [64 + (i % columns) * (w + 24), 176 + Math.floor(i / columns) * (h + 24)].map(px => Math.round(px * 7143.75)));
+    const fill = plan.requests.find(r => op(r) === "updateShapeProperties" && body(r).objectId === `e_${content.id}_bullets_c${i}`)!;
+    assert.equal(hex(body(fill).shapeProperties.shapeBackgroundFill.solidFill.color), colors["surface-1"]);
+    assert.equal(hex(body(fill).shapeProperties.outline.outlineFill.solidFill.color), colors["hairline"]);
+    const text = plan.requests.filter(r => op(r) === "insertText" && body(r).objectId === `e_${content.id}_bullets_t${i}`).map(r => body(r).text).join("");
+    assert.equal(text, b.text + b.sources.map(k => `[${k.slice(1)}]`).join(""));
+  });
+  const codes = (element: string) => plan.ledger.find(e => e.element === element)!.losses;
+  assert.ok(codes(`${content.id}.bullets`).includes("card-height-fixed"));
+  assert.ok(codes(`${content.id}.bullets[0]`).includes("card-radius-approximated"));
+  assert.ok(!codes(`${content.id}.bullets[0]`).includes("bullet-marker-as-text"), "cards carry no '–' marker");
+  const workspace = { leaseAccessToken: async () => ({ accessToken: "synthetic-access" }) } as unknown as WorkspaceConnectionService;
+  const receipt = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(fakeSlides().fetch) }, plan);
+  assert.deepEqual(receipt.readback, { result: "PASSED", mismatches: [] });
+  assert.deepEqual(SLIDE_TEMPLATES["card-grid"]!.exportClaims.find(c => c.target === "slides")!.synthetic,
+    { result: "PASSED", ref: "tests/slides-export-templates.test.ts" });
+});
