@@ -1,0 +1,1 @@
+2026-12-01 13:26 KST	r3에서는 게이트 안에서 구역의 미연결 소개 줄('LMS 계정을 연결하면 시간표 수집을 시작할 수 있어요')을 숨기지 않는다(D7 보류)	구역은 모든 상태를 상태 표시 없는 <p>로 그려 CSS로 미연결만 고를 안정 셀렉터가 없었다. 구역 마크업 변경은 별도 결정으로 다룬다	claude (UI lane)	07151c55 (r3 lane D, 보류 근거); apps/web/src/student-connect.ts describeConnection 228-235, render 365-378

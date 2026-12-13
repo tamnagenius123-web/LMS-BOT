@@ -53,6 +53,9 @@ export class WorkspaceConnectionService {
     sql.run(`CREATE TABLE IF NOT EXISTS workspace_consents (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, consent_id TEXT NOT NULL,
       metadata TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id, consent_id))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS workspace_connection_epochs (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, user_id))`);
   }
 
   beginConnect(requestedScopes: readonly WorkspaceScope[]): BeginConnectResult {
@@ -67,7 +70,7 @@ export class WorkspaceConnectionService {
     };
     this.sql.run(`INSERT INTO workspace_consents(tenant_id, user_id, consent_id, metadata) VALUES(?,?,?,?)
       ON CONFLICT(tenant_id, user_id, consent_id) DO UPDATE SET metadata = excluded.metadata`,
-      this.tenantId, this.userId, consent.consentId, JSON.stringify(consent));
+      this.tenantId, this.userId, consent.consentId, JSON.stringify({ ...consent, authorityEpoch: this.authorityEpoch() }));
     return { consent, scopeUris: scopes.map(s => WORKSPACE_SCOPE_URIS[s]) };
   }
 
@@ -77,6 +80,10 @@ export class WorkspaceConnectionService {
       throw new WorkspaceConnectionRefusal("consent_not_found", `no pending consent ${consentId} for this tenant/user`);
     if (state !== consent.state)
       throw new WorkspaceConnectionRefusal("consent_state_mismatch", "the callback state does not match the issued consent nonce");
+    const epoch = consent.authorityEpoch;
+    if (epoch === undefined)
+      throw new WorkspaceConnectionRefusal("consent_not_found", "legacy consent cannot prove current authority; start a fresh consent");
+    this.assertAuthority(epoch);
     this.sql.run("DELETE FROM workspace_consents WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
       this.tenantId, this.userId, consentId);
     const grant = await this.deps.oauth.exchangeCode(code);
@@ -92,13 +99,17 @@ export class WorkspaceConnectionService {
       kind: "google-workspace", accessToken: grant.accessToken,
       ...(grant.refreshToken !== undefined ? { refreshToken: grant.refreshToken } : {}),
     };
-    const credentialVersion = this.deps.credentials.store(this.ref(), payload);
-    const now = this.now();
-    return this.saveRecord({
-      connectionId: GOOGLE_WORKSPACE_CONNECTION_ID, tenantId: this.tenantId, userId: this.userId,
-      status: "active", grantedScopes: WORKSPACE_SCOPES.filter(s => granted.includes(s)),
-      credentialVersion, accessTokenExpiresAt: now + grant.expiresInSec * 1000,
-      consentedAt: now, updatedAt: now,
+    return this.sql.transaction(() => {
+      this.assertAuthority(epoch);
+      this.advanceAuthority();
+      const credentialVersion = this.deps.credentials.store(this.ref(), payload);
+      const now = this.now();
+      return this.saveRecord({
+        connectionId: GOOGLE_WORKSPACE_CONNECTION_ID, tenantId: this.tenantId, userId: this.userId,
+        status: "active", grantedScopes: WORKSPACE_SCOPES.filter(s => granted.includes(s)),
+        credentialVersion, accessTokenExpiresAt: now + grant.expiresInSec * 1000,
+        consentedAt: now, updatedAt: now,
+      });
     });
   }
 
@@ -115,6 +126,7 @@ export class WorkspaceConnectionService {
   }
 
   async leaseAccessToken(scope: WorkspaceScope): Promise<AccessTokenLease> {
+    const epoch = this.authorityEpoch();
     const record = this.mustLoad();
     if (record.status === "disabled")
       throw new WorkspaceConnectionRefusal("connection_not_active", "the workspace connection has been revoked");
@@ -134,33 +146,66 @@ export class WorkspaceConnectionService {
     try {
       grant = await this.deps.oauth.refresh(payload.refreshToken);
     } catch {
-      this.saveRecord({ ...record, status: "reauth_required", updatedAt: this.now() });
+      this.sql.transaction(() => {
+        this.assertAuthority(epoch, record.credentialVersion);
+        this.saveRecord({ ...record, status: "reauth_required", updatedAt: this.now() });
+      });
       throw new WorkspaceConnectionRefusal("reauth_required", "the refresh grant was rejected; a new consent is required");
     }
     const next: GoogleOAuthPayload = {
       kind: "google-workspace", accessToken: grant.accessToken,
       refreshToken: grant.refreshToken ?? payload.refreshToken,
     };
-    const credentialVersion = this.deps.credentials.store(this.ref(), next);
-    const expiresAt = this.now() + grant.expiresInSec * 1000;
-    this.saveRecord({ ...record, credentialVersion, accessTokenExpiresAt: expiresAt, updatedAt: this.now() });
-    return { accessToken: grant.accessToken, credentialVersion, expiresAt };
+    return this.sql.transaction(() => {
+      this.assertAuthority(epoch, record.credentialVersion);
+      const credentialVersion = this.deps.credentials.store(this.ref(), next);
+      const expiresAt = this.now() + grant.expiresInSec * 1000;
+      this.saveRecord({ ...record, credentialVersion, accessTokenExpiresAt: expiresAt, updatedAt: this.now() });
+      return { accessToken: grant.accessToken, credentialVersion, expiresAt };
+    });
   }
 
   async revoke(): Promise<WorkspaceRevokeOutput> {
-    const record = this.loadRecord();
-    if (!record || record.status === "disabled") return { status: "absent" };
-    let payload: ProviderCredentialPayload | null = null;
-    try { payload = this.deps.credentials.retrieve(this.ref()); } catch { payload = null; }
-    if (payload && payload.kind === "google-workspace") {
-      try { await this.deps.oauth.revoke(payload.accessToken); } catch { /* local revocation proceeds */ }
-    }
-    this.deps.credentials.revoke(this.ref());
-    this.saveRecord({
-      ...record, status: "disabled", grantedScopes: [], credentialVersion: 0,
-      accessTokenExpiresAt: null, updatedAt: this.now(),
+    const { accessToken, status } = this.sql.transaction(() => {
+      const record = this.loadRecord();
+      let payload: ProviderCredentialPayload | null = null;
+      try { payload = this.deps.credentials.retrieve(this.ref()); } catch { payload = null; }
+      // Keep the fence after deletion: vault versions restart at one on reconnect.
+      this.advanceAuthority();
+      this.sql.run("DELETE FROM workspace_consents WHERE tenant_id = ? AND user_id = ?", this.tenantId, this.userId);
+      this.deps.credentials.revoke(this.ref());
+      if (record) this.saveRecord({
+        ...record, status: "disabled", grantedScopes: [], credentialVersion: 0,
+        accessTokenExpiresAt: null, updatedAt: this.now(),
+      });
+      return {
+        accessToken: payload?.kind === "google-workspace" ? payload.accessToken : null,
+        status: !record || record.status === "disabled" ? "absent" as const : "revoked" as const,
+      };
     });
-    return { status: "revoked" };
+    if (accessToken) {
+      try { await this.deps.oauth.revoke(accessToken); } catch { /* already revoked locally */ }
+    }
+    return { status };
+  }
+
+  private authorityEpoch(): number {
+    this.sql.run("INSERT OR IGNORE INTO workspace_connection_epochs VALUES (?, ?, 0)", this.tenantId, this.userId);
+    return Number(this.sql.rows("SELECT epoch FROM workspace_connection_epochs WHERE tenant_id = ? AND user_id = ?",
+      this.tenantId, this.userId)[0]!.epoch);
+  }
+
+  private advanceAuthority(): void {
+    this.authorityEpoch();
+    this.sql.run("UPDATE workspace_connection_epochs SET epoch = epoch + 1 WHERE tenant_id = ? AND user_id = ?",
+      this.tenantId, this.userId);
+  }
+
+  private assertAuthority(epoch: number, credentialVersion?: number): void {
+    const current = credentialVersion === undefined ? null : this.loadRecord();
+    if (this.authorityEpoch() !== epoch || (credentialVersion !== undefined &&
+        (current?.status !== "active" || current.credentialVersion !== credentialVersion)))
+      throw new WorkspaceConnectionRefusal("connection_not_active", "workspace authority changed while OAuth was pending");
   }
 
   private ref() {
@@ -207,10 +252,10 @@ export class WorkspaceConnectionService {
     return record;
   }
 
-  private loadConsent(consentId: string): WorkspaceConsent | null {
+  private loadConsent(consentId: string): (WorkspaceConsent & { authorityEpoch?: number }) | null {
     const rows = this.sql.rows(
       "SELECT metadata FROM workspace_consents WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
       this.tenantId, this.userId, consentId);
-    return rows.length ? JSON.parse(String(rows[0]!.metadata)) as WorkspaceConsent : null;
+    return rows.length ? JSON.parse(String(rows[0]!.metadata)) as WorkspaceConsent & { authorityEpoch?: number } : null;
   }
 }

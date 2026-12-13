@@ -7,13 +7,15 @@ import { canonicalJson, sha256Hex } from "./util.js";
 // consulted ONLY for the five residual ambiguity classes, behind the
 // deterministic guards, and only through the repository's existing
 // decide() facade — never a chat model, never a raw provider call.
-// Owner decision D4 caps tracker Decider spend at US$1/month inside
-// the existing US$20 ceiling, and disables the Decider when the cap
-// cannot be verified. In tools/ there is no credential flow, so the
-// normal state here is a NOT_RUN receipt: the deterministic core runs
-// in full, and the residual question is handed to a human unchanged.
+// The owner set the orchestration layer's paid budget to US$3 in total,
+// with no reset (2026-11-30; supersedes D4's US$1/month sub-cap), and the
+// Decider stays disabled when the spend to date cannot be verified. The
+// live port is wired only by the CLI `consult` command when the parameter
+// manifest says live (see decider-openrouter.ts, spend-ledger.ts);
+// otherwise the result is a NOT_RUN receipt and the residual question is
+// handed to a human unchanged.
 
-export const TRACKER_DECIDER_MONTHLY_SUBCAP_USD = 1;
+export const TRACKER_DECIDER_TOTAL_CAP_USD = 3;
 
 export type ResidualClass =
   | "collaborator_ranking"
@@ -40,9 +42,9 @@ export interface DeciderDeps {
   readonly port: DecisionPort | null;
   /** Paid meter over the shared counter; required for any live call. */
   readonly meter: PaidMeter | null;
-  /** Caller-supplied month-to-date tracker Decider spend (USD). The
-   * adapter cannot verify the cap without this figure (D4). */
-  readonly monthToDateUSD: number | null;
+  /** Total orchestration spend to date (USD, settled + exposure) from the
+   * spend ledger. The adapter cannot verify the cap without it. */
+  readonly spentToDateUSD: number | null;
   readonly currentSnapshotHash: string;
 }
 
@@ -57,18 +59,18 @@ export async function consultDecider(packet: ResidualPacket, deps: DeciderDeps):
   if (port === null) {
     return { status: "not_run", reason: "decider_unconfigured", receipt: `decider-not-run:${packetHash}:unconfigured` };
   }
-  // Guard 3 (D4): the monthly sub-cap must be verifiable, and the
-  // call must be metered; otherwise the Decider stays disabled.
+  // Guard 3: the total cap must be verifiable, and the call must be
+  // metered; otherwise the Decider stays disabled.
   const meter = deps.meter;
-  if (meter === null || deps.monthToDateUSD === null) {
+  if (meter === null || deps.spentToDateUSD === null) {
     return { status: "not_run", reason: "cap_unverifiable", receipt: `decider-not-run:${packetHash}:cap-unverifiable` };
   }
-  const remaining = TRACKER_DECIDER_MONTHLY_SUBCAP_USD - deps.monthToDateUSD;
+  const remaining = TRACKER_DECIDER_TOTAL_CAP_USD - deps.spentToDateUSD;
   if (remaining <= 0) {
     return { status: "abstained", reason: "DECIDER_BUDGET_EXHAUSTED", receipt: `decider-abstain:${packetHash}:budget` };
   }
-  // The port is wrapped in the shared paid meter with the remaining
-  // sub-cap as the bound, so the spend is reserved before the call
+  // The port is wrapped in the paid meter with the remaining cap as
+  // the bound, so the spend is reserved before the call
   // and accounted from the decision's own receipt.
   const meteredPort: DecisionPort = {
     choose: (request) =>

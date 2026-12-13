@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   acceptProposal, applyBoardOp, applyNoteOp, buildProposal, createActions, freeSlots, initialState, invertBoardOp, invertNoteOp,
-  rejectProposal, resolveOption, resolveRoute, undoTurn, type Effects,
+  LIVE_BOARD, liveInitialState, rejectProposal, resolveOption, resolveRoute, routeHash, undoTurn, VIEW_IDS, type Effects,
 } from "../apps/web/src/core/actions.js";
 import { demoFixtures as f } from "../apps/web/src/core/fixtures.js";
 import { SPRING, STAGGER, spring } from "../apps/web/src/core/motion.js";
-import type { AppState, Block, BoardOp, NoteOp, Scope } from "../apps/web/src/core/types.js";
+import type { AppState, Block, BoardOp, NoteOp, Scope, StudyState, ViewId } from "../apps/web/src/core/types.js";
 
 test("option resolution: ?ui wins, then the stored choice, then the default", () => {
   assert.equal(resolveOption("?ui=c", "b"), "c");
@@ -102,16 +102,17 @@ test("agent proposals: accept all, one by one, reject, and undo a whole turn", (
   assert.ok((ai.sourceIds ?? []).length > 0, "an AI block keeps its evidence");
 });
 
-function harness(extra: Partial<AppState> = {}) {
-  let state: AppState = { ...initialState(f), ...extra };
-  const log: Scope[][] = [], timers: (() => void)[] = [], said: string[] = [];
+function harness(extra: Partial<AppState> = {}, opts: { live?: boolean; study?: StudyState } = {}) {
+  let state: AppState = { ...(opts.live ? liveInitialState() : initialState(f)), ...extra };
+  const log: Scope[][] = [], timers: (() => void)[] = [], said: string[] = [], went: ViewId[] = [];
   const fx: Effects = {
     openAddMaterial() {}, openMaterial() {}, openSource() {}, announce: m => said.push(m), confirm: () => true,
     later: (_ms, run) => timers.push(run), reducedMotion: () => false, setReviewUrl() {}, newId: () => "id1",
-    persistRecord: () => true, removeRecord: () => true,
+    persistRecord: () => true, removeRecord: () => true, navigate: v => went.push(v),
   };
-  const actions = createActions({ get state() { return state; }, fixtures: f, commit: (n, scopes) => { state = n; log.push(scopes); }, clock: () => "09:41" }, fx);
-  return { actions, get state() { return state; }, log, timers, said };
+  const actions = createActions({ get state() { return state; }, fixtures: opts.live ? null : f, commit: (n, scopes) => { state = n; log.push(scopes); },
+    clock: () => "09:41", studyState: () => opts.study ?? (opts.live ? "none" : "draft") }, fx);
+  return { actions, get state() { return state; }, log, timers, said, went };
 }
 
 test("inbox triage places a card in the first free slot, clips into the course note, and records the verb", () => {
@@ -195,4 +196,69 @@ test("undo inside an open proposal: the next accepted step is its own turn, undo
   assert.ok(again, "Ctrl+Z after the second ✓ undoes it");
   assert.deepEqual(again!.board, s0.board, "undo restores exactly");
   assert.equal(again!.proposals[0]?.steps.filter(x => x.status === "pending").length, p.steps.length - 2, "the rest of the proposal stays open");
+});
+
+test("settings is a route: #settings resolves, ctx.go accepts it, unknown hashes still fall back to today", () => {
+  assert.ok(VIEW_IDS.includes("settings"));
+  assert.deepEqual(resolveRoute("#settings"), { view: "settings", sub: null });
+  assert.deepEqual(resolveRoute(""), { view: "today", sub: null });
+});
+
+test("a real course id ('2026-2:CSE2010:01') is one route sub: raw, percent-encoded and ctx.go's hash all resolve to it", () => {
+  const id = "2026-2:CSE2010:01";
+  assert.deepEqual(resolveRoute(`#courses/${id}`), { view: "courses", sub: id }, "raw ':' stays inside the sub");
+  assert.deepEqual(resolveRoute(`#courses/${encodeURIComponent(id)}`), { view: "courses", sub: id }, "percent-encoded sub is decoded once");
+  assert.equal(routeHash("courses", id), `#courses/${encodeURIComponent(id)}`);
+  assert.deepEqual(resolveRoute(routeHash("courses", id)), { view: "courses", sub: id }, "go → hash → route round-trips");
+  assert.deepEqual(resolveRoute(routeHash("notes", "mat-7f")), { view: "notes", sub: "mat-7f" });
+  assert.equal(routeHash("calendar", null), "#calendar");
+  assert.deepEqual(resolveRoute("#calendar/plan"), { view: "calendar", sub: "plan" });
+  assert.deepEqual(resolveRoute("#notes:lec13"), { view: "notes", sub: "lec13" }, "the old ':' separator still works");
+  assert.deepEqual(resolveRoute("#courses/%E0%A4%A"), { view: "courses", sub: "%E0%A4%A" }, "a malformed escape is kept, not thrown");
+});
+
+test("V-13: study.confirm refuses while core says no draft exists, even with the right hash", () => {
+  const none = harness({}, { study: "none" });
+  assert.equal(none.actions.study.confirm(f.study.draftHash), false);
+  assert.equal(none.state.study.confirmedHash, null);
+  assert.equal(none.log.length, 0, "nothing committed");
+  const draft = harness({}, { study: "draft" });
+  assert.equal(draft.actions.study.confirm(f.study.draftHash), true);
+});
+
+test("passing on a suggestion is durable state: idempotent, scoped to agent", () => {
+  const h = harness();
+  h.actions.agent.pass("d.ghost-hint");
+  h.actions.agent.pass("d.ghost-hint");
+  assert.deepEqual(h.state.passed, ["d.ghost-hint"]);
+  assert.deepEqual(h.log, [["agent"]]);
+});
+
+test("live actions never fake the scripted story: no proposal, no resume, no retry; they go to settings or say what is not connected", () => {
+  const h = harness({}, { live: true });
+  assert.equal(h.actions.agent.propose({ kind: "board-arrange" }), null);
+  assert.equal(h.actions.agent.propose({ kind: "note-summary", noteId: "lec13" }), null);
+  assert.deepEqual([h.state.proposals, h.state.nextTurn], [[], 1]);
+  assert.match(h.said.at(-1) ?? "", /연결 전/);
+  h.actions.run.confirmLogin();
+  assert.equal(h.state.handoff, "waiting");
+  assert.equal(h.timers.length, 0, "no scripted verification timer");
+  assert.deepEqual(h.went, ["settings"]);
+  h.actions.run.retry("any");
+  assert.deepEqual([h.state.retrying, h.went.at(-1), h.timers.length], [[], "settings", 0]);
+  assert.equal(h.actions.study.confirm(f.study.draftHash), false);
+  assert.equal(h.actions.inbox.sendToBoard("i1"), null, "no fixture inbox in live");
+  assert.equal(h.actions.inbox.sendToNote("i2"), null);
+  h.actions.setReview("auth");
+  assert.equal(h.state.review, "live", "review is pinned in live");
+  const inverse = h.actions.board.apply({ op: "add-item", item: { id: "s-me", type: "sticky", x: 0, y: 0, color: "mint", rot: 0, text: "내 메모", by: "student" } });
+  assert.deepEqual(inverse, { op: "remove", ids: ["s-me"] });
+  assert.equal(h.state.board.items.length, 1, "the student's own board works locally");
+  h.actions.board.reset();
+  assert.deepEqual(h.state.board, LIVE_BOARD, "reset goes back to the empty live seed, never the fixture map");
+  h.actions.notes.reset("lec13");
+  assert.deepEqual(h.state.notes, {});
+  assert.deepEqual(h.actions.plan.acceptAgent(), []);
+  const r = h.actions.materials.add({ course: "자료구조", title: "안내", kind: "notice", body: "발표는 2026년 12월 10일입니다." });
+  assert.equal(r.saved, true);
 });

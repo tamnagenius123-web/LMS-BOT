@@ -86,19 +86,46 @@ export function proposeAssignments(
 
   const edges: Edge[] = [];
   const eligible = new Map<number, number[]>();
+  // Per-agent guard failures, recorded so an unassigned unit's reason
+  // names the data that refused it (issue #810) instead of a bare
+  // "no eligible agent": the first failing guard per agent, in the
+  // order the guards are checked above.
+  const guardFailures = new Map<number, string[]>();
   tasks.forEach((unitId, ti) => {
     const unit = graph.units.get(unitId);
     if (!unit) return;
     const est = estimates.get(unitId) ?? 0;
     agents.forEach((agent, ai) => {
-      if (!heartbeatFresh(claims.lastHeartbeatByAgent.get(agent.agentId), agent, nowMs, params)) return;
+      const fail = (reason: string): void => {
+        const list = guardFailures.get(ti) ?? [];
+        list.push(`${agent.agentId}: ${reason}`);
+        guardFailures.set(ti, list);
+      };
+      const last = claims.lastHeartbeatByAgent.get(agent.agentId);
+      if (!heartbeatFresh(last, agent, nowMs, params)) {
+        const seen = last ? Math.max(last.aliveAt ?? -Infinity, last.progressAt ?? -Infinity) : -Infinity;
+        fail(Number.isFinite(seen) ? `no fresh heartbeat (last ${new Date(seen).toISOString()})` : "no heartbeat in the event log");
+        return;
+      }
       const capability = agent.capabilities.includes(unit.lane) ? "capability" : agent.generalist ? "generalist" : null;
-      if (capability === null) return;
-      if (!agent.autoAccept.includes(unit.lane)) return;
-      if (previouslyAutoAssigned.has(pairKey(unitId, agent.agentId))) return;
+      if (capability === null) {
+        fail(`no capability for lane "${unit.lane}" and not a generalist`);
+        return;
+      }
+      if (!agent.autoAccept.includes(unit.lane)) {
+        fail(`auto-accept does not include lane "${unit.lane}"`);
+        return;
+      }
+      if (previouslyAutoAssigned.has(pairKey(unitId, agent.agentId))) {
+        fail("pair previously auto-assigned (re-assignment ban)");
+        return;
+      }
       const known = loadKnown.get(agent.agentId) ?? false;
       const current = load.get(agent.agentId) ?? 0;
-      if (known && current + est > agent.capacityWipHours) return;
+      if (known && current + est > agent.capacityWipHours) {
+        fail(`WIP headroom exceeded (load ${current}h + estimate ${est}h > capacity ${agent.capacityWipHours}h)`);
+        return;
+      }
       const loadRatio = agent.capacityWipHours > 0 ? current / agent.capacityWipHours : 1;
       // Cost terms T (time to start), W (wait penalty) and R
       // (reassignment risk) are defined in the weights but their
@@ -130,9 +157,14 @@ export function proposeAssignments(
     const agent = ai !== undefined ? agents[ai] : undefined;
     if (ai === undefined || !agent) {
       const hasEdges = (eligible.get(ti) ?? []).length > 0;
+      const failures = guardFailures.get(ti) ?? [];
       unassigned.push({
         workItemId: unitId,
-        reason: hasEdges ? "eligible agents exhausted by higher-criticality work" : "no eligible agent (guards)",
+        reason: hasEdges
+          ? "eligible agents exhausted by higher-criticality work"
+          : failures.length > 0
+            ? `no eligible agent (guards): ${failures.join("; ")}`
+            : "no eligible agent (guards): no agent profiles loaded",
       });
       return;
     }

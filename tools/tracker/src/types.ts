@@ -6,6 +6,10 @@
 // for work definition and completion; everything here is a derived
 // projection over the board plus coordination events.
 
+import type { Command as NegotiationCommand } from "../../orchestration/kernel/negotiation.js";
+
+export type { NegotiationCommand };
+
 export type BoardState = "merged" | "claimed" | "unclaimed" | "blocked_source";
 
 export interface BoardClaim {
@@ -54,6 +58,8 @@ export interface AgentProfile {
   /** May take work outside its capability list at a cost penalty
    * (Algorithm D); never gains verifier eligibility from this. */
   readonly generalist?: boolean;
+  /** "supervisor" = may decide escalated claim negotiations (the PM role). */
+  readonly roles?: readonly string[];
 }
 
 /** Three-point estimate in hours (PERT, Algorithm F). */
@@ -76,7 +82,7 @@ export type HelpReason =
 export type CoordinationEvent =
   | { readonly kind: "assignment"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly epoch: number }
   | { readonly kind: "ack"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly epoch: number }
-  | { readonly kind: "claim"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly role: "primary" | "collaborator" | "verifier"; readonly epoch: number }
+  | { readonly kind: "claim"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly role: "primary" | "collaborator" | "verifier"; readonly epoch: number; readonly writeScope?: readonly string[]; readonly sha?: string }
   | { readonly kind: "heartbeat"; readonly eventId: string; readonly at: string; readonly agentId: string; readonly signal: "alive" | "progress"; readonly unitId?: string }
   | { readonly kind: "release"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string }
   | { readonly kind: "transfer"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly fromAgentId: string; readonly toAgentId: string }
@@ -84,7 +90,11 @@ export type CoordinationEvent =
   | { readonly kind: "help"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly reason: HelpReason }
   | { readonly kind: "help-close"; readonly eventId: string; readonly at: string; readonly unitId: string }
   | { readonly kind: "estimate"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly agentId: string; readonly estimate: Estimate }
-  | { readonly kind: "review"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly state: "open" | "closed" };
+  | { readonly kind: "review"; readonly eventId: string; readonly at: string; readonly unitId: string; readonly state: "open" | "closed" }
+  // Claim negotiation (owner revision 2026-11-30): one orchestration-kernel
+  // command per event — open / respond / counter / accept_counter /
+  // escalate / supervise / withdraw / commit. See negotiation.ts.
+  | { readonly kind: "negotiation"; readonly eventId: string; readonly at: string; readonly command: NegotiationCommand };
 
 export type WorkItemState =
   | "Unclaimed"
@@ -125,6 +135,10 @@ export interface TrackerParams {
   readonly recentProgressWindowMinutes: number;
   /** Optional system-wide CONWIP cap on active work items (Algorithm I). */
   readonly systemWipCap: number | null;
+  /** Claim negotiation windows, minutes, and the yield margin alpha. The
+   * holder/counter/supervisor windows are at least the webhook ACK TTL so a
+   * correctly sleeping agent is not escalated for silence (blank B07). */
+  readonly negotiation: Readonly<{ overallMinutes: number; holderResponseMinutes: number; supervisorResponseMinutes: number; counterMinutes: number; yieldAlpha: number }>;
 }
 
 export const DEFAULT_PARAMS: TrackerParams = {
@@ -136,6 +150,7 @@ export const DEFAULT_PARAMS: TrackerParams = {
   reassignmentCooldownMinutes: 2 * 60,
   recentProgressWindowMinutes: 90,
   systemWipCap: null,
+  negotiation: { overallMinutes: 120, holderResponseMinutes: 30, supervisorResponseMinutes: 30, counterMinutes: 30, yieldAlpha: 1.5 },
 };
 
 // OM action contract (tracker answer section 1.12): algorithms propose
@@ -150,7 +165,8 @@ export type OMAction =
   | { readonly type: "reorder_queue"; readonly orderedIds: readonly string[] }
   | { readonly type: "notify"; readonly principal: string; readonly eventId: string }
   | { readonly type: "hold_release"; readonly reason: string }
-  | { readonly type: "report_bottleneck"; readonly station: string; readonly reason: string };
+  | { readonly type: "report_bottleneck"; readonly station: string; readonly reason: string }
+  | { readonly type: "negotiation_proposal"; readonly workItemId: string; readonly negotiationId: string; readonly recommendation: string; readonly reasons: readonly string[] };
 
 export interface OMContext {
   readonly graphSnapshotHash: string;

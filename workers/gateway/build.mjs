@@ -4,8 +4,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { verifyFormalBuild } from "../../formal/ci/formal-receipt.mjs";
 
 const workerDir = new URL("./", import.meta.url);
+verifyFormalBuild(fileURLToPath(new URL("../../", workerDir)), process.env);
 const appDir = new URL("../../apps/web/", workerDir);
 const receiptUrl = new URL("dist/student-web-receipt.json", workerDir);
 await rm(receiptUrl, { force: true });
@@ -27,6 +29,12 @@ await build({
       import gateway from "./src/index.ts";
       import { withStudentWeb } from "./src/web-serving.ts";
       export { UserRuntimeDORuntime as UserRuntimeDO } from "./src/durable/user-runtime-object.ts";
+      export { UserIdentityDORuntime as UserIdentityDO } from "./src/durable/user-identity-object.ts";
+      export { UserSecretDORuntime as UserSecretDO } from "./src/durable/user-secret-object.ts";
+      export { UserKnowledgeDORuntime as UserKnowledgeDO } from "./src/durable/user-knowledge-object.ts";
+      export { PythonKernelDO } from "./src/durable/python-kernel-object.ts";
+      export { StudentCollectionAuthorityEntrypoint } from "./src/student-collection-authority-entrypoint.ts";
+      export { DomainModelEntrypoint, DomainSpeechEntrypoint } from "./src/domain-paid-entrypoint.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
       export default withStudentWeb(
         gateway,

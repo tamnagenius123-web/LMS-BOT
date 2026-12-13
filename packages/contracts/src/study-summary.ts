@@ -13,7 +13,7 @@ export interface SummaryPoint { text: string; anchors: readonly EvidenceRef[] }
 
 export interface StudySummary {
   source: ArtifactRef; // the parse or transcript artifact summarized
-  sourceKind: "document" | "transcript";
+  sourceKind: "document" | "transcript" | "student-text";
   language: string;
   points: readonly SummaryPoint[];
   coverage: { complete: boolean; missing: readonly string[] };

@@ -81,6 +81,9 @@ export interface StudyGenerationRecord {
 }
 
 export interface StudyPageDraftData {
+  // Present on drafts generated with a versioned house format and validated input pack.
+  houseFormatRevision?: string;
+  buildCacheKey?: string;
   courseKey: string; weekKey: string;
   title: string; overview: string;
   units: readonly StudyUnit[];
@@ -93,6 +96,8 @@ export interface StudyPageDraftData {
 }
 
 export interface BuildStudyPageInput {
+  /** Server-issued committed collection receipt for an automatically assembled evidence pack. */
+  collectionSnapshot?: ArtifactRef;
   tenantId: string; userId: string; runId: string;
   courseKey: string; weekKey: string;
   // The scoped pack, named by exact revisions. An empty list is a

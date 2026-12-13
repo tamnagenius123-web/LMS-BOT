@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
@@ -21,6 +22,15 @@ const DEPLOYMENT_ENV = {
 };
 const TENANT = "tenant-be04";
 const USER = "owner-be04";
+const ORIGIN = "https://gateway.example";
+const TOKEN = "p".repeat(43);
+const DIGEST = createHash("sha256").update(TOKEN).digest("hex");
+function appSessions(enabledCapabilities: string[] = ["read-source"]): Pick<GatewayEnv, "APP_SESSIONS"> {
+  return { APP_SESSIONS: { async readSession(digest) {
+    return digest === DIGEST ? { tenantId: TENANT, userId: USER, enabledCapabilities,
+      expiresAt: "2099-01-01T00:00:00Z", revokedAt: null } : null;
+  } } };
+}
 
 function fakeStorage(): DoStorageLike {
   const db = new DatabaseSync(":memory:");
@@ -56,20 +66,23 @@ function runtimeNamespace(env: Record<string, string>): UserRuntimeNamespaceLike
 }
 
 let sequence = 0;
-function actionRequest(actionId: string, input: unknown): Request {
+function actionRequest(actionId: string, input: unknown,
+  options: { headers?: Record<string, string>; tenantId?: string; userId?: string } = {}): Request {
   sequence += 1;
-  return new Request("https://gateway.example/actions", {
+  return new Request(ORIGIN + "/actions", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: ORIGIN,
+      cookie: "__Host-lms-session=" + TOKEN, ...options.headers },
     body: JSON.stringify({
-      requestId: `request-be04-${sequence}`, tenantId: TENANT, userId: USER, actionId, input,
+      requestId: `request-be04-${sequence}`, tenantId: options.tenantId ?? TENANT,
+      userId: options.userId ?? USER, actionId, input,
     }),
   });
 }
 
 test("providers.status answers 503 when the provider env is not configured", async () => {
   const { sql, close } = nodeSqlitePort();
-  const env: GatewayEnv = { AUDIT: new SqliteAudit(sql) };
+  const env: GatewayEnv = { ...appSessions(), AUDIT: new SqliteAudit(sql) };
   const response = await gateway.fetch(actionRequest("providers.status", { tenantId: TENANT, userId: USER }), env);
   assert.equal(response.status, 503);
   assert.equal(((await response.json()) as { code: string }).code, "action_unavailable");
@@ -77,7 +90,7 @@ test("providers.status answers 503 when the provider env is not configured", asy
 });
 
 test("providers.status registers through the state object and discloses no key material", async () => {
-  const env: GatewayEnv = { USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
+  const env: GatewayEnv = { ...appSessions(), USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
   const response = await gateway.fetch(actionRequest("providers.status", { tenantId: TENANT, userId: USER }), env);
   assert.equal(response.status, 200);
   const body = await response.json() as {
@@ -101,7 +114,7 @@ test("providers.validate runs the documented BAZE catalog check end to end", asy
     return { status: 200, json: async () => ({ data: [] }) };
   }) as unknown as typeof fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
-  const env: GatewayEnv = { USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
+  const env: GatewayEnv = { ...appSessions(), USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
   const response = await gateway.fetch(
     actionRequest("providers.validate", { tenantId: TENANT, userId: USER, connectionId: "deployment-ssu-baze" }), env);
   assert.equal(response.status, 200);
@@ -113,9 +126,40 @@ test("providers.validate runs the documented BAZE catalog check end to end", asy
 });
 
 test("providers.validate refuses an input that names another user", async () => {
-  const env: GatewayEnv = { USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
+  const env: GatewayEnv = { ...appSessions(), USER_RUNTIME: runtimeNamespace(DEPLOYMENT_ENV) };
   const response = await gateway.fetch(
     actionRequest("providers.validate", { tenantId: TENANT, userId: "someone-else", connectionId: "deployment-ssu-baze" }), env);
   assert.equal(response.status, 403);
   assert.equal(((await response.json()) as { ok: boolean }).ok, false);
 });
+
+type Refusal = { name: string; status: number; headers?: Record<string, string>;
+  tenantId?: string; userId?: string; capabilities?: string[] };
+const refusals: Refusal[] = [
+  { name: "no cookie", status: 401, headers: { cookie: "" } },
+  { name: "a foreign origin", status: 403, headers: { origin: "https://other.example" } },
+  { name: "a forged JSON tenant", status: 403, tenantId: "other-tenant" },
+  { name: "a forged JSON user", status: 403, userId: "other-user" },
+  { name: "an empty capability grant", status: 403, capabilities: [] },
+];
+for (const refusal of refusals) {
+  test(`provider actions refuse ${refusal.name} before calling either provider port`, async t => {
+    const namespace = runtimeNamespace(DEPLOYMENT_ENV);
+    const runtime = namespace.get(namespace.idFromName("gateway"));
+    const calls: string[] = [];
+    t.mock.method(runtime, "providerStatus", async () => { calls.push("status"); throw Error("unexpected provider call"); });
+    t.mock.method(runtime, "providerValidate", async () => { calls.push("validate"); throw Error("unexpected provider call"); });
+    t.mock.method(globalThis, "fetch", async () => { calls.push("network"); throw Error("unexpected network call"); });
+    const env = { ...appSessions(refusal.capabilities), USER_RUNTIME: namespace };
+    for (const actionId of ["providers.status", "providers.validate"]) {
+      const input = { tenantId: refusal.tenantId ?? TENANT, userId: refusal.userId ?? USER,
+        ...(actionId === "providers.validate" ? { connectionId: "deployment-ssu-baze" } : {}) };
+      const request = actionRequest(actionId, input, refusal);
+      if (refusal.headers?.cookie === "") request.headers.delete("cookie");
+      const response = await gateway.fetch(request, env);
+      assert.equal(response.status, refusal.status);
+      assert.equal((await response.json()).ok, false);
+    }
+    assert.deepEqual(calls, []);
+  });
+}

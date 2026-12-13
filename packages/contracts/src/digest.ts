@@ -65,6 +65,8 @@ export interface DateCandidate {
 }
 
 export interface NoticeDateDigestData {
+  // Digests published before semester caching have no extraction key.
+  cacheKey?: string;
   source: ArtifactRef;
   sourceKind: "notice" | "transcript";
   itemId: string; courseKey: string;
@@ -186,3 +188,6 @@ export interface ReadCalendarEventInput {
 export type ReadCalendarEventOutput =
   | { status: "found"; event: ArtifactRef; detail: CalendarEventData }
   | { status: "absent" };
+
+export interface ListCalendarEventsInput { tenantId: string; userId: string; cursor?: string }
+export interface ListCalendarEventsOutput { events: readonly CalendarEventData[]; cursor: string | null }

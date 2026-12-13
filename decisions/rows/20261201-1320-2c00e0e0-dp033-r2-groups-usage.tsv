@@ -1,0 +1,1 @@
+2026-12-01 13:20 KST	check.mjs 사용법 줄(--groups)과 ONBOARDING.md 묶음 목록에 gate2·keys·connected를 더한다(주석·문서만, 동작 변경 없음).	두 레인이 모두 열린 문제로 남겼다: 새 묶음이 사용법에 없으면 부분 실행 때 그 묶음을 모르고 빠뜨린다. 전체 모드는 이미 셋을 돈다.	claude (UI lane)	2fe49fa2 (2 files, +2/-2); dist sha256 aa213bf9 변함없음(스크립트·문서만)

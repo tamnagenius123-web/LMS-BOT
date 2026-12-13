@@ -41,8 +41,6 @@ export interface LearnerPublication { status: "committed" | "already-committed";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (body: Uint8Array): string => new TextDecoder().decode(body);
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
-  a.length === b.length && a.every((byte, i) => byte === b[i]);
 // Same key discipline as VaultStore: percent-encoded components, empty
 // components rejected, so no tenant or operation id can forge a prefix.
 const part = (component: string): string => {
@@ -52,6 +50,19 @@ const part = (component: string): string => {
 const deletionKey = (tenantId: string, operationId: string): string =>
   `memory/${part(tenantId)}/deletions/${part(operationId)}.json`;
 const deletionPrefix = (tenantId: string): string => `memory/${part(tenantId)}/deletions/`;
+const writersPrefix = (tenantId: string, entryId: string): string =>
+  `memory/${part(tenantId)}/writers/${part(entryId)}/`;
+
+function deletionFields(record: LearnerDeletionRecord): LearnerDeletionRecord {
+  const { operationId, tenantId, entryId, recordedAt, status, includeEpisodes } = record;
+  if (![operationId, tenantId, entryId, recordedAt].every(v => typeof v === "string" && v.length > 0)
+      || !Number.isFinite(Date.parse(recordedAt)) || typeof includeEpisodes !== "boolean"
+      || (status !== "pending" && status !== "complete")) throw new Error("invalid deletion record");
+  return { operationId, tenantId, entryId, recordedAt, status, includeEpisodes };
+}
+
+/** The owner of proposal/index storage acknowledges only after the requested application copies are gone. */
+export type SweepLearnerCopies = (record: Readonly<LearnerDeletionRecord>) => Promise<void>;
 
 export class LearnerMemoryStore {
   constructor(
@@ -60,7 +71,7 @@ export class LearnerMemoryStore {
     private readonly projection: LearnerMemoryProjection | null = null,
   ) {}
 
-  async publishEntry(draft: LearnerEntryDraft, now: () => string): Promise<LearnerPublication> {
+  async publishEntry(draft: LearnerEntryDraft, now: () => string, expectedParent?: string | null): Promise<LearnerPublication> {
     if (draft.kind !== "learner-entry") throw new Error("not a learner-entry artifact");
     if (await this.deletionFor(draft.tenantId, draft.artifactId)) {
       throw new Error("learner entry is deleted: publication refused");
@@ -80,18 +91,23 @@ export class LearnerMemoryStore {
         // comparison matters: a confirmed revision carries the candidate's
         // content hash by construction (see the header), so hash equality
         // alone would mistake a confirmation for a replay of its candidate.
-        if (headEntry.contentHash === draft.contentHash
+        if ((expectedParent === undefined || headEntry.revisionId === await revisionIdOf(expectedParent, draft.contentHash))
+          && headEntry.contentHash === draft.contentHash
           && await hashValue(headEntry.data) === await hashValue(draft.data)) {
           assertLearnerEntry(headEntry);
+          if (await this.deletionFor(draft.tenantId, draft.artifactId)) throw new Error("learner entry is deleted");
           this.projection?.applyHead(headEntry, head.sequence, null);
           return { status: "already-committed", ref: artifactRef(headEntry) };
         }
+        if (expectedParent !== undefined && expectedParent !== headEntry.revisionId) throw new StaleLearnerRevision();
         const from = headEntry.data.lifecycle, to = draft.data.lifecycle;
         if (from !== to && !canTransitionLearnerLifecycle(from, to)) {
           throw new Error(`illegal learner lifecycle transition: ${from} -> ${to}`);
         }
       }
       const parentRevisionId = head?.artifact.revisionId ?? null;
+      // Explicit user decisions may publish only against the exact presented revision.
+      if (!head && expectedParent != null) throw new StaleLearnerRevision();
       const artifact: LearnerEntry = {
         ...draft, revisionId: await revisionIdOf(parentRevisionId, draft.contentHash),
         observedAt: now(),
@@ -100,20 +116,27 @@ export class LearnerMemoryStore {
       // cross-tenant refs, scope, and the confirmation binding included —
       // before any write, so a refused entry leaves no object behind.
       assertLearnerEntry(artifact);
-      try { await this.vault.putArtifact(artifact); }
-      catch (error) {
-        if (!(error instanceof RevisionStoredError) || error.storedContentHash !== draft.contentHash) {
-          throw error;
+      // Register the exact revision before the final deletion check. A second store
+      // can fence this immutable key even if this process stops before publication.
+      const writer = writersPrefix(draft.tenantId, draft.artifactId) + crypto.randomUUID();
+      await this.objects.put(writer, encode(artifact.revisionId));
+      try {
+        if (await this.deletionFor(draft.tenantId, draft.artifactId)) throw new Error("learner entry is deleted");
+        try { await this.vault.putArtifact(artifact); }
+        catch (error) {
+          if (expectedParent !== undefined || !(error instanceof RevisionStoredError) || error.storedContentHash !== draft.contentHash) {
+            throw error;
+          }
         }
-      }
-      const result = await this.vault.commitHead(artifactRef(artifact), parentRevisionId);
-      if (result.status === "conflict") continue; // the head moved; mint again on the new head
-      const committed = await this.vault.readHeadEntry(draft.tenantId, draft.artifactId);
-      if (!committed) throw new Error("committed head vanished on readback");
-      const committedEntry = committed.artifact as LearnerEntry;
-      assertLearnerEntry(committedEntry);
-      this.projection?.applyHead(committedEntry, committed.sequence, parentRevisionId);
-      return result;
+        const result = await this.vault.commitHead(artifactRef(artifact), parentRevisionId);
+        if (result.status === "conflict") continue;
+        const committed = await this.vault.readHeadEntry(draft.tenantId, draft.artifactId);
+        if (!committed || await this.deletionFor(draft.tenantId, draft.artifactId)) throw new Error("learner head unavailable");
+        const committedEntry = committed.artifact as LearnerEntry;
+        assertLearnerEntry(committedEntry);
+        this.projection?.applyHead(committedEntry, committed.sequence, parentRevisionId);
+        return result;
+      } finally { await this.objects.delete(writer); }
     }
     throw new Error(`publish conflict: the head kept moving: ${draft.artifactId}`);
   }
@@ -148,33 +171,67 @@ export class LearnerMemoryStore {
   // content fails, except the one legitimate progression — pending ->
   // complete for the same entry — which updates the record in place.
   async recordDeletion(record: LearnerDeletionRecord): Promise<void> {
-    if (!record.operationId || !record.entryId) {
-      throw new Error("deletion record needs an operation id and entry id");
-    }
+    const fields = deletionFields(record);
     const key = deletionKey(record.tenantId, record.operationId);
-    const body = encode(JSON.stringify(record));
+    const { operationId, tenantId, entryId, recordedAt, status, includeEpisodes } = fields;
+    const body = encode(JSON.stringify(fields));
     if (!(await this.objects.putIfMatch(key, body, null))) {
       const existing = await this.objects.get(key);
       if (!existing) throw new Error("deletion record write raced and vanished");
-      if (!sameBytes(existing.body, body)) {
-        const prior = JSON.parse(decode(existing.body)) as LearnerDeletionRecord;
-        const completes = prior.status === "pending" && record.status === "complete"
-          && prior.tenantId === record.tenantId && prior.entryId === record.entryId
-          && prior.includeEpisodes === record.includeEpisodes;
-        if (!completes) {
-          throw new Error("deletion operation id already recorded with different content");
-        }
-        await this.objects.put(key, body);
-      }
+      const prior = JSON.parse(decode(existing.body)) as LearnerDeletionRecord;
+      if (prior.tenantId !== tenantId || prior.operationId !== operationId || prior.entryId !== entryId
+          || prior.includeEpisodes !== includeEpisodes) throw new Error("deletion operation id already recorded with different content");
+      if (prior.status === "pending" && status === "complete") await this.objects.put(key, body);
+      else if (prior.recordedAt !== recordedAt) throw new Error("deletion operation id already recorded with different content");
     }
     this.projection?.removeEntry(record.tenantId, record.entryId);
+  }
+
+  /** Private storage boundary. Its caller authorizes the entry's owner before requesting erasure. */
+  async eraseEntry(request: LearnerDeletionRecord, sweep: SweepLearnerCopies): Promise<LearnerDeletionRecord> {
+    const { tenantId, entryId, operationId } = request;
+    const prior = (await this.listDeletions(tenantId)).find(r => r.operationId === operationId);
+    if (prior && (prior.entryId !== entryId || prior.includeEpisodes !== request.includeEpisodes))
+      throw new Error("deletion operation conflicts with its prior request");
+    if (!prior && !(await this.readCurrentEntry(tenantId, entryId))) throw new Error("unknown learner entry");
+    const record: LearnerDeletionRecord = prior ?? { tenantId, entryId, operationId, recordedAt: request.recordedAt,
+      includeEpisodes: request.includeEpisodes, status: "pending" };
+    await this.recordDeletion(record);
+    return this.finishErasure(record, sweep);
+  }
+
+  /** Run before serving restored application copies. Replay completed records too. */
+  async reconcileDeletions(tenantId: string, sweep: SweepLearnerCopies): Promise<void> {
+    for (const record of await this.listDeletions(tenantId)) await this.finishErasure(record, sweep);
+  }
+
+  private async finishErasure(record: LearnerDeletionRecord, sweep: SweepLearnerCopies): Promise<LearnerDeletionRecord> {
+    const { tenantId, entryId } = record;
+    const writers = await this.objects.list(writersPrefix(tenantId, entryId));
+    const revisions: string[] = [];
+    for (const key of writers) {
+      const stored = await this.objects.get(key);
+      if (stored) revisions.push(decode(stored.body));
+    }
+    await this.vault.eraseLearnerRevisions(tenantId, entryId, revisions);
+    for (const key of writers) await this.objects.delete(key);
+    this.projection?.removeEntry(tenantId, entryId);
+    await sweep(record);
+    const complete: LearnerDeletionRecord = { ...record, status: "complete" };
+    await this.recordDeletion(complete);
+    return complete;
   }
 
   async listDeletions(tenantId: string): Promise<LearnerDeletionRecord[]> {
     const records: LearnerDeletionRecord[] = [];
     for (const key of await this.objects.list(deletionPrefix(tenantId))) {
       const stored = await this.objects.get(key);
-      if (stored) records.push(JSON.parse(decode(stored.body)) as LearnerDeletionRecord);
+      if (stored) {
+        const record = deletionFields(JSON.parse(decode(stored.body)) as LearnerDeletionRecord);
+        if (record.tenantId !== tenantId || deletionKey(tenantId, record.operationId) !== key)
+          throw new Error("invalid deletion record ownership");
+        records.push(record);
+      }
     }
     return records.sort((a, b) => a.operationId.localeCompare(b.operationId));
   }
@@ -183,3 +240,5 @@ export class LearnerMemoryStore {
     return (await this.listDeletions(tenantId)).find(d => d.entryId === entryId) ?? null;
   }
 }
+
+export class StaleLearnerRevision extends Error {}

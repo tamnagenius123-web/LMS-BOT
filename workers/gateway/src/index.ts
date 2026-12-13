@@ -1,16 +1,44 @@
+import { handleStudentCalendar, StudentCalendar } from "./student-calendar.js";
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
 import type { DeploymentSecretPresence } from "../../../packages/providers/src/env-provider.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
-import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
-import { handleBrowserTask } from "./browser-auth.js";
+import { collectorOverviewPort, requestCollectorAuthority, type CollectorBindingLike } from "./collector-overview.js";
+import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
+import { handleStudentFeedback } from "./student-feedback.js";
+import { handleStudentStudyDrafts } from "./student-study-drafts.js";
+import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
+import { domainPaidReady } from "./domain-paid.js";
+import { handleStudentNotebooks } from "./student-notebooks.js";
+import { handleCourseNotices } from "./course-notices.js";
+import { handleStudentInbox } from "./student-inbox.js";
+import { handleStudentSourceDetail } from "./student-source-detail.js";
+import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
+import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
+  type AuthorityBindings } from "./durable/authority-env.js";
+import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
+import { handleMemoryReview } from "./memory-review.js";
+import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
+import { handleEpisodeHistory } from "./episode-history.js";
+import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.js";
+import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
+import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentUsage } from "./student-usage.js";
+import { handleStudentRecordingUpload } from "./student-recordings.js";
+import { handleStudentLectures } from "./student-lectures.js";
+import { handleStudentLectureComparison } from "./student-lecture-comparison.js";
+import { handleStudentProposal } from "./student-agent-proposals.js";
+import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
+import { handleStudentTasks } from "./student-tasks.js";
+import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
-  runtimeBrowserEnv, runtimeProviderEnv,
-  type ProviderEnvPorts, type UserRuntimeNamespaceLike,
-} from "./durable/user-runtime-do.js";
+  collectorCollectPort, handleStudentCollect, handleStudentConnect,
+  handleStudentConnectionStatus, handleStudentDisconnect,
+  type StudentConnectionEnv,
+} from "./student-connection.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). The fetch
 // surface routes health, the browser-task hand-off and the single action
@@ -44,8 +72,12 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
+  USER_KNOWLEDGE?: KnowledgeNamespace;
+  VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
+  DIGEST?: CollectorBindingLike;
+  STUDY?: CollectorBindingLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
 }
@@ -54,15 +86,14 @@ export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts {
 // USER_RUNTIME binding; otherwise the env passes through untouched and
 // the handlers fail closed on the missing ports.
 function resolveBrowserEnv(env: GatewayEnv): BrowserAuthEnv {
-  if (env.APP_SESSIONS && env.BROWSER_TASKS && env.BROWSER_ADMISSION && env.BROWSER_AUDIT) return env;
-  if (env.USER_RUNTIME) return runtimeBrowserEnv(env.USER_RUNTIME);
-  return env;
+  return authorityBrowserEnv(env);
 }
 
 function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
   if (env.PROVIDER_STATUS && env.PROVIDER_VALIDATE) return env;
-  if (env.USER_RUNTIME) return runtimeProviderEnv(env.USER_RUNTIME);
-  return env;
+  const bound = authorityProviderEnv(env);
+  return { PROVIDER_STATUS: env.PROVIDER_STATUS ?? bound.PROVIDER_STATUS,
+    PROVIDER_VALIDATE: env.PROVIDER_VALIDATE ?? bound.PROVIDER_VALIDATE };
 }
 
 // The overview's session port resolves exactly like the browser-task
@@ -72,15 +103,51 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 // collector's own read surface. With neither an injected port nor the
 // binding, the env passes through untouched and the handler answers a
 // verified session with an honest 503 instead of fixture data.
-function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
+function studentOverviewPort(env: GatewayEnv, request: Request) {
+  return env.STUDENT_OVERVIEW
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, requestCollectorAuthority(request, {
+      ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
+    })) : undefined);
+}
+
+function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
-  const overview = env.STUDENT_OVERVIEW
-    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR) : undefined);
+  const overview = studentOverviewPort(env, request);
   if (!sessions && !overview) return env;
   return {
     ...env,
     ...(sessions ? { APP_SESSIONS: sessions } : {}),
     ...(overview ? { STUDENT_OVERVIEW: overview } : {}),
+  };
+}
+
+// The connection surface (BE07) resolves the same way: injected ports
+// win; otherwise the USER_RUNTIME object supplies the connection port
+// and the app-session port, and the COLLECTOR service binding supplies
+// the collect dispatch (BE06's channel). With none of them the env
+// passes through untouched and the handlers fail closed.
+function calendarFor(env: GatewayEnv, request: Request) {
+  const overview = studentOverviewPort(env, request);
+  const connection = env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env);
+  if (!env.DIGEST || !env.VAULT || !overview || !connection) return undefined;
+  return new StudentCalendar(env.VAULT, env.DIGEST, overview, async owner => {
+    const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+    return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
+  });
+}
+
+function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
+  const sessions = resolveBrowserEnv(env).APP_SESSIONS;
+  const connection = env.STUDENT_CONNECTION
+    ?? authorityStudentConnectionEnv(env);
+  const dispatch = env.COLLECT_DISPATCH
+    ?? (env.COLLECTOR ? collectorCollectPort(env.COLLECTOR) : undefined);
+  if (!sessions && !connection && !dispatch) return env;
+  return {
+    ...env,
+    ...(sessions ? { APP_SESSIONS: sessions } : {}),
+    ...(connection ? { STUDENT_CONNECTION: connection } : {}),
+    ...(dispatch ? { COLLECT_DISPATCH: dispatch } : {}),
   };
 }
 
@@ -174,12 +241,120 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
+      const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
+      return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
+        env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT, connection && (async owner => {
+          const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+          return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
+        }));
+    }
+    if (request.method === "GET" && url.pathname === "/api/student/lectures")
+      return handleStudentLectures(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
+        env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "POST" && url.pathname === "/api/student/recordings") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    const draftAction = request.method === "POST" && assignmentDraftOperation(url.pathname);
+    if (draftAction) return handleAssignmentDraft(request, draftAction, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "POST" && url.pathname === "/api/student/agent/proposals")
+      return handleStudentProposal(request, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "GET" && url.pathname === "/api/student/tasks")
+      return handleStudentTasks(request, { APP_SESSIONS: resolveBrowserEnv(env).APP_SESSIONS,
+        USER_RUNTIME: env.USER_RUNTIME, USER_SECRET: env.USER_SECRET });
+    if (request.method === "POST" && url.pathname === "/api/student/course-notes")
+      return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
+      const ports = resolveBrowserEnv(env);
+      return handleResearchSources(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/course-search") {
+      const ports = resolveBrowserEnv(env);
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
+      return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), runtime?.semanticNotebook && ((...args) => runtime.semanticNotebook!(...args)));
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/study-drafts") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentStudyDrafts(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/source-detail") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentSourceDetail(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/feedback") {
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
+      return handleStudentFeedback(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
+        runtime && ((owner, command) => runtime.studentFeedback(owner, command)));
+    }
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")
-      return handleStudentOverview(request, resolveOverviewEnv(env));
+      return handleStudentOverview(request, resolveOverviewEnv(env, request));
+    if (request.method === "POST" && url.pathname === "/api/student/course-notices") {
+      const ports = resolveBrowserEnv(env);
+      return handleCourseNotices(request, env.VAULT, ports.APP_SESSIONS,
+        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env, request));
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/inbox") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentInbox(request, env.VAULT, ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/connect")
+      return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (request.method === "GET" && url.pathname === "/api/student/usage")
+      return handleStudentUsage(request, env);
+    if (request.method === "GET" && url.pathname === "/api/student/connection")
+      return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/calendar") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentCalendar(request, ports.APP_SESSIONS, calendarFor(env, request), env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/collect") {
+      const ports = resolveConnectionEnv(env);
+      const calendar = calendarFor(env, request);
+      const overview = studentOverviewPort(env, request);
+      const { STUDY: study, VAULT: bucket } = env;
+      if (!calendar && !(study && bucket && overview)) return handleStudentCollect(request, ports);
+      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
+        if (calendar) try {
+          await calendar.enqueue(owner, receipt, authorize);
+          await calendar.drain(owner, authorize);
+        } catch {
+          // The collection receipt is already committed. A calendar read resumes it.
+          await authorize();
+        }
+        if (study && bucket && overview) try {
+          await runStudyDraftsAfterCollection({ study, bucket, overview, owner, receipt, authorize, authority,
+            ready: () => domainPaidReady(env, authority, "study-page-builder.build") });
+        } catch {
+          // Optional generation cannot change an already committed collection receipt.
+          await authorize();
+        }
+      } });
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/disconnect")
+      return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
+    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review", "/memory/episodes", "/memory/evidence",
+      "/api/student/memory/decisions"].includes(url.pathname)) {
+      const ports = resolveBrowserEnv(env);
+      const handler = url.pathname === "/memory/review" ? handleMemoryReview
+        : url.pathname === "/memory/episodes" ? handleEpisodeHistory : handleMemoryProposal;
+      return handler(request, {
+        APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
+        VAULT: env.VAULT, STUDENT_OVERVIEW: studentOverviewPort(env, request),
+        MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
+        MEMORY_BROKER: env.MEMORY_BROKER ?? (env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE)),
+      });
+    }
     if (request.method === "POST" && url.pathname === "/actions") {
       let body: unknown;
       try { body = await request.json(); }
@@ -198,7 +373,19 @@ export default {
       // so the liveness action declares read-source and this entrypoint grants
       // exactly that. Real capability grants arrive with the auth hand-off unit;
       // they are never taken from request JSON beyond identity fields.
-      const auth: AuthContext = { tenantId: body.tenantId, userId: body.userId, enabledCapabilities: ["read-source"] };
+      let auth: AuthContext = { tenantId: body.tenantId, userId: body.userId, enabledCapabilities: ["read-source"] };
+      if (action.id !== "gateway.ping") {
+        if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
+          return json({ ok: false, code: "permission_denied" }, 403);
+        const token = sessionCookie(request), sessions = resolveBrowserEnv(env).APP_SESSIONS;
+        try {
+          const session = token && sessions ? await readAppSession(token, sessions) : null;
+          if (!session) return json({ ok: false, code: "unauthenticated" }, 401);
+          if (session.tenantId !== body.tenantId || session.userId !== body.userId)
+            return json({ ok: false, code: "permission_denied" }, 403);
+          auth = session;
+        } catch { return json({ ok: false, code: "action_unavailable" }, 503); }
+      }
       // Input arrives as untyped JSON; the action's validateInput runs
       // before anything reads it. The plugin id defaults to the action's
       // own manifest (ping's for the legacy envelope without actionId).

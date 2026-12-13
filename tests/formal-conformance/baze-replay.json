@@ -1,0 +1,11 @@
+{
+  "version": 1, "unit": "NanoUSD",
+  "initial": { "tenant": 1, "user": 1, "task": 1, "day": 1, "cap": "5000000000" },
+  "events": [
+    { "kind": "paid.call", "day": 1, "attempt": 1, "bound": "500000000", "actual": "125000000" },
+    { "kind": "paid.call", "day": 1, "attempt": 2, "bound": "500000000", "actual": null },
+    { "kind": "paid.call", "day": 1, "attempt": 1, "bound": "500000000", "actual": "125000000" },
+    { "kind": "paid.call", "day": 1, "attempt": 2, "bound": "500000000", "actual": null },
+    { "kind": "paid.call", "day": 1, "attempt": 3, "bound": "500000000", "actual": "125000000" }
+  ]
+}

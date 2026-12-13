@@ -45,7 +45,7 @@ private theorem resolve_sound {s : State} {actor : Scope} {p : Pin} {item : Item
   obtain ⟨_, readDep⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp checks dep member)
   exact (primary_sound readDep).1
 
-private theorem consume_sound {s next : State} {stage : Stage} {actor : Scope} {ctx : Context}
+theorem consume_sound {s next : State} {stage : Stage} {actor : Scope} {ctx : Context}
     {pack : List Item} (ok : step s (.consume stage actor ctx) = some (next, pack)) :
     ctx.scope = actor ∧ ctx.generation = s.generation actor ∧ ∀ item ∈ pack, Admissible s actor item := by
   unfold step at ok
@@ -57,7 +57,7 @@ private theorem consume_sound {s next : State} {stage : Stage} {actor : Scope} {
   obtain ⟨_, _, read⟩ := List.mem_filterMap.mp member
   exact resolve_sound read
 
-private theorem deletion_persists_step {s next : State} {e : Event} {out : List Item} {key : Key}
+theorem deletion_persists_step {s next : State} {e : Event} {out : List Item} {key : Key}
     (ok : step s e = some (next, out)) (member : key ∈ s.deleted) : key ∈ next.deleted := by
   cases e <;> simp only [step, guarded, Option.bind_eq_bind, Option.bind_eq_some,
     Option.pure_def, Option.some.injEq, Prod.mk.injEq] at ok

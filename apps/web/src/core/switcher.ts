@@ -1,13 +1,27 @@
 // Option host + the A·B·C·D chooser. The chooser sits in the same place over every option (fixed, bottom
 // right, lifted by --lms-switcher-lift where an option has a bottom tab bar), is keyboard accessible (radio
 // group with arrow keys, Esc closes), and switching runs unmount → CSS swap → mount without a reload.
-import type { AppContext, OptionId, OptionUI, ReviewState } from "./types.js";
+import type { AppContext, DataSource, OptionId, OptionUI, ReviewState } from "./types.js";
 
 const REVIEW_LABEL: Record<ReviewState, string> = { live: "기본", auth: "인증 대기", empty: "오늘 끝", loading: "불러오는 중", error: "수집 실패" };
 
 export interface Switcher { readonly current: OptionId; switchTo(id: OptionId): void; refresh(): void }
 
-export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppContext, initial: OptionId): Switcher {
+/** The normal URL contacts only its own origin (the student page never tells a third party it was opened): web fonts and
+ *  stylesheets hosted elsewhere are dropped from an option's CSS, so each option's own fallback stack draws the text.
+ *  Inlined (data:) fonts and every other rule stay. Preview keeps the remote fonts. */
+export function withoutRemoteFonts(css: string): string {
+  const remote = /url\(\s*['"]?(?:[a-z][a-z0-9+.-]*:)?\/\//i;
+  return css
+    .replace(/@font-face\s*\{[^}]*\}/g, rule => remote.test(rule) ? "" : rule)
+    .replace(/@import\s+(?:url\(\s*)?['"]?(?:[a-z][a-z0-9+.-]*:)?\/\/[^;]*;/gi, "");
+}
+
+/** `source`: live hides the review-state select (the normal URL has no synthetic stories) and says the data is real.
+ *  `beforeSwap`: runs after the old option unmounts and before #app is replaced (core parks the account panel). */
+export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppContext, initial: OptionId,
+  opts: { source?: DataSource; beforeSwap?: () => void } = {}): Switcher {
+  const live = opts.source === "live";
   const host: HTMLElement | null = doc.querySelector<HTMLElement>("#app");
   if (!host) throw new Error("Missing #app");
   const first: HTMLElement = host;
@@ -19,10 +33,11 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
   function mount(id: OptionId) {
     const next = options.find(o => o.id === id) ?? options[0]!;
     if (current) { try { current.unmount(); } catch (e) { console.error(e); } }
+    opts.beforeSwap?.();
     const fresh = doc.createElement("div");
     fresh.id = "app"; fresh.className = "lms-app";
     (doc.querySelector("#app") ?? first).replaceWith(fresh);
-    style.dataset.option = next.id; style.textContent = next.css;
+    style.dataset.option = next.id; style.textContent = live ? withoutRemoteFonts(next.css) : next.css;
     doc.documentElement.dataset.option = next.id;
     // An option with its own 연결 entry hides main's floating button; any other option keeps it.
     if (next.connectionsEntry) doc.documentElement.dataset.connections = "docked";
@@ -39,8 +54,8 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
       <p class="lms-switcher__label" id="lms-switcher-label">화면 옵션 · 소유자 선택 전</p>
       <div class="lms-switcher__options" role="radiogroup" aria-labelledby="lms-switcher-label"></div>
       <label class="lms-switcher__row"><input type="checkbox" data-lms-motion> 모션 줄이기</label>
-      <label class="lms-switcher__row">검토 상태 <select data-lms-review>${(Object.keys(REVIEW_LABEL) as ReviewState[]).map(s => `<option value="${s}">${REVIEW_LABEL[s]}</option>`).join("")}</select></label>
-      <p class="lms-switcher__note">데모 데이터 · 합성 · 실제 계정과 연결되지 않아요</p>
+      <label class="lms-switcher__row"${live ? " hidden" : ""}>검토 상태 <select data-lms-review>${(Object.keys(REVIEW_LABEL) as ReviewState[]).map(s => `<option value="${s}">${REVIEW_LABEL[s]}</option>`).join("")}</select></label>
+      <p class="lms-switcher__note">${live ? "실제 학생 데이터 · 없는 정보는 ‘아직 연결 전’으로 보여요" : "데모 데이터 · 합성 · 실제 계정과 연결되지 않아요"}</p>
     </div>
     <button type="button" class="lms-switcher__toggle" aria-expanded="false" aria-controls="lms-switcher-panel"><span class="lms-switcher__kicker">옵션</span><b></b></button>`;
   doc.body.append(wrap);

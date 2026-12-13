@@ -1,5 +1,5 @@
 name = "lms-bot-collector"
-main = "src/index.ts"
+main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
 
 # The VAULT bucket binding (DP01 conventions; bound by BE06): the
@@ -14,3 +14,9 @@ bucket_name = "lms-bot-vault"
 
 [vars]
 ACTIVE_TERM = "2026-2"
+
+# Collection receives only validity checks, never gateway authority namespaces.
+[[services]]
+binding = "STUDENT_COLLECTION_AUTHORITY"
+service = "lms-bot-gateway"
+entrypoint = "StudentCollectionAuthorityEntrypoint"

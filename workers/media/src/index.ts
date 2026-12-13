@@ -1,12 +1,12 @@
-// Media worker (README: 영상·전사·스크린샷 파이프라인). Live entrypoint:
-// /health plus POST /actions through the shared worker entrypoint,
-// dispatching the composition's registrations (stitch, and the
-// provider-bound download, audio, resolve and transcribe actions when
-// their ports are bound) through the action gateway. Answers 503
-// worker_unavailable until the composition ports are bound.
-import { createWorkerFetch } from "../../../packages/core/src/worker-entrypoint.js";
+import { createWorkerFetch, healthOnlyHttp, resolveDomainPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { composeMediaActions, type MediaPorts } from "./composition.js";
 
-export default {
-  fetch: createWorkerFetch<MediaPorts>({ worker: "media", compose: composeMediaActions }),
+const actionsFetch = createWorkerFetch<MediaPorts>({ worker: "media", compose: composeMediaActions });
+
+export const mediaService = {
+  fetch(request: Request, env: MediaPorts = {}): Promise<Response> {
+    return actionsFetch(request, resolveDomainPorts(env));
+  },
 };
+
+export default healthOnlyHttp("media");

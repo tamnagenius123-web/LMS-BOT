@@ -74,6 +74,32 @@ function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
     requestId, resourceRefs: [], input }, action, s.audit, s.now);
 }
 
+test("collection scope pins the exact current timetable and binding revisions", async () => {
+  const s = setup();
+  try {
+    const refs = await s.store.sync(SYNC);
+    const input = { tenantId: SYNC.tenantId, userId: SYNC.userId, term: TERM };
+    const scope = await s.store.collectionScope(input);
+    assert.ok(scope);
+    assert.deepEqual(scope.timetableRef, refs.timetable);
+    assert.deepEqual(scope.bindingsRef, refs.bindings);
+    assert.deepEqual(scope.targets, refs.targets);
+    assert.equal(scope.unresolved.length, refs.unresolved.length);
+    assert.equal(await s.store.collectionScope({ ...input, userId: "peer" }), null);
+    const read = s.vault.readHead.bind(s.vault);
+    let changed = false;
+    s.vault.readHead = async (tenant, id) => {
+      const value = await read(tenant, id);
+      if (!changed && id.startsWith("bindings/")) {
+        changed = true;
+        await s.store.sync({ ...SYNC, syncId: "changed", capture: { ...SYNC.capture, records: [] }, mappings: [] });
+      }
+      return value;
+    };
+    assert.equal(await s.store.collectionScope(input), null);
+  } finally { s.close(); }
+});
+
 test("sync binds by term/section/source identity, never by title; readback opens the original capture", async () => {
   const s = setup();
   try {
@@ -214,6 +240,31 @@ test("dropping a course and re-adding it, or adding then removing a mapping, kee
     const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
     assert.ok(read.status === "found");
     assert.equal(read.bindings.filter(x => x.status === "bound").length, 2);
+  } finally { s.close(); }
+});
+
+test("an interrupted sync exposes the new timetable without the previous revision's bindings", async () => {
+  const s = setup();
+  try {
+    await s.store.sync(SYNC);
+    const updated = { ...SYNC, syncId: "drop-course",
+      capture: { ...SYNC.capture, records: RECORDS.filter(r => r.courseCode !== "SYN-102") } };
+    const put = s.vault.putArtifact.bind(s.vault);
+    s.vault.putArtifact = artifact => {
+      if (artifact.kind === "CourseBindingSet") throw new Error("binding write interrupted");
+      return put(artifact);
+    };
+    await assert.rejects(s.store.sync(updated), /binding write interrupted/);
+    const query = { tenantId: SYNC.tenantId, userId: SYNC.userId, term: SYNC.term };
+    const interrupted = await s.store.read(query);
+    expectStatus(interrupted, "found");
+    assert.ok(interrupted.timetable.courses.every(course => course.courseCode !== "SYN-102"));
+    assert.deepEqual(interrupted.bindings, []);
+    s.vault.putArtifact = put;
+    await s.store.sync(updated);
+    const restored = await s.store.read(query);
+    expectStatus(restored, "found");
+    assert.equal(restored.bindings.filter(binding => binding.status === "bound").length, 1);
   } finally { s.close(); }
 });
 

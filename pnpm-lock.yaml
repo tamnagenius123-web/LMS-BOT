@@ -24,6 +24,9 @@ importers:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -43,7 +46,14 @@ importers:
 
   packages/providers: {}
 
-  packages/runtime: {}
+  packages/runtime:
+    dependencies:
+      '@huggingface/tokenizers':
+        specifier: 0.2.0
+        version: 0.2.0
+      js-tiktoken:
+        specifier: 1.0.21
+        version: 1.0.21
 
   packages/vault: {}
 
@@ -223,6 +233,9 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
+
+  '@huggingface/tokenizers@0.2.0':
+    resolution: {integrity: sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==}
 
   '@langchain/core@1.5.1':
     resolution: {integrity: sha512-vPtTZGYxzpJBDJ4BHkPJZpC4+ceAFl+Fs1YCXy2VQiUsPRvNEJmXIE/sJLza5MroKRltPLMfJ/qIsSPHqUBr1w==}
@@ -1021,6 +1034,8 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
+
+  '@huggingface/tokenizers@0.2.0': {}
 
   '@langchain/core@1.5.1':
     dependencies:

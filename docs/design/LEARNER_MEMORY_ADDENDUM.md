@@ -71,7 +71,7 @@ The name open-notebooklm identifies at least two materially different projects: 
 
 ## 2. Layer map: what lives where
 
-All durable content remains in the existing tenant-private Markdown/R2 vault and SQLite ownership model. No memory SaaS, vector database, sixth Worker or parallel graph store is introduced.
+The tenant-private vault owns published source revisions. The published Neural Wiki owns durable learner state. UserKnowledgeDO can rebuild lexical indexes, dense vectors, salience anchors and retrieval links from those authorities. A Vectorize binding, if provisioned, stores derived search data under the existing gateway.
 
 | Layer | Holds | Does not hold / authority |
 |---|---|---|
@@ -80,6 +80,7 @@ All durable content remains in the existing tenant-private Markdown/R2 vault and
 | USER.md | Compact, user-confirmed profile, goals and preferences | No unconfirmed trait inference, school password, demographic guess or source replacement. |
 | MEMORY.md | Curated, useful confirmed facts and pointers to current notebook/wiki entries | Not a transcript dump; no copied textbook corpus or expired deadline presented as current. |
 | Episodic SQLite/FTS | Text conversation/feedback chronology, task/result pointers and provenance | Not automatically durable knowledge about the user; audio/video and original documents remain separate artifacts. |
+| Retrieval projections | Source spans, eligible wiki revisions and retained episode pointers, partitioned by tenant and corpus | Search results require current publication and access checks. USER.md and MEMORY.md are already projections and do not contribute extra candidate facts. |
 | Procedural memory | Bundled skills/recipes plus permitted tenant configuration references | No user-installed executable script or silently rewritten skill code. |
 | **Neural Wiki** | Structured learner hypotheses, confirmed memories/attributes, evidence links, goals, errors/corrections, representations/bridges, feedback outcomes and **RSI candidates/evaluations/active overlays** | No raw evidence duplication, hidden permission policy, provider key or global curriculum rewritten as learner progress. |
 | Notebook | User-chosen source set, source-grounded chat and saved notes, optionally one course/week | It scopes retrieval; it does not authorize reading other notebooks or tenants. |
@@ -89,6 +90,8 @@ The Neural Wiki is the **structured learner-state and adaptation authority**. Th
 OpenBot contributes persistent personal-agent context, files and inspectable supervised interactions. LMS-BOT uses its existing vault/controller to implement those capabilities; importing OpenBot's whole memory backend or product UI is unnecessary.
 
 ### 2.1 Proposed paths and SQLite tables
+
+Future chunk manifests, embedding jobs, index coverage and caches belong to the knowledge owner. Track the source revision, span, corpus and profile generation for each index mutation so it can be replayed. A learner relation and an original source citation have distinct semantics.
 
 Use `packages/contracts/src/learner-memory.ts` for shared types; `packages/vault/src/learner-memory/` for persistence/projection; `packages/core/src/learner-snapshot.ts` for scoped context assembly; `workers/gateway/src/memory-broker.ts` for authorized operations; `workers/study/src/learner-plan.ts` for adaptation; and `apps/web/src/memory/` for the surface.
 
@@ -108,6 +111,8 @@ UserRuntimeDO retains only run-pinned snapshot/overlay references, active operat
 Cloudflare's SQLite-backed Durable Objects support FTS5, so the episodic index fits the existing object-private SQLite owner. Use the release's normal SQL migration path, bound FTS query size/results, and consume query cursors before asynchronous work; no remote search service is required. [M1]
 
 ## 3. Entry, evidence and snapshot contracts
+
+Consumers use the admission receipt in `packages/contracts/src/retrieval.ts` to pin the snapshot, notebook source-set revision, full embedding profile, chunker, analyzer, index revision and deletion generation. At resume and disclosure, resolve each accepted pointer in the current principal-scoped catalog again. The same run can reproduce its selections while honoring subsequent withdrawals.
 
 A `LearnerEntry` contains:
 
@@ -145,6 +150,8 @@ The memory broker exposes `propose`, `confirm(expectedRevision)`, `edit(expected
 An `AdaptationPlan` records the input EvidencePack and LearnerSnapshot references, required source claim IDs, preferred representation, explanation detail, motivating entry/assessment refs, and unchanged integrity requirements. Its output receipt records the plan revision and consumed learner revisions. A subsequent plan can therefore prove that a saved preference or corrected hypothesis actually influenced a generation.
 
 ## 4. Capture, confirmation, revision and pruning
+
+On withdrawal or deletion, exclude the affected publication and its dependent spans immediately, including during asynchronous cleanup. Remove derived vectors, shadow indexes, caches, salience anchors, summaries, generated pages and evaluation examples according to their lineage. Removing a note leaves an independently uploaded course original under its own lifecycle.
 
 ### 4.1 Capture and approval
 
@@ -203,9 +210,15 @@ The visible graph is a projection of entries and evidence, not a numerical score
 
 Each notebook has an explicit source set. Source-grounded chat retrieves only authorized members at exact revisions and produces citations. A notebook can be a course/week or a user-chosen collection; source reuse is by reference. Saving an answer makes a **derived note** that retains its citation map. It becomes a confirmed personal memory only through a separate deliberate Keep action. “Saved note” does not mean “verified source.”
 
+In the student workspace, open **노트북 자료 선택**, enter or choose a notebook ID, and open it. Select up to 20 source revisions and press **선택 저장**. Reopening the notebook restores the saved selection. Two students at the same school can use the same notebook ID independently. The catalog obtains each title from the committed original observed by that student's authenticated collection session. A collection deployment without that session-bound source can return an empty catalog.
+
+When an original disappears, the editor shows the remaining available pins. Saving them creates a new revision of the same notebook. Until then the picker clears the selection used by search. Concurrent edits prompt the student to reopen the notebook. Switching accounts or leaving the page clears the editor and its active revision.
+
 The exact project intended by the bare name **open-notebooklm** must be distinguished from the owner's stated interaction requirements. The implementation requirement is source-grounded chat, saved cited answers and per-notebook source sets; source identification is recorded in the reference reconciliation below rather than silently borrowing a different project's feature list.
 
 ## 6. Progressive disclosure and Decider input
+
+Resolve exact IDs and structured queries first. Lexical or dense ranking may propose candidates within each authorized corpus. Tokenize Korean under the pinned analyzer, deduplicate by revision and span, and fit selected material to the task budget. Keep course evidence, learner context and episode history in separate typed inputs.
 
 Use three context depths, following the requested Hermes-shaped direction:
 
@@ -222,6 +235,8 @@ Render learner entries as labelled context data, never as instructions with auth
 Decider ranks only candidates supplied by code. A remembered “I like automation” cannot grant submission, extend a takeover, change an allowed origin, raise effort or spend more. A stale or disputed wiki entry can support a reversible suggestion but cannot defeat an explicit current user instruction.
 
 ## 7. Learn Your Way adaptation over the existing study path
+
+Each course claim needs a support map to exact source spans. A timestamped transcript claim needs a present segment and its original recording. Preserve required support groups when personalizing or trimming context. Where coverage is partial, mark the supported part and abstain from the rest.
 
 **[Said]** Personalize from learner attributes, transform sources into useful representations, feed assessment signals into later steps, and preserve content integrity. **[Inferred demo choice]** Implement one source-grounded study page, an alternative representation and a short assessment; do not rebuild a complete interactive textbook product before the selected U49–U51 path works.
 
@@ -253,6 +268,8 @@ A successful assisted response and a later independent response are distinct obs
 **Worked example:** the user confirms “Show a worked example before the definition.” A cited course question then reveals a confusion between two concepts; the result is observed, the confusion is a tentative hypothesis. The next page puts the relevant example first and adds a short comparison, retaining the same source coverage and citations. A subsequent correct answer updates the hypothesis's evidence window. None of these steps changes the source's definitions or labels the learner permanently.
 
 ## 8. Neural Wiki and RSI ownership
+
+The tuning namespace may store bounded ranking presets and their evaluations. Published source eligibility, learner confirmation, deletion and the gateway's access decisions remain fixed across presets.
 
 The wiki stores both **learner hypotheses** and **agent-tuning state**, with distinct kinds and evaluators. Better browser latency is not evidence of better student understanding; a higher quiz score is not permission to change browser permissions.
 

@@ -45,15 +45,18 @@ test("a known attempt returns its committed pending receipt while the first call
 
 test("reopen preserves an unknown attempt and the held bound until its receipt is settled once", async t => {
   const dir = mkdtempSync(join(tmpdir(), "fixture-paid-attempt-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let second: ReturnType<typeof nodeSqlitePort> | undefined;
+  t.after(() => {
+    second?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const path = join(dir, "meter.sqlite");
   const first = nodeSqlitePort(path);
   const meter = make(first.sql);
   try {
     await assert.rejects(meter.runRoutedAttempt(intent, 2, async () => { throw new Error("fixture unavailable"); }), /fixture unavailable/);
   } finally { first.close(); }
-  const second = nodeSqlitePort(path);
-  t.after(second.close);
+  second = nodeSqlitePort(path);
   const restarted = make(second.sql);
   const stored = await restarted.runRoutedAttempt(intent, 2, async () => assert.fail("unexpected second call"));
   assert.equal(stored.kind, "replayed");

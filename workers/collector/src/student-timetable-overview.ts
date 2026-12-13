@@ -15,12 +15,17 @@ export function timetableOverviewPort(store: Pick<TimetableStore, "read">, term:
       const result = await store.read({ tenantId, userId, term });
       if (result.status === "absent") return null;
       return {
-        tenantId, userId, status: "ready" as const, updatedAt: null,
+        // The committed content timestamp, not the latest collection attempt.
+        tenantId, userId, status: "ready" as const, updatedAt: result.observedAt,
         courses: result.timetable.courses.map(course => ({
           id: course.courseKey,
           name: course.title,
           schedule: course.meetings.map(m => weekdays[m.dayOfWeek] + " " + m.periodText).join(" · ") || null,
           room: [...new Set(course.meetings.map(m => m.room).filter(r => r.trim()))].join(" · ") || null,
+          meetings: course.meetings.map(m => ({
+            dayOfWeek: m.dayOfWeek, periodText: m.periodText, room: m.room.trim() ? m.room : null,
+            start: null, end: null,
+          })),
         })),
       };
     },

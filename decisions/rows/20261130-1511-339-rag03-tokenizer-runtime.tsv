@@ -1,0 +1,1 @@
+2026-11-30 15:11 KST	검색 요청에 사용하는 Qwen과 OpenAI 인코더의 토크나이저 및 사전을 컨테이너에 고정하고 완성된 입력의 토큰 수를 로컬에서 계산한다.	질문 지시문과 문서별 종료 토큰까지 요청마다 포함해야 한글 강의 자료의 비용 사전 예약이 실제 입력과 일치한다.	dhkim0066 (codex lane)	RAG-03, ASTRA_ROUND3_DELTA §4.3, tests/embedding-tokenizers.test.ts, 참조 구현에서 Qwen 499토큰 일치

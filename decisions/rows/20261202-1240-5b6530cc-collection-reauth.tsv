@@ -1,0 +1,1 @@
+2026-12-02 12:40 KST	#820 학교 수집 재인증 거절을 typed fault로 저장하고 기존 로그인 복구에 연결	저장된 시간표와 이전 수집 결과를 유지하며 늦은 실패가 최신 성공을 덮지 않게 시작 receipt sequence로 조건부 기록; 실학교 인수는 #814/#816 이후 별도	dhkim0066	#820; tests/student-collection-reauth.test.ts; tests/student-connection-fault-store.test.ts; tests/web-collection-reauth.test.ts; tests/student-collection-reauth-chromium.mjs

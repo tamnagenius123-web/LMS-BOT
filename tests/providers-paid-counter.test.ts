@@ -46,13 +46,14 @@ test("a reservation left by a crash blocks until it is stale, then is recovered 
   assert.equal(await open().run(3, ok(0)), "ok");
 });
 
-test("a crash reservation does not survive into the next day once stale", async () => {
+test("a pending prior-day reservation remains funded after its active lock expires", async () => {
   const { clock, open } = setup({ staleAfterMs: 60_000 });
   void open().run(2, never);
   clock.day = "2026-11-30";
   await assert.rejects(open().run(1, ok(0)), budgetWait);
   clock.now += 61_000;
-  assert.equal(await open().run(5, ok(0)), "ok");
+  await assert.rejects(open().run(3.000000001, ok(0)), budgetWait);
+  assert.equal(await open().run(3, ok(0)), "ok");
 });
 
 test("a recovered call that finishes late settles its own debit without releasing the newer reservation", async () => {

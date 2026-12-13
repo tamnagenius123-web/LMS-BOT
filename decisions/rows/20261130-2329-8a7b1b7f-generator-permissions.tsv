@@ -1,0 +1,1 @@
+2026-11-30 23:29 KST	Keep generator verification read-only and scope synchronization permissions to main	The two generated-artifact publishers need write access only during synchronization	dhkim0066	decisions-index.yml, roadmap-telemetry.yml, ci/policy/test_generator_permissions.py
