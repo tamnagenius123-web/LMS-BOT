@@ -16,9 +16,9 @@ The memo asks for "canonical pair with placement checks" (C6). On the compiled i
 Citation marks are caption-size text and the renderer painted them in `primary`, so every citation in an ink deck would fail 4.5:1. `lintTemplate` could not see it, because citations were not a slot pair.
 
 - **`SlideTemplate.citation?: string`** is a role, defaulting to `primary`. The renderer's `.cite` uses it.
-- **Lint.** `lintTemplate` now checks the citation role against the `on` surface of every slot that renders citation marks (bullets, stats, chart) at 4.5:1. The check applies to every template, and the four paper templates pass unchanged.
+- **Lint.** `lintTemplate` now checks the citation role against the `on` surface of every slot that renders citation marks (bullets, stats, chart) at 4.5:1, using the effective surface: the card fill when items sit on cards. A planted weak citation role on data-focus stat cards is refused. The check applies to every template, and the four paper templates pass unchanged.
 - **dark-keynote** sets `citation: "ink-strong"`. This is recorded as a deviation.
-- **Owner decision, not taken here.** A `roles-dark` override of `primary` in DESIGN.md would let ink decks keep primary source links. That belongs to the design authority and is flagged, not taken.
+- **Open design question (owner; carried by the orchestrator).** Should DESIGN.md `roles-dark` override `primary`, so ink decks keep primary source links? DESIGN.md is not edited here. The template-level citation role makes the deck pass without it: 3.09:1 (canvas) and 2.94:1 (surface-1) before, 14.27:1 after.
 - **Paper templates render byte-identically** to the #1165 head (`cmp` on minimal-report, bold-title, data-focus and card-grid fixture decks).
 
 ## Migration per memo §6.2

@@ -103,8 +103,9 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
       }
       pair(where, s.color, s.on, LARGE.includes(s.style) ? 3 : 4.5, "");
       if (s.label) pair(where, s.label.color, s.on, LARGE.includes(s.label.style) ? 3 : 4.5, "label ");
-      // Citation marks render inside bullets, stat labels and chart labels, on the slot's own surface.
-      if (s.slot === "bullets" || s.slot === "stats" || s.slot === "chart") pair(where, t.citation ?? "primary", s.on, 4.5, "citation ");
+      // Citation marks render inside bullets, stat labels and chart bar labels (every cite() call site), on the
+      // effective surface: the card fill when items sit on cards, otherwise the slot's own surface.
+      if (s.slot === "bullets" || s.slot === "stats" || s.slot === "chart") pair(where, t.citation ?? "primary", s.card?.fill ?? s.on, 4.5, "citation ");
       if (s.mark !== undefined) {
         if (!/^chart-\d$/.test(s.mark)) problems.push(`${where}: data mark ${s.mark} is not a scoped chart role`);
         pair(where, s.mark, s.on, 3, "mark ");

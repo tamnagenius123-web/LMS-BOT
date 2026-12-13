@@ -186,6 +186,9 @@ test("dark-keynote is an ink template that lints clean, and the citation pair is
   // Placement check: primary citation marks on the ink canvas are refused (3.09:1), and the same check guards paper templates.
   assert.match(lintTemplate({ ...dark, citation: undefined }, tokens).join("\n"), /citation primary on canvas is 3\.09:1, below 4\.5:1/);
   assert.match(lintTemplate({ ...grid, citation: "surface-2" }, tokens).join("\n"), /card-grid\.content\.bullets: citation surface-2 on surface-1/);
+  // The effective surface is the card fill: data-focus stat labels carry citations on their surface-1 cards.
+  assert.match(lintTemplate({ ...SLIDE_TEMPLATES["data-focus"]!, citation: "surface-2" }, tokens).join("\n"),
+    /data-focus\.data\.stats: citation surface-2 on surface-1/);
   for (const t of Object.values(SLIDE_TEMPLATES)) assert.deepEqual(lintTemplate(t, tokens), [], t.id);
 });
 
