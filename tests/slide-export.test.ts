@@ -4,7 +4,7 @@ import test from "node:test";
 import { exportSlides } from "../packages/core/src/slide-export.js";
 import type { SlideTheme } from "../packages/core/src/slide-html.js";
 
-const tokens = JSON.parse(readFileSync(new URL("../docs/design/sk03-design/tokens.json", import.meta.url), "utf8")) as {
+const tokens = JSON.parse(readFileSync(new URL("../docs/design/sk03-design/tokens.v0.1.0.json", import.meta.url), "utf8")) as {
   themes: { paper: { color: Record<string, { cssVar: string; value: string }> } };
   type: { title: { pt: number }; body: { pt: number } };
 };
