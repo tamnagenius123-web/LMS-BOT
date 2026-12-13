@@ -15,7 +15,10 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
 import { isAppTenant } from "./authority-scope.js";
 import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
+import { StudentAiKeyStore } from "./student-ai-key.js";
+import type { StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
 import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { WorkspaceAuthority } from "./workspace-authority.js";
 import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
 
@@ -31,7 +34,7 @@ export class UserSecretAuthority {
     private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
     private readonly proposalTransport?: typeof fetch,
     private readonly domainPorts?: { sessionCurrent(authority: StudentCollectionAuthority): Promise<boolean>; audio?: SpeechAudioPort; now?: () => number },
-    workspaceFetch?: GoogleFetch,
+    workspacePorts: { fetch?: GoogleFetch; objects?: ObjectStorePort } = {},
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -42,7 +45,7 @@ export class UserSecretAuthority {
     this.vaultEnv = { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] };
     this.providers = new DeploymentProviderEnv(sql, this.vaultEnv);
     this.workspace = new WorkspaceAuthority(sql, { ...this.vaultEnv, GOOGLE_OAUTH_CLIENT_ID: env.GOOGLE_OAUTH_CLIENT_ID,
-      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET }, (tenant, user) => this.authorize(tenant, user), workspaceFetch);
+      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET }, (tenant, user) => this.authorize(tenant, user), workspacePorts.fetch, workspacePorts.objects);
   }
 
   private async authorize(tenantId: string, userId: string): Promise<void> {
@@ -63,6 +66,8 @@ export class UserSecretAuthority {
   workspaceRecord(...args: Parameters<WorkspaceAuthority["workspaceRecord"]>) { return this.workspace.workspaceRecord(...args); }
   workspaceReadThread(...args: Parameters<WorkspaceAuthority["workspaceReadThread"]>) { return this.workspace.workspaceReadThread(...args); }
   workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
+  workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
+  workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -155,6 +160,24 @@ export class UserSecretAuthority {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("invalid usage day");
     return readPaidUsage(this.sql, tenantId, day);
   }
+  // The student's own SSU gateway key (BK11). The key enters here once
+  // and leaves only as the Authorization header of gateway reads.
+  async studentAiKeyView(tenantId: string, userId: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().view(tenantId, userId);
+  }
+  async studentAiKeyConnect(tenantId: string, userId: string, key: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    if (typeof key !== "string" || !/^\S{8,512}$/.test(key)) throw new TypeError("invalid gateway key shape");
+    return this.aiKeys().connect(tenantId, userId, key);
+  }
+  async studentAiKeyDisconnect(tenantId: string, userId: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().disconnect(tenantId, userId);
+  }
+  private aiKeys(): StudentAiKeyStore {
+    return new StudentAiKeyStore(this.sql, this.vaultEnv, this.proposalTransport ?? fetch);
+  }
   async providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
     await this.authorize(tenantId, userId);
     return this.providers.validate(tenantId, userId, connectionId);
@@ -191,7 +214,9 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
   | "generateAssignmentDraft" | "assignmentDraftReady"
-  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft">;
+  | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
+  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
+  | "workspaceUploadRecording" | "workspaceCreateEvent">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

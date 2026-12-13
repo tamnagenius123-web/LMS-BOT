@@ -60,6 +60,10 @@ function check(run: TaskRunInput): void {
     throw new Error("failure cause is missing");
 }
 
+// The per-user key a shared store files a student's runs under.
+export const taskRunTenant = (owner: { tenantId: string; userId: string }): string =>
+  JSON.stringify([owner.tenantId, owner.userId]);
+
 export class TaskTelemetry {
   constructor(private readonly sql: SqlPort) {
     sql.run(`CREATE TABLE IF NOT EXISTS task_runs (

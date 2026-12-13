@@ -60,3 +60,30 @@ Card prices (`GET /models/{id}/`, USD per 1M tokens): deepseek-v4.1-flash
 The error responses for exhausted credits, a revoked key and the
 120 req / 60 s limit were not provoked. The adapter maps 401 to
 `reauth_required` and 402 / 429 to `budget_wait`, all settled at zero.
+
+## Acceptance on a student's own key (2026-12-13 13:52Z)
+
+Owner scope change (2026-12-13): every student uses their own key, so
+acceptance runs the student path. `LMS_BOT_LIVE_PAID=1
+NODE_USE_ENV_PROXY=1 node --import tsx tests/live-baze-check.ts` makes one
+paid call; the proxy supplies the key and the "typed" value is the
+placeholder `proxy-injected`:
+
+1. `UserSecretAuthority.studentAiKeyConnect`: a free `/credits/` probe,
+   then the vault envelope and generation route `student-ssu-baze`. View:
+   `connected`, credits remaining 9953.44 / quota 12000, renews 2027-01-01.
+2. `generateStudentProposal` (summary-notes, caller budget 900 tokens),
+   with no operator policy registered: deepseek-v4.1-flash, prompt 123,
+   completion 309 (**reasoning 105**, text 203), `max_tokens` sent
+   900 + 4096. Receipt settled at **5.4077 credits** on connection
+   `student-ssu-baze`, admission bound US$0.011161. The 4-place `/credits/`
+   delta was **5.4077: exact match**.
+3. View afterwards: `connected`, remaining 9948.03.
+
+Reasoning share on this realistic summary prompt: 105 of 309 completion
+tokens (34%). Combined with the earlier probes (89/573, 102/112, 26/29),
+reasoning stayed under about 110 tokens except when it was truncated. The
+4096-token headroom is therefore generous, and it costs only admission
+bound, never actual spend.
+
+Lane total so far: 7 paid calls.

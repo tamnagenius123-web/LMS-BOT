@@ -28,6 +28,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentAiKey } from "./student-ai-key.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentWorkspace } from "./student-workspace.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
@@ -255,7 +256,7 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}, context?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/student/workspace")) return handleStudentWorkspace(request, env);
+    if (url.pathname.startsWith("/api/student/workspace")) return handleStudentWorkspace(request, env, () => collectionConsumersFor(env, request)?.calendar);
     if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
       const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
       return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
@@ -338,6 +339,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/usage")
       return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")

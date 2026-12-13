@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bugSubmissionSchema, ratingSubmissionSchema } from "../../../packages/vault/src/explicit-feedback.js";
 import { feedbackSummarySchema, type FeedbackCommand, type FeedbackReply } from "../../../packages/vault/src/feedback-inbox.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
@@ -11,9 +12,13 @@ const commands = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("summary"), summary: feedbackSummarySchema }),
   z.strictObject({ kind: z.literal("reset"), binding, generation: z.number().int().nonnegative() }),
   z.strictObject({ kind: z.literal("delete"), binding, eventId: z.uuid() }),
+  // TF02: the run context is attached server-side from the recorded run, never sent.
+  z.strictObject({ kind: z.literal("rate"), submission: ratingSubmissionSchema }),
+  z.strictObject({ kind: z.literal("bug"), submission: bugSubmissionSchema }),
+  z.strictObject({ kind: z.literal("list") }),
 ]);
 // Erasing one's own feedback never needs the collection capability (FB02).
-const erasing = new Set(["reset", "delete"]);
+const erasing = new Set(["reset", "delete", "list"]);
 
 async function readCommand(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
