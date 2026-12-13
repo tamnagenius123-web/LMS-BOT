@@ -57,6 +57,8 @@ test("takeover is refused for another student or tenant, and for a lease that is
   const { p } = port();
   assert.deepEqual(await begin(p, alice, { ...handoff, state: "resumed" }), { phase: "refused", reason: "handoff_not_open" });
   assert.deepEqual(await begin(p, alice, { ...handoff, deadline: new Date(T0).toISOString() }), { phase: "refused", reason: "handoff_not_open" });
+  const other = { ...handoff, attachment: { kind: "headed-browser" as const, browserInstanceId: "browser-9", controlEpoch: 2 } };
+  assert.deepEqual(await begin(p, alice, other), { phase: "refused", reason: "handoff_not_open" }, "a lease already holding another browser");
 });
 
 test("return revokes and drains human input, re-observes, probes, captures auth state, re-observes and issues a new epoch", async () => {
@@ -72,6 +74,7 @@ test("return revokes and drains human input, re-observes, probes, captures auth 
   assert.equal(back.botEpoch, 6);
   assert.deepEqual(back.proof, { kind: "browser-session", browserInstanceId: "browser-1", controlEpoch: 5, probe: "passed" });
   assert.equal(back.authState, "committed");
+  assert.equal(back.handoff.state, "resumed", "the #833 lease closes through the browser-session proof");
 });
 
 test("expiry, another student, undrained input, a lost browser or a failed probe never resume work", async () => {

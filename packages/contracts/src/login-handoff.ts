@@ -1,3 +1,5 @@
+import type { BrowserSessionProof } from "./browser-takeover.js";
+
 // School-login handoff (issue #833, "BA09-lite"). When automatic login
 // verification or a collection round says the student must finish the
 // school login themselves (needs_user_action, or the reauth_required
@@ -43,8 +45,9 @@ export interface LoginHandoff {
   readonly attachment: HandoffAttachment | null;
 }
 
-/** How the student proves the login is finished. BA09 adds a browser-session kind. */
-export type ResumeProof = { readonly kind: "credentials"; readonly loginId: string; readonly password: string };
+/** How the student proves the login is finished. The browser-session kind (BA09) is built by the gateway after its
+ *  readbacks and is never accepted from a client: the public resume route parses credentials only. */
+export type ResumeProof = { readonly kind: "credentials"; readonly loginId: string; readonly password: string } | BrowserSessionProof;
 
 /** What the student's client sees; never the owner, the proof or credential material. */
 export interface HandoffView {
@@ -54,4 +57,6 @@ export interface HandoffView {
   readonly detail: string | null;
   readonly openedAt: string | null;
   readonly deadline: string | null;
+  /** BA09: whether a headed browser is attached; never its instance id. */
+  readonly browserAttached: boolean;
 }
