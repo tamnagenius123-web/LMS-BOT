@@ -17,6 +17,7 @@ import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, keepFocus, must, receive, statusTag } from "./kit.js";
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
 import { matsHTML } from "./today.js";
+import { mountAttendanceReminders } from "./attendance-reminders.js";
 import { dateWords, inboxCell, studyWords } from "./today-words.js";
 
 /** Server reasons arrive verbatim and may already end a sentence. */
@@ -35,6 +36,7 @@ export function initTodayLive(app: AppC): ViewMod {
       <section class="strip-wrap" id="c-strip-wrap" aria-label="과목" data-lms-region="strip"></section>
       <div class="today-body">
         <div class="live-main">
+          <div id="c-remind"></div>
           <section aria-label="새로 온 것" data-lms-region="inbox"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num" id="c-inbox-count">모름</span></div><div data-lms-slot="example"></div><div class="rows" id="c-rows"></div></section>
           <section class="pane acct-frame" aria-labelledby="c-acct-h">
             <div class="set-acct-h"><h2 class="t-ui" id="c-acct-h">학생 계정</h2><span class="tag line">실제 데이터</span><a class="btn-link acct-more" href="#settings">설정에서 보기</a></div>
@@ -46,6 +48,8 @@ export function initTodayLive(app: AppC): ViewMod {
         <aside class="trail" id="c-trail" aria-label="오늘 수업과 마감"></aside>
       </div></div>`;
     built = true;
+    // U33a: the reminder pane, mounted once per build in its own host (no repaint replaces it).
+    mountAttendanceReminders(must("#c-remind"), { courseName: key => m().courses.find(c => c.id === key)?.name ?? key });
   }
 
   // ---------- identity band: words from core, counts only where a source answered ----------

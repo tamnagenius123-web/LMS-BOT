@@ -88,6 +88,7 @@ function fullApi(state) {
     if (path === "/api/student/usage") return [200, USAGE];
     if (path === "/api/student/tasks") return [200, { generationReady: true, tasks: [{ taskId: "test-task-1", completed: 1, total: 3 }] }];
     if (path === "/api/student/calendar") return [200, CALENDAR];
+    if (path === "/api/student/attendance-reminders") return [200, { setting: { windows: [], updatedAt: null }, receipts: [] }];
     if (path === "/api/student/feedback") return [200, { binding: "00000000-0000-4000-8000-000000000001", generation: 1, enabled: false, canCollect: true }];
     if (path === "/api/student/study-drafts") {
       if (body?.action === "confirm") { state.published = true; return [200, { publication: { artifactId: "test-study/published-1", revisionId: "1" } }]; }
