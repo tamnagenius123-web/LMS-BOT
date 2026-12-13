@@ -28,7 +28,7 @@ test("U67: the same request key twice yields the first draft and one Gmail creat
     const read = await (await s.call("/api/student/workspace/proof/gmail-read", tokenA, post({ threadId: "t1" }))).json();
     const draft = { to: ["kim@example.edu"], subject: "Re: 기말 과제 안내", body: "교수님, 질문이 있습니다.", threadId: "t1",
       citedSources: [{ messageId: read.messages[0].messageId, sourceHash: read.messages[0].sourceHash }],
-      requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" };
+      requestKey: "00000000-0000-4000-8000-000000000001" };
     const first = await s.call(PATH, tokenA, post(draft));
     const retry = await s.call(PATH, tokenA, post(draft));
     assert.equal(first.status, 200);
@@ -42,7 +42,7 @@ test("U67: the same request key twice yields the first draft and one Gmail creat
     assert.equal(calls.filter(c => c === "POST /gmail/v1/users/me/drafts").length, 1);
     const changed = await s.call(PATH, tokenA, post({ ...draft, body: "다른 본문" }));
     assert.deepEqual([changed.status, await changed.json()], [409, { status: "refused", code: "request_key_reused" }]);
-    const fresh = await (await s.call(PATH, tokenA, post({ ...draft, requestKey: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d" }))).json();
+    const fresh = await (await s.call(PATH, tokenA, post({ ...draft, requestKey: "00000000-0000-4000-8000-000000000002" }))).json();
     assert.equal(fresh.remoteDraftId, "r-draft-2");
     assert.equal(calls.some(c => /send/.test(c)), false);
   } finally { s.close(); }

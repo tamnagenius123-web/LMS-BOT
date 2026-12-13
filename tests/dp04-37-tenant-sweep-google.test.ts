@@ -59,7 +59,7 @@ test("DP04.37 (1) Google: B aiming A's workspace ids gets the answer for a missi
       const theirs = await read(await withA()), none = await read(await missing());
       await t.test(`${label} (${theirs.status})`, () => assert.deepEqual(theirs, none, label));
     };
-    const draft = (cite: object) => post({ to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [cite], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" });
+    const draft = (cite: object) => post({ to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [cite], requestKey: "00000000-0000-4000-8000-000000000001" });
     await same("professor-draft citing A's read message", () => s.call("/api/student/workspace/proof/professor-draft", tokenB, draft(aCite)),
       () => s.call("/api/student/workspace/proof/professor-draft", tokenB, draft({ messageId: "m-missing", sourceHash: "0".repeat(64) })));
     await same("drive-upload of A's stored recording", () => s.call("/api/student/workspace/proof/drive-upload", tokenB, post({ revisionId, folderId: "f1" })),
