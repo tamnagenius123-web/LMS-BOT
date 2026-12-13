@@ -1,5 +1,6 @@
 import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./live/session-expired.js";
 import { z } from "zod";
+import { COURSE_LABEL_STYLE, COURSE_SELECT_STYLE, nameChosenCourse } from "./course-select.js";
 import { courseNotePageSchema, courseNoteSchema, type CourseNote } from "../../../packages/contracts/src/student-course-notes.js";
 import type { StudentCourse } from "./student-live.js";
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
@@ -20,7 +21,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   section.setAttribute("aria-label", "강의 노트");
   section.className = "live-memory course-notes";
   section.innerHTML = `<h2>강의 노트</h2>
-    <label>과목 <select></select></label>
+    <label style="${COURSE_LABEL_STYLE}">과목 <select style="${COURSE_SELECT_STYLE}"></select></label>
     <ul aria-label="저장된 노트"></ul><button type="button" data-more hidden>더 보기</button>
     <button type="button" data-new hidden>새 노트</button>
     <form hidden><label>노트 제목 <input required maxlength="160" autocomplete="off"></label>
@@ -28,7 +29,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     <div data-draft-guard role="group" aria-label="저장하지 않은 변경사항" hidden><p></p>
     <button type="button" data-continue>계속 편집</button><button type="button" data-discard>변경사항 버리기</button></div>
     <p role="status"></p>`;
-  const courses = section.querySelector("select")!, list = section.querySelector("ul")!;
+  const courses = section.querySelector("select")!, nameCourse = () => nameChosenCourse(courses), list = section.querySelector("ul")!;
   const more = section.querySelector<HTMLButtonElement>("[data-more]")!, fresh = section.querySelector<HTMLButtonElement>("[data-new]")!;
   const form = section.querySelector("form")!, title = form.querySelector("input")!, body = form.querySelector("textarea")!;
   const save = form.querySelector("button")!, status = section.querySelector<HTMLElement>('[role="status"]')!;
@@ -98,9 +99,11 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     clear();
     courses.replaceChildren(new Option("과목 선택", ""));
     for (const row of rows) courses.add(new Option(row.name, row.id));
+    nameCourse();
     section.hidden = !rows.length;
     if (state === "ready" && parked) {
       courses.value = committedCourse = parked.course;
+      nameCourse();
       // The new session's course context differs, and the old one would be refused; the list hands out the new one.
       context = signIn === "confirmed" ? "" : parked.context;
       load();
@@ -115,6 +118,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     if (!committedCourse || doc.hidden) return;
     const current = ++generation;
     courses.value = committedCourse;
+    nameCourse();
     busy(true);
     try {
       const result = await fetcher("/api/student/course-notes", { method: "POST", credentials: "same-origin",
@@ -214,6 +218,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     if (target.kind === "saved") {
       clear();
       courses.value = committedCourse = target.courseId;
+      nameCourse();
       load(() => {
         status.textContent = "저장한 과제 노트를 여는 중이에요.";
         void request({ action: "read", noteId: target.noteId }, value => {
@@ -231,6 +236,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     } else if (target.kind === "course") {
       clear();
       courses.value = committedCourse = target.courseId;
+      nameCourse();
       if (committedCourse) load();
     } else {
       clearEditor();
@@ -271,6 +277,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   courses.addEventListener("change", () => {
     const courseId = courses.value;
     courses.value = committedCourse;
+    nameCourse();
     if (courseId !== committedCourse) navigate({ kind: "course", courseId });
   });
   more.addEventListener("click", () => load());
