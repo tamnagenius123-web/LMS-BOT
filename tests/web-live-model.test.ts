@@ -761,7 +761,8 @@ test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away
   assert.match(vm.availability.inbox.reason, /확인하고 있어요/);
   assert.equal(vm.inboxRead?.count, null, "an available reader does not invent a completed read");
   assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
-  assert.match(vm.availability.deadlines.reason, /아직 연결 전/);
+  // DP04.5: still unavailable (no confirmed-deadline source), but the reason no longer calls the candidate reader 연결 전.
+  assert.match(vm.availability.deadlines.reason, /날짜 후보를 찾아요/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });
 
