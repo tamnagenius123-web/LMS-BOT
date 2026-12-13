@@ -1,3 +1,4 @@
+import { expiredBlock } from "../live/session-expired.js";
 import { sameTenantRef, type ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
 import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
@@ -25,15 +26,17 @@ const said = {
   micFailed: "마이크를 열 수 없어요.",
   discarded: "녹음을 버렸어요. 저장 전 구간은 지웠고, 이미 저장된 구간은 남아 있어요. 요청한 전사의 서버 취소는 확인되지 않았어요.",
   offlineCut: "오프라인이 되어 녹음을 멈췄어요. 저장하지 못한 구간은 버렸어요.",
-  reauth: "로그인을 다시 확인해 주세요. 녹음을 멈추고 저장하지 못한 구간은 버렸어요.",
+  held: (n: number) => `녹음을 멈추고 마이크를 껐어요. 저장하지 못한 구간 ${n}개를 이 화면에만 보관하고 있어요 · 다시 로그인한 뒤 '보관한 구간 저장'을 눌러 주세요.`,
   replaced: "새 녹음을 시작해 이전 녹음의 남은 구간은 버렸어요. " + cost,
 } as const;
-type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "recording" | "paused" | "saving" | "done";
+type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "recording" | "paused" | "saving" | "held" | "done";
 interface Run {
   transcribe: boolean; dead: boolean; capped: boolean; release?: () => void; queue: Promise<void>;
   segmenter?: ReturnType<typeof createPcm16Segmenter>; aborts: Set<AbortController>; offset: number;
   /** Originals the server committed for this recording, in segment order (U40 attribution targets). */
   saved: ArtifactRef[];
+  /** DP04.27: segments not saved because the app session expired, held in memory only until resent or discarded. */
+  held?: Pcm16Segment[];
 }
 class Fault extends Error { constructor(readonly kind: "reauth" | "unavailable" | "offline") { super(kind); } }
 /** A segment request that did not answer within its bound (DP04.10); never fatal to the run by itself. */
@@ -76,26 +79,30 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   const resume = button("이어서 녹음", () => { if (run && phase === "paused") listen(run); });
   const stop = button("녹음 마치기", () => { if (run) finish(run, false); });
   const discard = button("녹음 버리기", () => { if (run) drop(run, said.discarded); });
+  const resend = button("보관한 구간 저장", () => { if (run && phase === "held") release(run); });
   const close = button("닫기", () => reset());
   const list = el("ol"); list.setAttribute("role", "log"); list.setAttribute("aria-label", "실시간 전사"); list.setAttribute("data-live-transcript", "");
   const css = el("style", style);
-  section.append(css, title, status, timer, note, consents, controls, list);
+  // DP04.27: the shared expired state (live/session-expired.ts) beside the status line; every paint clears it.
+  const expired = el("div");
+  section.append(css, title, status, expired, timer, note, consents, controls, list);
   root.append(section);
   // After the segments are saved, the student may assign the whole recording to one class meeting (U40).
   const attribution = mountRecordingAttribution(section, send);
 
   let phase: Phase = "closed", tenant: string | undefined, run: Run | undefined, check0: AbortController | undefined, disposed = false, blocked = false;
   function paint(next: Phase, message: string) {
-    phase = next; status.textContent = message;
+    phase = next; status.textContent = message; expired.replaceChildren();
     const focused = doc.activeElement;
     const live = next === "recording" || next === "paused" || next === "acquiring";
     open.hidden = next !== "closed" && next !== "unavailable"; open.disabled = disposed || blocked;
     consents.hidden = !["ready", "saving", "done"].includes(next);
     start.hidden = consents.hidden; start.textContent = next === "ready" ? "녹음 시작" : "새로 녹음";
     pause.hidden = next !== "recording"; resume.hidden = next !== "paused";
-    stop.hidden = !live; discard.hidden = !live && next !== "saving"; close.hidden = next === "closed";
+    stop.hidden = !live; discard.hidden = !live && next !== "saving" && next !== "held"; close.hidden = next === "closed";
+    resend.hidden = next !== "held";
     // A hidden control is never actionable, even by script or assistive technology.
-    for (const node of [start, pause, resume, stop, discard, close]) node.disabled = !!node.hidden;
+    for (const node of [start, pause, resume, stop, discard, resend, close]) node.disabled = !!node.hidden;
     open.disabled ||= !!open.hidden;
     upload.disabled = transcribe.disabled = !!consents.hidden;
     timer.hidden = !live && next !== "saving" && next !== "done"; dot.hidden = next !== "recording";
@@ -169,7 +176,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     paint("saving", message ?? (capped ? said.cap : said.saving));
     const ending = message ?? (capped ? said.cap : said.done);
     void current.queue.then(() => {
-      if (run !== current || current.dead) return;
+      if (run !== current || current.dead || current.held) return;
       paint("done", ending);
       if (current.saved.length) attribution.show(current.saved);
     });
@@ -185,10 +192,39 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     paint("ready", message);
   }
   function keep(current: Run, segment: Pcm16Segment) {
-    current.queue = current.queue.then(() => persist(current, segment)).catch((error: unknown) => {
-      if (run !== current || current.dead) return;
-      const kind = error instanceof Fault ? error.kind : "unavailable";
-      drop(current, kind === "reauth" ? said.reauth : kind === "offline" ? said.offlineCut : said.unavailable);
+    current.queue = current.queue.then(() => current.held ? void current.held.push(segment) : persist(current, segment))
+      .catch((error: unknown) => {
+        if (run !== current || current.dead) return;
+        const kind = error instanceof Fault ? error.kind : "unavailable";
+        if (kind === "reauth") { hold(current, segment); return; }
+        drop(current, kind === "offline" ? said.offlineCut : said.unavailable);
+      });
+  }
+  /** DP04.27: the app session expired under a segment upload. The microphone stops and this segment, every later one and
+   *  the unsaved tail are held in memory (never in storage); the shared expired state offers 다시 로그인. */
+  function hold(current: Run, segment: Pcm16Segment) {
+    const first = !current.held;
+    (current.held ??= []).push(segment);
+    if (first) {
+      const release = current.release; current.release = undefined; release?.();
+      const tail = current.segmenter?.flush();
+      if (tail) current.held.push(tail);
+    }
+    void current.queue.then(() => {
+      if (run !== current || current.dead || !current.held) return;
+      paint("held", said.held(current.held.length)); expired.replaceChildren(expiredBlock(doc));
+    });
+  }
+  /** '보관한 구간 저장': the held segments go through the same queue again, as the same bytes, then the run finishes. */
+  function release(current: Run) {
+    const segments = current.held ?? [];
+    current.held = undefined;
+    paint("saving", said.saving);
+    for (const segment of segments) keep(current, segment);
+    void current.queue.then(() => {
+      if (run !== current || current.dead || current.held) return;
+      paint("done", current.capped ? said.cap : said.done);
+      if (current.saved.length) attribution.show(current.saved);
     });
   }
   async function request(current: Run, url: string, init: RequestInit, ms: number) {
@@ -234,7 +270,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
       saved = { recording: body.recording, totalSeconds: body.totalSeconds };
       current.saved.push(body.recording);
     } catch (error) {
-      if (error instanceof Fault) throw error;
+      if (error instanceof Fault) { if (error.kind === "reauth") item.remove(); throw error; }
       show(error instanceof NoAnswer ? "저장 응답이 없어요 · 다른 구간은 계속 저장해요" : "저장을 확인하지 못했어요"); return;
     }
     if (!current.transcribe) { show("저장됨 · 전사하지 않음"); return; }
@@ -247,6 +283,8 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
       if (!response.ok) throw Error();
       show(transcriptTexts(body, saved).join(" "));
     } catch (error) {
+      // DP04.27: the segment is saved; only its transcription met an expired session. Nothing is held or resent.
+      if (error instanceof Fault && error.kind === "reauth") { show("저장됨 · 로그인이 만료돼 전사하지 않았어요"); return; }
       if (error instanceof Fault) throw error;
       // Never left as "전사 중": a transcription that did not answer is named as unknown, with its possible cost.
       show(error instanceof NoAnswer ? "저장됨 · 전사 응답이 없어 결과를 아직 몰라요 · " + cost : "전사 결과를 확인하지 못했어요 · " + cost);

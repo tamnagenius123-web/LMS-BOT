@@ -26,6 +26,7 @@ async function open(width, plan) {
     const mode = plan.upload(attempt);
     if (mode === "hang") return new Promise(() => {});
     if (mode === "503") return route.fulfill({ status: 503, json: { status: "unavailable", detail: LEAK_SENTINEL } });
+    if (mode === "401") return route.fulfill({ status: 401, json: { status: "sign_in_required", detail: LEAK_SENTINEL } });
     const recording = { tenantId: TENANT, artifactId: "recordings/live-" + (++n), revisionId: String(n).padStart(64, "0") };
     return route.fulfill({ json: { recording, totalSeconds: seconds } });
   });
@@ -109,6 +110,26 @@ try {
       assert.equal(t.uploads.length, 2, `${width}: one retry, then stop asking`);
       assert.equal(await t.live.locator("[data-recording-attribution]:visible").count(), 0);
       await noLeak(t.page, `${width} upload hang`);
+      await t.context.close();
+    }
+    // 5) DP04.27: the app session expires before a segment is saved. The microphone stops, the unsaved segment is held in
+    //    memory (never discarded), the shared expired state offers 다시 로그인, and '보관한 구간 저장' sends the same bytes.
+    {
+      const t = await open(width, { upload: a => a === 1 ? "401" : "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.live.getByText("로그인이 만료되었어요").waitFor();
+      assert.ok(await t.live.getByRole("button", { name: "다시 로그인" }).isVisible(), `${width}: offers sign-in`);
+      assert.match(await t.status.innerText(), /보관/, `${width}: the unsaved part is named as kept, not discarded`);
+      assert.doesNotMatch(await t.live.innerText(), /버렸어요/, `${width}: nothing said to be discarded`);
+      await t.live.getByRole("button", { name: "보관한 구간 저장" }).click();
+      await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+      assert.equal(t.uploads.length, 2, `${width}: the held part is sent once more`);
+      assert.equal(t.uploads[0], t.uploads[1], `${width}: the same segment`);
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사 1" }).waitFor();
+      assert.equal(await t.page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).then(x => /RIFF|audio/.test(x)), false,
+        `${width}: nothing of the audio in web storage`);
+      await noLeak(t.page, `${width} expired hold`);
       await t.context.close();
     }
   }
