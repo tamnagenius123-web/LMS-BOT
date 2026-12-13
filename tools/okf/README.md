@@ -23,3 +23,12 @@ frontmatter key counts as semantic except `x-lms-id` and
 with its old and new value. Dependants are found through the same
 normative traversal as for any other cause, so a metadata-only change
 never reads as "no impact".
+
+## Coverage classification
+
+Audit D8 classifies paths under `docs/design/` explicitly. The frozen
+Astra originals (`astra-round4-original/`, `astra-sk03-original/`) are
+excluded from graph coverage alongside `original/`, and `ui/` is
+listed as inventory-only next to `audit/`, `ui-research/` and
+`sk03-design/`. Unclassified directories still contribute to
+`incomplete` when their documents have not been migrated.

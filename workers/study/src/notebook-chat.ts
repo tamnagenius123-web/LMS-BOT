@@ -22,6 +22,8 @@ type PreparedNote = {
     sourceSetRevisionId: string;
     provenance: Extract<Provenance, { state: "derived" }>;
     citations: readonly GroundedCitation[];
+    /** Only on a saved generated answer (MY07.3): the model's sentences, each re-grounded on read. */
+    answer?: { model: string; sentences: readonly { text: string; citations: readonly GroundedCitation[] }[] };
   };
 };
 const unavailable = (): Unavailable => ({ status: "unavailable" });
@@ -139,8 +141,35 @@ function isSpanEvidence(value: unknown): value is EvidenceRef {
   return typeof start === "number" && typeof end === "number" && Number.isSafeInteger(start)
     && Number.isSafeInteger(end) && start >= 0 && end > start && end - start <= 2000;
 }
-function parsePointers(body: Uint8Array): SavedNotePointers | null {
+// v2 (MY07.3): a saved generated answer. The prose is a derived artifact kept with
+// its sentence boundaries; the evidence is still span pointers only, re-read on open.
+interface SavedAnswerPointers {
+  version: 2;
+  sourceSetRevisionId: string;
+  model: string;
+  sentences: readonly { text: string; citations: readonly EvidenceRef[] }[];
+}
+export interface SaveAnswerInput extends NotebookPin {
+  model: string;
+  sentences: readonly { text: string; citations: readonly EvidenceRef[] }[];
+}
+function answerSentence(value: unknown): value is { text: string; citations: EvidenceRef[] } {
+  return record(value) && typeof value.text === "string" && value.text.trim().length > 0 && value.text.length <= 600
+    && Array.isArray(value.citations) && value.citations.length >= 1 && value.citations.length <= 3
+    && value.citations.every(isSpanEvidence);
+}
+function validAnswer(model: unknown, sentences: unknown): sentences is SavedAnswerPointers["sentences"] {
+  return typeof model === "string" && model.length > 0 && model.length <= 200 && Array.isArray(sentences)
+    && sentences.length >= 1 && sentences.length <= 12 && sentences.every(answerSentence)
+    && sentences.reduce((n: number, x: { citations: unknown[] }) => n + x.citations.length, 0) <= 20;
+}
+function parsePointers(body: Uint8Array): SavedNotePointers | SavedAnswerPointers | null {
   const value: unknown = JSON.parse(new TextDecoder().decode(body));
+  if (record(value) && value.version === 2) {
+    if (typeof value.sourceSetRevisionId !== "string" || !validAnswer(value.model, value.sentences)) return null;
+    return { version: 2, sourceSetRevisionId: value.sourceSetRevisionId, model: value.model as string,
+      sentences: value.sentences.map(x => ({ text: x.text, citations: x.citations.map(canonicalEvidence) })) };
+  }
   if (!record(value) || value.version !== 1 || typeof value.sourceSetRevisionId !== "string"
     || !Array.isArray(value.citations) || !value.citations.length || value.citations.length > 20
     || !value.citations.every(isSpanEvidence)) return null;
@@ -188,9 +217,23 @@ export class NotebookNoteStore {
     const result = await resolveCitations(this.sources, input, input.citations.map(evidence => ({ evidence })));
     return result.status === "grounded" ? this.persist(input, result.citations.map(c => c.evidence), authorize) : result;
   }
-  private async persist(input: NotebookPin, citations: readonly EvidenceRef[], authorize?: () => Promise<void>):
-    Promise<{ status: "saved"; noteId: string } | Unavailable> {
-    const pointers: SavedNotePointers = { version: 1, sourceSetRevisionId: input.sourceSetRevisionId,
+  // A generated answer is saved only when every sentence's citations re-ground on the pinned revision now.
+  async saveAnswer(request: SaveAnswerInput, authorize?: () => Promise<void>) {
+    const input = structuredClone(request);
+    if (input.tenantId !== this.owner.tenantId || !input.notebookId || !validAnswer(input.model, input.sentences))
+      return unavailable();
+    const flat = input.sentences.flatMap(x => x.citations);
+    const result = await resolveCitations(this.sources, input, flat.map(evidence => ({ evidence })));
+    if (result.status !== "grounded") return result;
+    let next = 0;
+    const sentences = input.sentences.map(x => ({ text: x.text,
+      citations: x.citations.map(() => result.citations[next++]!.evidence) }));
+    return this.persist(input, flat, authorize, { version: 2, sourceSetRevisionId: input.sourceSetRevisionId,
+      model: input.model, sentences });
+  }
+  private async persist(input: NotebookPin, citations: readonly EvidenceRef[], authorize?: () => Promise<void>,
+    answer?: SavedAnswerPointers): Promise<{ status: "saved"; noteId: string } | Unavailable> {
+    const pointers: SavedNotePointers | SavedAnswerPointers = answer ?? { version: 1, sourceSetRevisionId: input.sourceSetRevisionId,
       citations };
     const noteId = await hashValue(pointers), key = await this.key(input.notebookId, noteId);
     await authorize?.();
@@ -210,12 +253,16 @@ export class NotebookNoteStore {
       const pointers = stored && parsePointers(stored.body);
       if (!pointers || await hashValue(pointers) !== noteId) return unavailable();
       const { sourceSetRevisionId } = pointers;
+      const flat = pointers.version === 2 ? pointers.sentences.flatMap(x => x.citations) : pointers.citations;
       const result = await resolveCitations(this.sources, { tenantId: this.owner.tenantId, notebookId, sourceSetRevisionId },
-        pointers.citations.map(evidence => ({ evidence })));
-      return result.status === "grounded"
-        ? { status: "prepared", note: { notebookId, sourceSetRevisionId, citations: result.citations,
-          provenance: { state: "derived", method: "notebook-chat" } } }
-        : result;
+        flat.map(evidence => ({ evidence })));
+      if (result.status !== "grounded") return result;
+      if (pointers.version === 1) return { status: "prepared", note: { notebookId, sourceSetRevisionId,
+        citations: result.citations, provenance: { state: "derived", method: "notebook-chat" } } };
+      let next = 0;
+      const sentences = pointers.sentences.map(x => ({ text: x.text, citations: x.citations.map(() => result.citations[next++]!) }));
+      return { status: "prepared", note: { notebookId, sourceSetRevisionId, citations: result.citations,
+        provenance: { state: "derived", method: "notebook-answer" }, answer: { model: pointers.model, sentences } } };
     } catch { return unavailable(); }
   }
 }

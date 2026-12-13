@@ -1,4 +1,5 @@
 import { MODEL_CATALOG, type ModelCatalogEntry, type RoutingRoute } from "./model-routing.js";
+import { TASK_CAPABILITY_EVIDENCE, type TaskCapabilityEvidence } from "./task-capability.js";
 import { LANDED_ADAPTER_CONTROLS, aaVariantLevel, type NativeEffortControl, type ThinkingLevel } from "./thinking-budget.js";
 
 // Task-specific model profiles (MR01): a consumer adapter over the BK10
@@ -39,9 +40,13 @@ export interface TaskModelProfile {
   tier: "flash" | "standard";
   cost: { inputUsdPerMillion: number; outputUsdPerMillion: number } | null; // null = unpriced
   routable: boolean; // priced text model with benchmark evidence
+  // MR03: this entry's task-class capability records (empty = no task class
+  // measured, so no automatic assignment for any class).
+  taskCapabilities: readonly TaskCapabilityEvidence[];
 }
 
-export function profileOf(entry: ModelCatalogEntry): TaskModelProfile {
+export function profileOf(entry: ModelCatalogEntry,
+  evidence: readonly TaskCapabilityEvidence[] = TASK_CAPABILITY_EVIDENCE): TaskModelProfile {
   const benchmarks: BenchmarkEvidence[] = entry.aa ? [{ suite: AA_INTELLIGENCE_INDEX, score: entry.aa.intelligenceIndex,
     variant: entry.aa.variant, level: aaVariantLevel(entry.aa.variant), sourceUrl: entry.aa.sourceUrl, retrievedAt: entry.aa.retrievedAt }] : [];
   const cost = entry.priced && entry.inputPriceUsdPerMillion !== null && entry.outputPriceUsdPerMillion !== null
@@ -49,10 +54,11 @@ export function profileOf(entry: ModelCatalogEntry): TaskModelProfile {
   const modality = entry.aa ? "text" : "unclassified";
   return { route: entry.route, modelId: entry.modelId, benchmarks, reasoningControl: LANDED_ADAPTER_CONTROLS[entry.route] ?? null,
     modality, tier: /flash/i.test(entry.modelId) ? "flash" : "standard", cost,
-    routable: modality === "text" && cost !== null && benchmarks.length > 0 };
+    routable: modality === "text" && cost !== null && benchmarks.length > 0,
+    taskCapabilities: evidence.filter(e => e.providerRoute === entry.route && e.modelId === entry.modelId) };
 }
 
-export const MODEL_PROFILES: readonly TaskModelProfile[] = MODEL_CATALOG.map(profileOf);
+export const MODEL_PROFILES: readonly TaskModelProfile[] = MODEL_CATALOG.map(e => profileOf(e));
 
 // Expected USD for one call with the task's token shape: a large-input,
 // small-output task and its reverse rank differently. A routing estimate,
