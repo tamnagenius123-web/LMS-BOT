@@ -225,11 +225,15 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     }
     const round: FanoutInput = { ...owner, roundId, day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul",
       year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), targetCourses: scope.targets };
-    if (data && data.status !== "collected" && !changed) {
-      round.previousRoundId = data.roundId;
-      if (awaiting.length && previous!.generation < authority.generation) {
-        round.mode = "resume-auth"; round.resumeCourseKeys = awaiting;
-      } else round.mode = "retry-failed";
+    // A partial round is continued: by an auth resume once the student reconnected, or by one retry of its failed
+    // courses. U94: that retry is bounded. A partial round that was itself a continuation (data.previousRoundId) is
+    // not retried again; the next round runs fresh over every course, so one course that keeps failing cannot keep
+    // the others from being read.
+    const partial = !!data && data.status !== "collected" && !changed;
+    if (partial && awaiting.length && previous!.generation < authority.generation) {
+      round.previousRoundId = data!.roundId; round.mode = "resume-auth"; round.resumeCourseKeys = awaiting;
+    } else if (partial && data!.previousRoundId === undefined) {
+      round.previousRoundId = data!.roundId; round.mode = "retry-failed";
     } else if (data) round.diffBaselineRoundId = data.roundId;
     const action = fanoutAction({ store, baselineStore: earlierStore, now, release, artifactNamespace: namespace,
       policy: env.FANOUT_POLICY ?? DEFAULT_FANOUT_POLICY,
