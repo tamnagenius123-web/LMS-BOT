@@ -8,7 +8,7 @@ import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignme
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 import { classificationLabels } from "../live/classification-labels.js";
-import { displayRange, htmlText, renderHtmlText, unreadableBodyKind } from "./html-text.js";
+import { displayRange, hasReadableText, htmlText, renderHtmlText, unreadableBodyKind } from "./html-text.js";
 
 const UNREADABLE_BODY = { image: "본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요",
   media: "본문이 영상이나 첨부 미디어로만 되어 있어요 · LMS에서 확인해 주세요", none: "본문이 비어 있어요" } as const;
@@ -135,7 +135,8 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
             meta.textContent = read.title + " · " + s.label;
             // U56: a notice of attachments only is not shown blank, and a body without text offers no draft.
             // U59: the stored body may be HTML; the student reads its text projection. A body of markup alone is empty.
-            const view = htmlText(read.body), empty = !view.text.trim(), files = read.attachmentCount;
+            // U108: a body whose only text is generated (an image's [그림: alt]) is still a body of markup alone.
+            const view = htmlText(read.body), empty = !view.text.trim() || !hasReadableText(read.body), files = read.attachmentCount;
             if (!empty) renderHtmlText(doc, text, view);
             // U91: an image or embed alone is not an empty notice; it is read in the LMS (link below).
             else text.textContent = files ? `본문 없이 첨부파일 ${files}개` : UNREADABLE_BODY[unreadableBodyKind(read.body) ?? "none"];
