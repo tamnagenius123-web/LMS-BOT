@@ -83,7 +83,8 @@ try {
         await connection.getByText("수집하려면 학교 로그인 확인이 필요해요.", { exact: true }).waitFor();
         await connection.getByRole("button", { name: "로그인 다시 확인", exact: true }).waitFor();
         assert.equal(await connection.getByRole("button", { name: /수집/ }).count(), 0);
-        await page.locator("#c-set-side .sess-row").filter({ hasText: "LMS 세션" })
+        // DP04.2 #951: the session rows live in the 연결 pane (#c-set-conn), its own host in the settings side column
+        await page.locator("#c-set-conn .sess-row").filter({ hasText: "LMS 세션" })
           .getByText("로그인 필요", { exact: true }).waitFor();
         await page.locator("#c-need-count").getByText("1", { exact: true }).waitFor();
       };
