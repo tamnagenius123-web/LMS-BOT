@@ -23,6 +23,7 @@ try {
         if (url.pathname === "/api/student/connection") return route.fulfill({ json: { state: "connected", loginId: null,
           credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
         if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: [course], updatedAt: null } });
+        if (url.pathname === "/api/student/tasks") return route.fulfill({ json: { generationReady: true, tasks: [] } }); // the live agent is ready (board quiz button)
         if (url.pathname === "/api/student/course-notes") {
           const input = req.postDataJSON();
           assert.equal(input.action, "list"); assert.equal(input.courseId, course.id);

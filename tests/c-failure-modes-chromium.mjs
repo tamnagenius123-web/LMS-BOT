@@ -37,7 +37,7 @@ const GROUPS = {
   usage: { paths: ["/api/student/usage"], views: ["settings"],
     empty: () => ({ day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} }),
     never: /US\$0\.00(?! ·)/, honest: /확인할 수 없어요|모름|로그인|조회할 수 없어요|유료 호출 없음|오프라인/ },
-  tasks: { paths: ["/api/student/tasks"], views: ["today", "calendar"], empty: () => ({ generationReady: true, tasks: [] }),
+  tasks: { paths: ["/api/student/tasks"], views: ["today", "calendar", "board"], empty: () => ({ generationReady: true, tasks: [] }),
     never: /최근 제안 작업 0건/, honest: /./ },
   study: { paths: ["/api/student/study-drafts"], views: ["notes", "today"], empty: () => ({ drafts: [], cursor: null }),
     never: /복습 노트 0개/, honest: /./ },
@@ -107,6 +107,21 @@ async function job(g, mode, width) {
       // The 수집함 never asks to open bodies that are not there (an inbox that failed, or read with nothing in it).
       if (g === "inbox" && view === "board")
         record(name, "honest: the board tray does not ask to open bodies it does not have", !/본문을 열어 확인해 주세요/.test(shown));
+      // A view that names a failed read offers its own 다시 확인; once the network heals, one press brings the data back.
+      const retryIn = { overview: "courses", tasks: "board" }[g];
+      if (retryIn === view && mode !== "empty" && mode !== "offline") {
+        net.heal();
+        const retry = page.locator(`#v-${view}`).getByRole("button", { name: /^다시 확인$/ });
+        const offered = await retry.count() > 0 && await retry.first().isVisible();
+        record(name, "retry: the view offers 다시 확인 for the failed read", offered);
+        if (offered) {
+          await retry.first().click();
+          const healed = await page.waitForFunction(([v, want]) => (document.querySelector("#v-" + v)?.textContent ?? "").includes(want)
+            && !document.querySelector("#v-" + v + " [data-c-retry]") && (document.querySelector("#c-wb-retry")?.hidden ?? true),
+            [view, view === "courses" ? FULL_COURSES[0].name : ""], { timeout: 6000 }).then(() => true, () => false);
+          record(name, "retry: one press after the network heals reads it again", healed);
+        }
+      }
       record(name, "focus: focus is on a connected element", await page.evaluate(() => !!document.activeElement?.isConnected));
       record(name, "no page errors", errors.length === 0, errors.slice(0, 1).join(""));
       if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/fm-${name}.png` });
