@@ -64,13 +64,21 @@ test("foreign source, mismatched content, split surrogate and invalid draft pin 
   }
 });
 
-test("a conflicting save withdraws the preview and a different note never gets an open control", async () => {
-  for (const response of [new Response(null, { status: 409 }), Response.json({ note: { ...note, courseId: "another" } })]) {
-    const f = fixture(); f.click(generate); f.calls[0]!.resolve(Response.json(answer)); await tick();
-    f.click(save); f.calls[1]!.resolve(response); await tick();
-    if (response.status === 409) assert.equal(f.dialog.children.length, 0);
-    assert.notEqual(f.dialog.find(open)?.hidden, false); assert.equal(f.opened(), null);
-  }
+// DP04.33: a save conflict (409) means the note this draft makes was saved before (another tab or device) and edited
+// elsewhere since; the gateway refused to write over it. The draft stays, the conflict is named, and the same save, which
+// would conflict again, is not offered. A note for another course never gets an open control.
+test("a conflicting save keeps the draft, names the change made elsewhere and offers no repeat; a different note never opens", async () => {
+  const f = fixture(); f.click(generate); f.calls[0]!.resolve(Response.json(answer)); await tick();
+  f.click(save); f.calls[1]!.resolve(new Response(JSON.stringify({ code: "revision_conflict" }), { status: 409 })); await tick();
+  assert.ok(f.dialog.find(answer.body), "the draft stays on screen");
+  const named = (n: { textContent: string; children: typeof f.dialog.children }): boolean =>
+    n.textContent.includes("다른 곳에서 바뀌었어요") || n.children.some(named);
+  assert.ok(named(f.dialog), "the conflict is named");
+  assert.equal(f.dialog.find(save)?.disabled, true, "the same save is not offered again");
+  assert.notEqual(f.dialog.find(open)?.hidden, false); assert.equal(f.opened(), null);
+  const g = fixture(); g.click(generate); g.calls[0]!.resolve(Response.json(answer)); await tick();
+  g.click(save); g.calls[1]!.resolve(Response.json({ note: { ...note, courseId: "another" } })); await tick();
+  assert.notEqual(g.dialog.find(open)?.hidden, false); assert.equal(g.opened(), null);
 });
 
 test("an ambiguous request reuses its paid admission on reopening; closing, hiding and stale epochs suppress late replies", async () => {
