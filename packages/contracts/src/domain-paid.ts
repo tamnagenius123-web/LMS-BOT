@@ -12,13 +12,15 @@ export type DomainModelAction = Exclude<DomainPaidAction, "media-transcribe.tran
 
 export type DomainReply<T> = { ok: true; value: T } | { ok: false; code: ModelFault["code"] | "paid_call_active" | "outcome_unknown" };
 export interface DomainModelBinding {
-  generate(authority: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest): Promise<DomainReply<ModelResult>>;
+  /** `runKey` (TF01.3): the action request that made this call, so the ledger can join a run's receipts without
+   *  touching the model request id (the paid counter's replay key). */
+  generate(authority: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest, runKey?: string): Promise<DomainReply<ModelResult>>;
 }
 export interface DomainSpeechBinding {
   transcribe(authority: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number): Promise<DomainReply<MeteredSpeechResult>>;
 }
 export interface PaidEnvelope {
-  actionId: string; tenantId: string; userId: string; authority?: unknown;
+  actionId: string; tenantId: string; userId: string; authority?: unknown; requestId?: string;
 }
 
 export function paidOwner(envelope?: PaidEnvelope) {
