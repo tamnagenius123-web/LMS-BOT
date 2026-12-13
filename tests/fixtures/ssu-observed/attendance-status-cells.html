@@ -1,0 +1,34 @@
+<!-- BA11 skeleton, observed 2026-12-13 on https://canvas.ssu.ac.kr/courses/<canvas_id>/external_tools/73 (출결현황). Part 1 is the Canvas page; part 2 is the same-origin LTI document at /learningx/lti/lecture_attendance/course_menu. Rows show the three status-cell forms seen; text other than the status words is a placeholder, and no counts are filed. -->
+<section data-document="canvas-tool-page">
+  <form id="tool_form" action="https://canvas.ssu.ac.kr/learningx/lti/lecture_attendance/course_menu" method="post" target="tool_content">
+    <!-- LTI 1.1 fields (names only): oauth_* context_* custom_canvas_* lis_person_* user_id roles resource_link_id ... -->
+  </form>
+  <iframe id="tool_content" name="tool_content"></iframe>
+</section>
+<section data-document="lecture-attendance-course-menu">
+  <div id="root"><div class="xn-learning-attendance-course-menu"><div class="xnlal-student-total-attendance">
+    <div class="xnlalsta-header"><div class="xnlalsta-counts">
+      <span class="xnlalsta-counts-title">출석</span><span class="xnlalsta-counts-title">지각</span><span class="xnlalsta-counts-title">결석</span><span class="xnlalsta-counts-title">유고결석</span><span class="xnlalsta-counts-title">미결</span>
+    </div></div>
+    <table class="xnlaltas-table">
+      <thead><tr><th>주차</th><th>차시</th><th>수업일</th><th>강의제목</th><th>강의유형</th><th>출결상태</th><th>상세보기</th></tr></thead>
+      <tbody>
+        <tr class="border-thicky" data-form="attended">
+          <td class="xnlaltas-table-column-week_position">&lt;week&gt;</td><td class="xnlaltas-table-column-lesson_position">&lt;lesson&gt;</td><td class="xnlaltas-table-column-lecture_date">&lt;date&gt;</td><td class="xnlaltas-table-column-title">&lt;title&gt;</td><td class="xnlaltas-table-column-content_type">&lt;type&gt;</td>
+          <td class="xnlaltas-table-column-attendance_status"><span class="xnlaltas-table-column-attendance_status-inner attendance"><i class="xnlaltas-table-column-attendance_status-icon attendance"></i>출석</span></td>
+          <td class="xnlaltas-table-column-show_detail">&lt;detail&gt;</td>
+        </tr>
+        <tr class="border-thicky" data-form="absent">
+          <td class="xnlaltas-table-column-week_position">&lt;week&gt;</td><td class="xnlaltas-table-column-lesson_position">&lt;lesson&gt;</td><td class="xnlaltas-table-column-lecture_date">&lt;date&gt;</td><td class="xnlaltas-table-column-title">&lt;title&gt;</td><td class="xnlaltas-table-column-content_type">&lt;type&gt;</td>
+          <td class="xnlaltas-table-column-attendance_status"><span class="xnlaltas-table-column-attendance_status-inner absent"><i class="xnlaltas-table-column-attendance_status-icon absent"></i>결석</span></td>
+          <td class="xnlaltas-table-column-show_detail">&lt;detail&gt;</td>
+        </tr>
+        <tr class="border-thicky" data-form="empty">
+          <td class="xnlaltas-table-column-week_position">&lt;week&gt;</td><td class="xnlaltas-table-column-lesson_position">&lt;lesson&gt;</td><td class="xnlaltas-table-column-lecture_date">&lt;date&gt;</td><td class="xnlaltas-table-column-title">&lt;title&gt;</td><td class="xnlaltas-table-column-content_type">&lt;type&gt;</td>
+          <td class="xnlaltas-table-column-attendance_status"></td>
+          <td class="xnlaltas-table-column-show_detail">&lt;detail&gt;</td>
+        </tr>
+      </tbody>
+    </table>
+  </div></div></div>
+</section>

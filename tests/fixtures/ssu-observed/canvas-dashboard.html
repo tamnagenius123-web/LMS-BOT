@@ -1,0 +1,16 @@
+<!-- BA11 skeleton, observed 2026-12-13. Part 1 is https://lms.ssu.ac.kr/mypage (a shell around one iframe). Part 2 is that iframe's document, https://canvas.ssu.ac.kr/learningx/dashboard?user_login=<student_no>&locale=<locale> . Text replaced by placeholders. -->
+<section data-document="lms-mypage">
+  <iframe id="fulliframe" src="https://canvas.ssu.ac.kr/learningx/dashboard?user_login=&lt;student_no&gt;&amp;locale=&lt;locale&gt;"></iframe>
+</section>
+<section data-document="learningx-dashboard">
+  <div class="xnms-swiper-wrapper swiper-container swiper-container-initialized swiper-container-horizontal">
+    <div class="swiper-wrapper">
+      <div class="xn-student-course-container swiper-slide swiper-slide-active">
+        <div class="xnscc-header">
+          <a class="xnscc-header-redirect-link" href="https://canvas.ssu.ac.kr/courses/&lt;canvas_id&gt;" target="_parent">&lt;course_name&gt; 과목 홈 바로가기</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p>※ 30분 단위로 데이터가 갱신됩니다. (성능 최적화)</p>
+</section>
