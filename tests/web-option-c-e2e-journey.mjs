@@ -566,6 +566,7 @@ export async function backStep({ page, must, origin, go }) {
 /** BK04.1: 설정 shows the daily cap the counter enforces with its source, and a paid call refused at that cap (the real
  *  counter on the student's secret store, a fake call that must never run) says it stopped and when the cap refills. */
 export async function capReachedStep({ page, must, reply, go, secret, owner }) {
+  await closeGate(page);
   const usage = async () => {
     await go(page, "settings");
     const [r] = await Promise.all([reply(page, "/api/student/usage"), page.reload()]);
@@ -583,7 +584,9 @@ export async function capReachedStep({ page, must, reply, go, secret, owner }) {
   });
   await must("usage (BK04.1): a paid call refused at the daily cap shows that it stopped and the Seoul day the cap refills", async () => {
     const before = await page.evaluate(() => fetch("/api/student/usage", { credentials: "same-origin" }).then(r => r.json()));
-    const meter = new SqlitePaidCounter(secret.sql, owner.tenantId, () => before.day);
+    // the cap the report states (a writer's explicit cap or the default), so the fake call is over that same cap
+    const meter = new SqlitePaidCounter(secret.sql, owner.tenantId, () => before.day,
+      before.capSource === "explicit" ? { capUSD: before.capUSD } : {});
     let dispatched = false;
     const over = Math.round((before.capUSD - before.spentUSD - before.heldUSD + 0.5) * 100) / 100;
     await assert.rejects(meter.run(over, async () => { dispatched = true; return { value: null, accountedUSD: 0 }; }), /cap/);
