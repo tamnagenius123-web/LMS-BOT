@@ -33,7 +33,8 @@ export async function fixture() {
   const objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
   const originals = new ObservedNotebookOriginals(objects, vault);
   const timetable = new TimetableStore(vault, { now: () => NOW, release: "synthetic" });
-  const enroll = async (sections = ["01"], sourceId = "source01") => timetable.sync({ ...owner, term,
+  // `who` enrolls another student in the same course (DP04.37 sweeps a second tenant); the owner by default.
+  const enroll = async (sections = ["01"], sourceId = "source01", who: { tenantId: string; userId: string } = owner) => timetable.sync({ ...who, term,
     syncId: crypto.randomUUID(), capture: { sourceLocator: "fixture:timetable", records: sections.map(section =>
       ({ courseCode: "SYN-101", section, title: "Synthetic course", meetings: [] })) },
     mappings: sections.map(section => ({ term, courseCode: "SYN-101", section, service: "canvas", sourceId })) });

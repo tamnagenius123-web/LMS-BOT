@@ -1,4 +1,4 @@
-import { admitResponse, revealOf, scoreChoice, type ExamItem, type QuizAttemptInput, type QuizReveal, type ResponseLogEntry }
+import { admitResponse, revealOf, scoreChoice, type ExamItem, type QuizAttemptInput, type QuizResponse, type QuizReveal, type ResponseLogEntry }
   from "../../contracts/src/exam-prep.js";
 import type { SqlPort } from "./sql.js";
 
@@ -36,6 +36,14 @@ export class QuizAttempts {
   responses(owner: Owner, quizId: string): ResponseLogEntry[] {
     return this.sql.rows("SELECT entry_json FROM quiz_responses WHERE owner=? AND quiz_id=? ORDER BY rowid", key(owner), quizId)
       .map(row => JSON.parse(String(row.entry_json)) as ResponseLogEntry);
+  }
+
+  /** SK07.1: every stored response of the owner with its quiz, and the items they answered (read only). */
+  ownerResponses(owner: Owner): { responses: QuizResponse[]; items: ExamItem[] } {
+    const responses = this.sql.rows("SELECT quiz_id, entry_json FROM quiz_responses WHERE owner=? ORDER BY rowid", key(owner))
+      .map(row => ({ quizId: String(row.quiz_id), entry: JSON.parse(String(row.entry_json)) as ResponseLogEntry }));
+    const items = this.sql.rows("SELECT item_json FROM quiz_items WHERE owner=?", key(owner)).map(row => JSON.parse(String(row.item_json)) as ExamItem);
+    return { responses, items };
   }
 
   answer(owner: Owner, input: QuizAttemptInput): QuizAnswerResult {

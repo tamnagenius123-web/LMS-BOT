@@ -211,24 +211,36 @@ test("collection and disconnect refuse an unknown session without changing cooki
   }
 });
 
-test("an explicit connect expires an invalid session and waits for a separate credential submission", async t => {
+// DP04.39: a cookie whose session the server ended is no session. The student's one submit takes the cookieless path:
+// one school verification, a new session cookie in place of the dead one, the same tenant a cookieless connect reaches
+// (no owner is inferred from the dead cookie or the typed login). Before, it answered 401 and only a second submit worked.
+test("a connect with a server-ended session cookie signs in with one submit and replaces the dead cookie", async t => {
   const f = authorityFixture(); t.after(f.close);
   let verificationCalls = 0;
   const env = { ...f.env, LMS_VERIFY: { async verify() {
     verificationCalls++;
     return { status: "verified" as const };
   } } };
-  const refused = await gateway.fetch(request("/api/student/connect", "__Host-lms-session=" + "d".repeat(64), credential), env);
-  assert.equal(refused.status, 401);
-  assert.deepEqual(await refused.json(), { status: "sign_in_required" });
-  assertCleared(refused);
-  assert.equal(verificationCalls, 0);
-  assert.equal(f.identityStores.size, 0); assert.equal(f.secretStores.size, 0);
-  const retried = await gateway.fetch(request("/api/student/connect", undefined, credential), env);
-  assert.equal(retried.status, 200); assert.equal(verificationCalls, 1);
-  const session = await readAppSession(cookieOf(retried).split("=")[1]!, authorityBrowserEnv(f.env).APP_SESSIONS!);
+  const dead = "d".repeat(64);
+  const response = await gateway.fetch(request("/api/student/connect", "__Host-lms-session=" + dead, credential), env);
+  assert.equal(response.status, 200);
+  assert.equal(verificationCalls, 1, "one school verification for one student submit");
+  const token = cookieOf(response).split("=")[1]!;
+  assert.notEqual(token, dead);
+  const session = await readAppSession(token, authorityBrowserEnv(f.env).APP_SESSIONS!);
   assert.ok(session);
+  assert.match(session.tenantId, /^app:[a-f0-9]{32}$/, "a cookieless connect's tenant, never one inferred from the dead cookie");
   assert.deepEqual(session.enabledCapabilities, ["read-source"]);
+});
+
+test("a connect with a server-ended session cookie that the school refuses writes nothing and clears the dead cookie", async t => {
+  const f = authorityFixture(); t.after(f.close);
+  const env = { ...f.env, LMS_VERIFY: { async verify() { return { status: "rejected" as const, reason: "synthetic refusal" }; } } };
+  const response = await gateway.fetch(request("/api/student/connect", "__Host-lms-session=" + "d".repeat(64), credential), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).verification.status, "rejected");
+  assertCleared(response);
+  assert.equal(f.identityStores.size, 0); assert.equal(f.secretStores.size, 0);
 });
 
 test("a delayed passive session read cannot clear a newer verified connection cookie", async t => {

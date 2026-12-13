@@ -8,7 +8,17 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** base `05c3a343` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **178/186 ok, 0 failed, 8 pending.** The pending count is 2 owner targets × 4 flow runs: #832 textbook mapping (owner decision on student-uploaded materials) and the live Google receipt (owner step after redeploy).
+**Measured at:** branch head `e44525f2` (main `ef179eb4` merged in), `apps/web/dist/index.html` sha256 `22e38e6a0066…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **205/235 ok, 0 failed, 30 pending.**
+
+Pending by lane:
+- application identity (owner decision): 10;
+- live Google receipt (owner step after redeploy): 4;
+- F4 textbook mapping (U46–U48): 4;
+- SK05.3 quiz attempt: 4 (unit merged; turned into a must in the follow-up PR);
+- DP04.34 calendar decision: 4 (unit merged; turned into a must in the follow-up PR);
+- DP04.39 re-auth gaps: 4.
+
+The run before this one, at `f7526980`, gave the same 205/235 / 0 / 30.
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
@@ -24,13 +34,25 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 | 10 | Study draft: TF02 rating (아쉬워요 + reasons + purpose) | `/api/student/feedback` (rate) | works (new) | — |
 | 11 | Study draft: hold-to-confirm | `/api/student/study-drafts` (confirm) | works | — |
 | 12 | Course notes: create and read back | `/api/student/course-notes` | works (new) | — |
-| 13 | 과목: stored lectures | `/api/student/lectures` | works | Material bytes are an owner block (#832 family) |
+| 13 | 과목: stored lectures | `/api/student/lectures` | works | No student route supplies textbook material bytes (see step 16, gap a) |
 | 14 | Recording: WAV upload with consent, transcription after cost consent (with the #972 final stitch), U40 attribution to the timetable meeting | `/api/student/recordings`, `/transcribe`, attribution | works (new) | Speech provider HTTP is the only fake; the student's own key, route, grant and meter are real |
 | 15 | Recording: live microphone (Chromium fake device), one segment uploaded and transcribed, microphone released | `/api/student/recordings*` | works (new) | — |
-| 16 | Recording → textbook pages (F4) | — | target | Owner decision on student-uploaded materials: #832 |
+| 16 | Recording → textbook pages (F4) | `GET /api/student/recordings/alignment` | target | **U46–U48 lane.** #832's units are merged; two gaps remain. (a) No student route supplies textbook material: mapping runs come from `workers/study/src/offline-mapping.ts` over vault material anchors, and no gateway route feeds them. (b) The live 복습 노트 has no 매핑 검토 entry: `notes.ts` renders it only on the preview study model. |
 | 17 | 설정: today's usage, never an invented figure | `/api/student/usage` | works (tightened) | — |
 | 18 | 설정 → AI 모델 연결 (#951): type the BAZE key, checked by a credits read only, key never left in the page, then disconnect | `/api/student/ai-key`, `/ai-key/disconnect` | works (new) | BAZE HTTP is the only fake (on the student's secret DO); #1035 is fixed by #951 |
 | 19 | 설정 → Google Workspace (#1007, #1053, #1066): status read, OAuth connect round trip (consent → callback → one token exchange), disconnect revokes | `/api/student/workspace-proof`, `/workspace/connect`, `/workspace/oauth/callback`, `/workspace/disconnect` | works (new), target for a live receipt | Google token/revoke HTTP and the consent page are fakes; the gateway routes and secret DO are real. #1036 is fixed by #1007. A live Google receipt is an owner step after redeploy |
 | 20 | Later round: school login expired → reauth_required, then re-auth | `/api/student/collect`, `/connect` | works | — |
+| 21 | Back with an overlay open, and a pasted deep link (DP04.26) | hash routing, `core/back.ts` | works (new): Back closes the palette, keeps the view and returns focus to 찾기; `#courses` lands on 과목 | — |
+| 22 | The same session in another browser context: the same overview; a racing save of the same course note (DP04.33) | `/api/student/overview`, `/api/student/course-notes` (save) | works (new): the second save is refused (409), shows the conflict line, keeps its own text, and the first save's text is stored | **target** for a sign-in on another device reaching the same account: owner decision on application identity (below) |
+| 23 | The session ends mid-save: an assignment draft saved as a note, and a typed course note (DP04.27); its own `expiry` run | `/api/student/assignment-drafts/confirm`, `/api/student/course-notes` | works (new): 401, the expired notice in place, the draft and the typed text kept | **targets:** (a) **DP04.39**: 다시 로그인 leads to a sign-in the student can complete. In 원문 보기 the gate opens behind the modal `#lms-source-dialog`; uncovered, it shows the stale 완료 state with no 비밀번호 field because `/api/student/connection` is not re-read after the 401. 강의 노트 shows the same stale gate. (b) **DP04.39**: the first sign-in after an ended session answers 401 `sign_in_required` to the old cookie (exact repro in the target text). (c) application identity: signing in again reaches the same account |
+| 24 | 로그아웃 (DP04.32), then sign in again | `/api/student/sign-out`, `/api/student/connect` | works (new): the session ends, the cookie and every stored value of the student are gone, and the browser signs in again | **target:** the student's data returns. Today a sign-in without a live session mints a new app account (`student-connection.ts`: the school login is not app identity) |
+| 25 | Board quiz attempt and reveal (SK05.3) | — | target | SK05.3 not merged; turns into a must when it merges |
+| 26 | Calendar date decision (DP04.34) | — | target | DP04.34 not merged; turns into a must when it merges |
+
+**Application identity (owner decision; DESIGN.md §6.1, #964; reported 2026-12-13):** `POST /api/student/connect` without a live app session creates a new `app:` account, by design, because a typed school login is not application identity. As a result:
+- After 로그아웃 or any ended session, a new sign-in starts an empty account; the old one is unreachable, not deleted.
+- A second device can never reach the same account.
+
+Steps 22–24 keep these as named targets. The steps that end a session run last in the flow, or in their own `expiry` run, so the rest of the journey stays on one account.
 
 **Harness change:** the context route now forwards `request.postDataBuffer()` instead of `postData()`, so binary bodies such as WAV uploads reach the gateway intact. JSON bodies are unchanged. Chromium launches with its fake media device for the live-recording step. `tests/student-lectures-fixture.ts` exports `lecturePublisher` and `seedLectureChain` (the same media chain its own `seed()` now delegates to), so the journey reuses it instead of a copy.
