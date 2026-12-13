@@ -1,0 +1,28 @@
+<!-- BA11 skeleton, observed 2026-12-13 on https://lms.ssu.ac.kr/ . Structure only: tag/class/id paths as observed, text replaced by placeholders. -->
+<section data-state="signed-out" data-observed="true">
+  <header id="header"><nav class="navbar navbar-light navbar-static-top navbar-expand-md"><div class="container">
+    <a class="btn btn-primary btn-login xn-sso-login-btn" href="https://lms.ssu.ac.kr/login?type=xn-sso-dir-sso">통합 로그인 &gt;</a>
+    <a class="btn btn-primary btn-login xn-general-login-btn" href="https://lms.ssu.ac.kr/login?type=xn-sso-dir-general">일반 로그인 &gt;</a>
+  </div></nav></header>
+</section>
+<section data-state="signed-in" data-observed="true">
+  <header id="header"><nav class="navbar navbar-light navbar-static-top navbar-expand-md"><div class="container"><div class="navbar-header">
+    <div class="xn-main-menu-wrap"><div class="pull-right">
+      <div class="btn-group xn-header-member-btn-group">
+        <button class="btn xn-common-white-gray-btn btn-dropdown-user-menu">&lt;display_name&gt;</button>
+        <div class="xn-header-member-dropdown-menu dropdown-menu dropdown-menu-right">
+          <a class="dropdown-item" href="https://lms.ssu.ac.kr/dashboard">&lt;text&gt;</a>
+          <a class="dropdown-item" href="https://lms.ssu.ac.kr/accounts">&lt;text&gt;</a>
+          <a class="dropdown-item xn-logout-btn-wrap"><form action="https://lms.ssu.ac.kr/logout" method="post"><button class="xn-common-white-btn btn btn-logout">로그아웃</button></form></a>
+        </div>
+      </div>
+    </div></div>
+  </div></div></nav></header>
+</section>
+<!-- Not observed live. The page script shows this modal when GET /session/status returns authenticated:false (code read 2026-12-13); only the ids and class below come from that script. -->
+<section data-state="session-expired" data-observed="false">
+  <div id="session-expired-mask"></div>
+  <div id="session-expired-modal" class="session-expired-open" aria-modal="true">
+    <button id="session-expired-confirm">&lt;text&gt;</button>
+  </div>
+</section>

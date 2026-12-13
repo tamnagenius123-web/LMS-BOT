@@ -1,0 +1,23 @@
+<!-- BA11 skeleton, observed 2026-12-13 on https://smartid.ssu.ac.kr/Symtra_sso/smln.asp?apiReturnUrl=<return_url> (title 숭실대학교 통합로그인). No values: the owner typed the credentials. The parent element of the two text inputs was not recorded; they are placed in div.wrap_inp here. -->
+<div id="cWrap" class="login"><div id="sLogin"><div class="cont"><div class="area_login">
+  <form name="LoginInfo" action="https://smartid.ssu.ac.kr/Symtra_sso/smln_pcs.asp" method="POST" target="pFrame">
+    <input type="hidden" name="in_tp_bit">
+    <input type="hidden" name="rqst_caus_cd">
+    <div class="wrap_inp">
+      <input id="userid" class="inp placeholder" name="userid" type="text" placeholder="직번/학번을 입력하세요">
+      <input id="pwd" class="inp placeholder" name="pwd" type="password" placeholder="비밀번호를 입력하세요">
+      <div class="left"><a class="btn_login" href="JavaScript:LoginInfoSend('LoginInfo');">로그인</a></div>
+    </div>
+    <input id="chkSave" class="inp_chk" name="chkSave" type="checkbox">
+    <!-- hidden identity-verification fields, names only: mem_id svc_tx_seqno hs_cert_msr_cd result_cd result_msg cert_dt_tm di ci name birthday sex nation tel_com_cd tel_no return_msg -->
+  </form>
+  <form name="kcbResultForm" method="post"></form>
+  <a href="javascript:window.open('notice_id.asp', 'auth_popup')">ID 안내 &gt;</a>
+  <a href="javascript:window.open('notice_pw.asp', 'auth_popup')">비밀번호 안내 &gt;</a>
+</div></div></div></div>
+<iframe id="pFrame" name="pFrame"></iframe>
+<script>
+  // Observed page script (abridged): submit and Enter key both call LoginInfoSend; an empty field raises alert(ele.alt + " 입력해 주세요").
+  // function LoginInfoSend(x){ f = eval("document."+x); if(EmptyCheck(f.userid)) {return;} if(EmptyCheck(f.pwd)) {return;} f.submit(); }
+  // document.onkeypress = keychk  (keyCode 13 or 10 -> LoginInfoSend('LoginInfo'))
+</script>
