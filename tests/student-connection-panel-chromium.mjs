@@ -47,6 +47,8 @@ try {
 
   await page.goto(origin + "/?onboarding=0#settings");
   await panel.getByRole("button", { name: "계정 연결", exact: true }).click();
+  // DP04.5 slice 4: the live account panel offers no way into synthetic data (no 합성 데이터로 미리보기 link).
+  assert.equal(await page.locator("#lms-account a[href*='mode=preview'], #lms-account :text('합성 데이터로 미리보기')").count(), 0);
 
   // 1. Empty fields: Korean, inline, described, focus on the first empty field; the browser's bubble never shows.
   await panel.getByRole("button", { name: "연결하기", exact: true }).click();

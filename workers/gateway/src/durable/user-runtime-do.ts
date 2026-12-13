@@ -8,7 +8,7 @@ import {
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
-import { TaskTelemetry, taskRunTenant } from "../../../../packages/vault/src/task-telemetry.js";
+import { TaskTelemetry, taskRunTenant, type TaskRunInput } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type QueueAuthority } from "../browser-auth.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
@@ -131,6 +131,7 @@ export interface UserRuntimeStateLike {
 export class UserRuntimeDO {
   private readonly sql: SqlPort;
   private readonly feedback: FeedbackInbox;
+  private readonly runs: TaskTelemetry;
   private readonly sessions: AppSessionStore;
   private readonly sessionFences: SessionFences;
   private readonly tasks: BrowserTaskStore;
@@ -145,7 +146,7 @@ export class UserRuntimeDO {
     private readonly embedding?: Pick<CourseEmbeddingBindings, "assets" | "http"> & { knowledge: NotebookDensePort },
   ) {
     this.sql = doSqlPort(state.storage);
-    const runs = new TaskTelemetry(this.sql);
+    const runs = this.runs = new TaskTelemetry(this.sql);
     this.feedback = new FeedbackInbox(this.sql, Date.now,
       new ExplicitFeedback(this.sql, (owner, runId) => runs.run(taskRunTenant(owner), runId)));
     this.sessions = new AppSessionStore(this.sql);
@@ -161,6 +162,11 @@ export class UserRuntimeDO {
 
   async fetch(): Promise<Response> {
     return Response.json({ ok: false, error: { code: "rpc_only" } }, { status: 404 });
+  }
+
+  // TF01 run record for one student task, filed under that student; idempotent by attemptId.
+  async recordTaskRun(owner: {tenantId: string; userId: string}, run: TaskRunInput): Promise<"recorded" | "already-recorded"> {
+    return this.runs.record(taskRunTenant(owner), run);
   }
 
   async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
@@ -358,6 +364,7 @@ export interface UserRuntimeStubLike {
 
   semanticNotebook?: UserRuntimeDO["semanticNotebook"];
   studentFeedback: UserRuntimeDO["studentFeedback"];
+  recordTaskRun?: UserRuntimeDO["recordTaskRun"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeOwnerSessions(tenantId: string, userId: string): Promise<void>;

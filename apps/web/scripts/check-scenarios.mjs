@@ -150,7 +150,7 @@ export const SCENARIOS = {
         out.push({ label: "full today: lecture comparisons are summarised (영상 날짜 비교)", ok: has(text, /영상 날짜 비교/) });
         out.push({ label: "full today: the 마감 LCD cell does not say 연결 전 once the calendar answered", ok: !has(text, /^마감 · 연결 전$/) });
         out.push({ label: "full today: date candidates are listed in the rail (9월 17일)", ok: has(text, /9월 17일|9\/17/) });
-        out.push({ label: "full today: the summary does not say 공지·과제 were not read once the inbox answered", ok: !has(text, /공지·과제는 아직 읽어 오지 못해/), lane: "DP04.5" });
+        out.push({ label: "full today: the summary does not say 공지·과제 were not read once the inbox answered", ok: !has(text, /공지·과제는 아직 읽어 오지 못해/) });
         out.push({ label: "full today: course chips do not say 새 항목 모름 for courses the inbox read (state known)", ok: !has(text, /^새 항목 모름$/), lane: "DP04.5" });
       }
       if (view === "courses") out.push({ label: "full courses: no course says 다음 마감 연결 전 once dates answered", ok: !(text.includes("다음 마감") && text.includes("연결 전")) });
@@ -205,17 +205,18 @@ export const SCENARIOS = {
     make() { const state = { published: false, inbox: () => inbox() }; return { api: fullApi(state) }; },
     steps: [
       { name: "offline", act: async (page, run) => { run.offline = true; await page.context().setOffline(true); await page.evaluate(() => { location.hash = "#calendar"; }); await page.waitForTimeout(400); await page.evaluate(() => { location.hash = "#today"; }); } },
-      { name: "online", act: async (page, run) => { run.offline = false; await page.context().setOffline(false); } },
+      // the page re-reads after its own reconnect settle (DP04.5 RECONNECT_SETTLE_MS): wait for that request, not a sleep
+      { name: "online", awaits: "request", act: async (page, run) => { run.offline = false; await page.context().setOffline(false); } },
     ],
     assert({ view, text, phase, calls }) {
       if (view !== "today") return [];
       if (phase === "offline") return [
-        { label: "offline: the page says it is offline (오프라인 / 인터넷 연결)", ok: has(text, /오프라인|인터넷 연결/), lane: "DP04.5" },
+        { label: "offline: the page says it is offline (오프라인 / 인터넷 연결)", ok: has(text, /오프라인|인터넷 연결/) },
         { label: "offline: the already-read inbox stays on screen", ok: text.some(t => t.includes(LONG_TITLE)) }];
       if (phase === "online") return [
         { label: "online: the offline notice is gone after the browser is back online", ok: !has(text, /오프라인|인터넷 연결이 끊/) },
         { label: "online: the inbox is still on screen", ok: text.some(t => t.includes(LONG_TITLE)) },
-        { label: "online: coming back online re-reads the student state (a request after the online event)", ok: calls.length > 0, lane: "DP04.5" }];
+        { label: "online: coming back online re-reads the student state (a request after the online event)", ok: calls.length > 0 }];
       return [];
     } },
   "first-vs-later": { defaultHash: "", only: "c",
