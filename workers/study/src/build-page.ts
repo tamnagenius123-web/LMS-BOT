@@ -1,4 +1,5 @@
 import { artifactRef, sameTenantRef, assertEvidencePack, refKey } from "../../../packages/contracts/src/artifacts.js";
+import { HIGHLIGHTER_COVERAGE_MAX, placeMarkers } from "../../../packages/contracts/src/study-markers.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import { ModelFault, ROUTES } from "../../../packages/contracts/src/model.js";
@@ -491,6 +492,12 @@ function checkIntegrity(content: readonly Artifact<unknown>[],
     for (const [chunk, n] of memorizationPerChunk)
       if (n > 3) violations.push(`${unit.unitId}: memorization markers exceed the per-chunk cap of 3 (F5-R4)`);
   }
+  // F5-R4: total highlighter coverage ≤ 15% of the body text, measured where the page shows the markers (U51.2's
+  // placement rule). The spec's "English body text" is measured over all body text: no language split is made here.
+  const coverage = units.map(u => placeMarkers(u.body, u.markers).coverage)
+    .reduce((sum, c) => ({ marked: sum.marked + c.marked, total: sum.total + c.total }), { marked: 0, total: 0 });
+  if (coverage.total && coverage.marked / coverage.total > HIGHLIGHTER_COVERAGE_MAX)
+    violations.push(`highlighter coverage ${Math.round(coverage.marked / coverage.total * 100)}% exceeds 15% of the body text (F5-R4)`);
   const actualSelfTest = units.reduce((n, u) => n + u.selfTest.length, 0);
   if (actualSelfTest !== expectedSelfTest)
     violations.push(`self-test count mismatch: expected ${expectedSelfTest}, actual ${actualSelfTest} (F5-R7)`);

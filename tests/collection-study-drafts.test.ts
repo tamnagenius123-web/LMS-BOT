@@ -35,7 +35,9 @@ const model: ModelPort = { async generate(request) {
     const source = payload.sources[0];
     value = { cue: "Review", blocks: [{ kind: "body", text: "Review the reading", locator: source.locator,
       evidence: { artifactId: source.artifactId, revisionId: source.revisionId, anchor: { kind: "body" } } }],
-      summary: "Summary", readCheck: "Ready?", selfTest: [], checkpoints: [], markers: [] };
+      summary: "Summary", readCheck: "Ready?", selfTest: [], checkpoints: [],
+      // U51.2: one keyword marker, verbatim from its source (the builder re-reads it)
+      markers: [{ kind: "keyword", text: String(source.text).slice(0, 2), evidence: { artifactId: source.artifactId, revisionId: source.revisionId, anchor: { kind: "body" } } }] };
   }
   return { provider: "openai", model: "fixture", effort: request.effort, text: JSON.stringify(value),
     receipt: { providerRequestId: request.requestId, inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
@@ -153,6 +155,9 @@ test("a committed collection builds each changed course once and the student rea
     const shown = await opened.json();
     assert.deepEqual(shown, { kind: original!.data.kind, title: original!.data.title, text: original!.data.body,
       observedAt: original!.observedAt, segments: [] });
+    // U51.2: markers reach the page with their evidence
+    assert.deepEqual(unit.markers, [{ kind: "keyword", text: original!.data.body.slice(0, 2),
+      evidence: { ...draft.sourceMap[0], anchor: { kind: "body" } } }]);
     const other = drafts.find((d: typeof draft) => d !== draft)!;
     assert.equal((await source(other.sourceMap[0])).status, 404, "a source outside this draft's sources is never read through it");
     assert.equal((await source(draft.sourceMap[0], { ...draft.draft, revisionId: "forged" })).status, 404);
