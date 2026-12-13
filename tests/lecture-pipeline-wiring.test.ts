@@ -57,6 +57,9 @@ test("a committed collection queues its video item and the driver stops at the u
   let rounds = 0, video: ArtifactRef | undefined;
   const env = {
     ...f.env, VAULT, MEDIA, LMS_VERIFY: { verify: async () => ({ status: "verified" as const }) },
+    // LV10: the timetable lists the synthetic course, so its video may be advanced
+    STUDENT_OVERVIEW: { readOverview: async (tenantId: string, userId: string) => ({ tenantId, userId, status: "ready",
+      courses: [{ id: "2099-1/SYN-101/01", name: "합성 과목", schedule: null, room: null }], updatedAt: null }) },
     COLLECT_DISPATCH: async (tenantId: string, userId: string) => {
       const round = await collectFor(objects, { tenantId, userId }, ++rounds);
       video ??= round.video;
@@ -72,7 +75,7 @@ test("a committed collection queues its video item and the driver stops at the u
 
   assert.equal((await post("/api/student/collect", cookie, {})).status, 200);
   assert.deepEqual(calls, ["media-resolve.resolve"], "only the video item reaches media, once");
-  const driver = lecturePipelineFor(env, authorityStudentConnectionEnv(f.env))!;
+  const driver = lecturePipelineFor(env, authorityStudentConnectionEnv(f.env), env.STUDENT_OVERVIEW)!;
   const cursor = await driver.read(owner, video!);
   assert.deepEqual([cursor?.step, cursor?.state, cursor?.reason], ["download.prepare", "blocked_source", "runtime host not bound"]);
 

@@ -103,7 +103,10 @@ async function journey(t: { after(fn: () => Promise<void>): void }) {
     await ports.settled(attemptId);
     return Response.json(results.get(attemptId));
   } };
-  const pipeline = new LectureMediaPipeline(f.objects, media, async () => receipt, { host, speechProfile: PROFILE });
+  // LV10: the timetable lists the course, so its video may be advanced
+  const overview = { async readOverview() { return { ...owner, status: "ready", updatedAt: null,
+    courses: [{ id: f.courseId, name: "합성 과목", schedule: null, room: null }] }; } };
+  const pipeline = new LectureMediaPipeline(f.objects, media, async () => receipt, { host, speechProfile: PROFILE, overview });
   return { f, owner, authority, receipt, itemRef, pipeline, host, mediaCalls, speechCalls, downloads, bucket };
 }
 
