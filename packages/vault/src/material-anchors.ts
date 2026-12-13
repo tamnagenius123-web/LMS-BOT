@@ -67,13 +67,6 @@ export class MaterialAnchorStore {
     return (await this.loaded()).get(anchorId) ?? null;
   }
 
-  // Every material revision that has anchors, distinct, ordered by refKey.
-  async materials(): Promise<ArtifactRef[]> {
-    const byKey = new Map<string, ArtifactRef>();
-    for (const anchor of (await this.loaded()).values()) byKey.set(refKey(anchor.material), anchor.material);
-    return [...byKey.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, ref]) => ref);
-  }
-
   // Anchors of one exact material revision, in reading order.
   async forMaterial(material: ArtifactRef): Promise<MaterialAnchor[]> {
     const key = refKey(material);

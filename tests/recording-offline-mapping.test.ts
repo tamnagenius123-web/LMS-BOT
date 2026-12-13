@@ -6,6 +6,7 @@ import type { DocumentParseResult } from "../packages/contracts/src/document-par
 import { cutMaterialAnchors } from "../packages/contracts/src/material-anchors.js";
 import type { MappingAttemptData, MappingRunData } from "../packages/contracts/src/offline-mapping.js";
 import { hashValue } from "../packages/core/src/collection.js";
+import { CourseMaterialLedger } from "../packages/vault/src/course-materials.js";
 import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { ObjectAudit } from "../packages/vault/src/object-audit.js";
@@ -42,16 +43,20 @@ async function world() {
     data: { recording, timetable: { tenantId: tenant, artifactId: "timetable", revisionId: "t1" },
       occurrence: { courseKey, date: "2099-01-05", dayOfWeek: "mon", meetings: [{ periodText: "1교시", room: "합성 강의실" }] } } }, now);
   const material = async (courseKey: string, text: string) => {
-    const ref = (await publishRevision(vault, { schemaVersion: "1", tenantId: tenant, artifactId: "collected/" + courseKey + "/handout",
-      kind: "RawItem", courseKey, provenance: { state: "original", sourceLocator: "https://canvas.example/files/1/download" },
-      state: "complete", producer: { pluginId: "lms-watch", version: "1", runId: "r", release: "test" }, inputRefs: [], evidenceRefs: [],
-      data: { body: text } }, now)).ref;
+    const ledger = new CourseMaterialLedger(vault, objects, { tenantId: tenant, userId: tenant }, now);
+    const rawItem = { tenantId: tenant, artifactId: "raw/synthetic/item-1", revisionId: "r1" }, sourceLocator = "https://lms.invalid/files/1";
+    const stored = await ledger.storeBytes(new TextEncoder().encode(text));
+    const ref = (await ledger.publishMaterial({ courseKey, name: "handout.pdf", sourceLocator, ...stored, fileType: "pdf",
+      edition: "sha256:" + stored.sha256.slice(0, 12) }, rawItem)).ref;
     const parse: DocumentParseResult = { markdown: text, blocks: [{ index: 0, kind: "paragraph", text, level: null,
       markdownSpan: { start: 0, end: 1 }, leaf: { kind: "source", ref: { ...ref, anchor: { kind: "page", page: 4 } } } }],
       receipt: { tenantId: tenant, source: ref, sourceSha256: "f".repeat(64), fileType: "pdf", parser: { id: "fixture", version: "1" },
         markdownSha256: "0".repeat(64), blockCount: 1, pageCount: 9, fidelity: { tables: "none-present", ocrUsed: false,
           unsupportedConstructs: [], partial: false, pageBoundaries: "layout" }, warnings: [], parsedAt: now() } };
-    await new MaterialAnchorStore(objects, tenant).commit(await cutMaterialAnchors({ edition: "collected", parse }));
+    const anchors = await cutMaterialAnchors({ edition: "collected", parse });
+    await new MaterialAnchorStore(objects, tenant).commit(anchors);
+    await ledger.recordState({ courseKey, name: "handout.pdf", sourceLocator, rawItem, state: { status: "anchored", material: ref,
+      parse: { ...ref, artifactId: "parses/" + ref.artifactId }, anchorCount: anchors.length } });
   };
   const calls: string[] = [];
   const study = { fetch: async (request: Request) => {

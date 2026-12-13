@@ -6,6 +6,7 @@ import type { DocumentParseResult } from "../packages/contracts/src/document-par
 import { cutMaterialAnchors } from "../packages/contracts/src/material-anchors.js";
 import type { AttributedRecording, MappingAttemptData, MappingRunData } from "../packages/contracts/src/offline-mapping.js";
 import type { TranscriptData } from "../packages/contracts/src/speech.js";
+import { CourseMaterialLedger } from "../packages/vault/src/course-materials.js";
 import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { publishRevision } from "../packages/vault/src/publish-revision.js";
@@ -25,6 +26,8 @@ const transcriptData: TranscriptData = {
     result: { tenantId, artifactId: "stt", revisionId: String(index) }, startSeconds: index * 30, endSeconds: index * 30 + 30,
     text, words: [], accountedUSD: 0 })),
 };
+const student = { tenantId, userId: "user-1" }, classmate = { tenantId, userId: "user-2" };
+const rawItem = { tenantId, artifactId: "raw/synthetic/item-1", revisionId: "r1" };
 const recording: AttributedRecording = { recording: { tenantId, artifactId: "recordings/owner/" + "a".repeat(64),
   revisionId: "a".repeat(64) }, courseKey: course, meetingId: "2026-12-10#1" };
 
@@ -42,13 +45,17 @@ function parsed(ref: ArtifactRef, blocks: readonly [number, string][]): Document
 
 async function world() {
   const objects = new MemoryObjectStore(), vault = new VaultStore(objects);
-  // A collected material: its envelope carries the course; anchors are cut from that exact revision.
-  const material = async (artifactId: string, courseKey: string, body: string, blocks: readonly [number, string][]) => {
-    const published = await publishRevision(vault, { schemaVersion: "1", tenantId, artifactId, kind: "RawItem", courseKey,
-      provenance: { state: "original", sourceLocator: "https://canvas.example/files/1/download" }, state: "complete",
-      producer: { pluginId: "lms-watch", version: "1", runId: "round-1", release: "test" }, inputRefs: [], evidenceRefs: [],
-      data: { title: "강의자료.pdf", body } }, now);
-    await new MaterialAnchorStore(objects, tenantId).commit(await cutMaterialAnchors({ edition: "collected", parse: parsed(published.ref, blocks) }));
+  // A collected material through the U46.1 ledger: stored bytes, a CourseMaterial revision, its anchors and the
+  // anchored state record. The same name again is a new edition of the same material.
+  const material = async (name: string, courseKey: string, body: string, blocks: readonly [number, string][], who = student) => {
+    const ledger = new CourseMaterialLedger(vault, objects, who, now), sourceLocator = `https://lms.invalid/files/${name}`;
+    const stored = await ledger.storeBytes(new TextEncoder().encode(body));
+    const published = await ledger.publishMaterial({ courseKey, name, sourceLocator, ...stored, fileType: "pdf",
+      edition: "sha256:" + stored.sha256.slice(0, 12) }, rawItem);
+    const anchors = await cutMaterialAnchors({ edition: "collected", parse: parsed(published.ref, blocks) });
+    await new MaterialAnchorStore(objects, tenantId).commit(anchors);
+    await ledger.recordState({ courseKey, name, sourceLocator, rawItem, state: { status: "anchored", material: published.ref,
+      parse: { ...published.ref, artifactId: "parses/" + published.ref.artifactId }, anchorCount: anchors.length } });
     return published.ref;
   };
   const transcript = (await publishRevision(vault, { schemaVersion: "1", tenantId, artifactId: "transcript-1", kind: "Transcript",
@@ -68,8 +75,10 @@ const attemptOf = async (vault: VaultStore, ref: ArtifactRef) => (await vault.re
 
 test("maps against the attributed course's collected materials only, even when another course's material shares its name", async () => {
   const w = await world();
-  const mine = await w.material("collected/ds/handout", course, "ds", [[3, "스택은 후입선출 구조이다."]]);
-  await w.material("collected/os/handout", other, "os", [[7, "스택은 후입선출 구조이다."]]);
+  const mine = await w.material("handout.pdf", course, "ds", [[3, "스택은 후입선출 구조이다."]]);
+  await w.material("handout.pdf", other, "os", [[7, "스택은 후입선출 구조이다."]]);
+  // A classmate in the same tenant has an anchored material for the same course: it is never this student's.
+  await w.material("handout.pdf", course, "classmate", [[9, "스택은 후입선출 구조이다."]], classmate);
   const out = recorded(await w.store.mapRecording(w.input));
   assert.equal(out.status, "mapped");
   const attempt = await attemptOf(w.vault, out.attempt);
@@ -82,7 +91,8 @@ test("maps against the attributed course's collected materials only, even when a
 
 test("a course with no collected material anchors records no-material, never an empty mapping", async () => {
   const w = await world();
-  await w.material("collected/os/handout", other, "os", [[7, "스택은 후입선출 구조이다."]]);
+  await w.material("handout.pdf", other, "os", [[7, "스택은 후입선출 구조이다."]]);
+  await w.material("handout.pdf", course, "classmate", [[9, "스택은 후입선출 구조이다."]], classmate);
   const out = recorded(await w.store.mapRecording(w.input));
   assert.equal(out.status, "no-material");
   const attempt = await attemptOf(w.vault, out.attempt);
@@ -92,14 +102,14 @@ test("a course with no collected material anchors records no-material, never an 
 
 test("a repeated or concurrent trigger makes one attempt; a newer material revision re-runs without rewriting the earlier run", async () => {
   const w = await world();
-  const first = await w.material("collected/ds/handout", course, "v1", [[3, "스택은 후입선출 구조이다."]]);
+  const first = await w.material("handout.pdf", course, "v1", [[3, "스택은 후입선출 구조이다."]]);
   const [a, b] = (await Promise.all([w.store.mapRecording(w.input), w.store.mapRecording(w.input)])).map(recorded) as [Recorded, Recorded];
   assert.equal(refKey(a.attempt), refKey(b.attempt));
   assert.equal(recorded(await w.store.mapRecording(w.input)).publication, "already-committed");
   assert.equal((await w.attempts()).length, 1);
   const earlier = (await attemptOf(w.vault, a.attempt)).mapping!, earlierBytes = JSON.stringify(await w.vault.readRevision(earlier));
 
-  const second = await w.material("collected/ds/handout", course, "v2", [[5, "스택은 후입선출 구조이다."]]);
+  const second = await w.material("handout.pdf", course, "v2", [[5, "스택은 후입선출 구조이다."]]);
   const rerun = recorded(await w.store.mapRecording(w.input));
   const attempt = await attemptOf(w.vault, rerun.attempt);
   assert.deepEqual(attempt.materials, [second]);
@@ -111,7 +121,7 @@ test("a repeated or concurrent trigger makes one attempt; a newer material revis
 
 test("a mapping the contract refuses is recorded as failed with its reason", async () => {
   const w = await world();
-  await w.material("collected/os/handout", other, "os", [[7, "스택은 후입선출 구조이다."]]);
+  await w.material("handout.pdf", other, "os", [[7, "스택은 후입선출 구조이다."]]);
   const out = recorded(await w.store.mapRecording({ ...w.input, recording: { ...recording, courseKey: other } }));
   assert.equal(out.status, "failed");
   const attempt = await attemptOf(w.vault, out.attempt);
