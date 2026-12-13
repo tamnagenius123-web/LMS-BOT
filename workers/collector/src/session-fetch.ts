@@ -1,8 +1,10 @@
 import type { PortableCookie } from "../../../packages/contracts/src/browser-auth-state.js";
 import type { CourseTarget, ItemHeader } from "../../../packages/contracts/src/collection.js";
 import { CollectionError } from "../../../packages/core/src/collection.js";
-import { classifyCanvasResponse, type CanvasFetchPort, type CanvasItemBody, type CanvasRawResponse,
+import type { NotebookOwner } from "../../../packages/vault/src/learner-memory/notebooks.js";
+import { classifyCanvasResponse, createCanvasSource, type CanvasFetchPort, type CanvasItemBody, type CanvasRawResponse,
   type CanvasResponseRules } from "./canvas-source.js";
+import type { AuthenticatedCollectionSources } from "./fanout.js";
 
 // Session/API adapters over the routes BA11 observed (BA12.1). Source of every
 // route, host and marker here: the BA11 route register
@@ -289,4 +291,29 @@ export async function ssuLmsSessionCurrent(options: SsuSessionOptions): Promise<
     } catch { /* not the status document */ }
   }
   throw new CollectionError("source_unavailable");
+}
+
+// The composition seam into the existing student collection flow. The school
+// auth state is opened by whoever holds it (the BA06 BrowserAuthStateStore in
+// the student's secret store); the owner returned is the one its sealed slot
+// names, which the flow checks against the requesting student. A student
+// with no stored state gets null (the flow then reports the source unready).
+// timetable is deliberately absent: the u-Saint capture is a WebDynpro page
+// read (browser path), and no join key from its cells to a Canvas course was
+// observed, so no capture or mapping is offered here.
+export interface SchoolAuthStatePort {
+  open(owner: NotebookOwner): Promise<{ owner: NotebookOwner; cookies: readonly PortableCookie[] } | null>;
+}
+export function ssuStudentCollectionSources(deps: { fetch: HttpFetch; authState: SchoolAuthStatePort; now?: () => number }):
+  AuthenticatedCollectionSources {
+  return {
+    async open(owner) {
+      const opened = await deps.authState.open(owner);
+      if (!opened) return null;
+      const cookies = opened.cookies;
+      const options: SsuSessionOptions = { fetch: deps.fetch, cookies: { cookies: async () => cookies }, now: deps.now };
+      return { owner: opened.owner, source: createCanvasSource(createSsuCanvasFetch(options), SSU_CANVAS_RULES),
+        current: () => ssuLmsSessionCurrent(options) };
+    },
+  };
 }

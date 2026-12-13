@@ -9,6 +9,7 @@ import { DEFAULT_FANOUT_POLICY, fanoutAction, type AuthenticatedCollectionSource
 import {
   SessionStore, sessionIssueAction, sessionRevokeAction, sessionValidateAction, type SessionPolicy,
 } from "./session.js";
+import { ssuStudentCollectionSources, type HttpFetch, type SchoolAuthStatePort } from "./session-fetch.js";
 import { TimetableStore, timetableReadAction, timetableSyncAction } from "./timetable.js";
 
 // The collector's composition ports. Registrations are built only when
@@ -20,9 +21,21 @@ export interface CollectorPorts extends WorkerEnvPorts {
   CREDENTIAL_BINDING?: CredentialBindingPort;
   COLLECTION_SOURCE?: CollectionPort;
   STUDENT_COLLECTION_SOURCE?: AuthenticatedCollectionSources;
+  // BA12.1: the opened school auth state and the fetch the SSU session adapter
+  // uses. Bound together they compose STUDENT_COLLECTION_SOURCE (see below).
+  SCHOOL_AUTH_STATE?: SchoolAuthStatePort;
+  SCHOOL_FETCH?: HttpFetch;
   COLLECTION_STORE?: CollectionStore;
   FANOUT_POLICY?: FanoutPolicy;
   RELEASE?: string;
+}
+
+// An injected STUDENT_COLLECTION_SOURCE wins; otherwise a bound auth-state
+// port composes the BA12.1 session adapter; with neither the env is unchanged.
+export function withSchoolCollectionSource<E extends CollectorPorts>(env: E): E {
+  if (env.STUDENT_COLLECTION_SOURCE || !env.SCHOOL_AUTH_STATE) return env;
+  return { ...env, STUDENT_COLLECTION_SOURCE: ssuStudentCollectionSources({ authState: env.SCHOOL_AUTH_STATE,
+    fetch: env.SCHOOL_FETCH ?? ((url, init) => fetch(url, init)) }) };
 }
 
 export function composeCollectorActions(
