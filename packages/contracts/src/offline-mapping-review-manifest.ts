@@ -24,15 +24,15 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
     "the student's own active SSU gateway key (BK11) for the reasoning stage",
   ],
   stages: [
-    { stageId: "align", description: "Map transcript spans to material anchors (offline-mapping.map, bigram-containment/v1); never force-matches",
+    { stageId: "align", description: "Map transcript spans to material anchors with candidates and the U46.2 section (mapTranscriptToAnchors, bigram-containment/v1); never force-matches",
       execution: "deterministic", dependsOn: [] },
-    { stageId: "stt-corrections", description: "Propose one-edit STT corrections from the accepted anchor's text (MappingResult.sttCorrections)",
+    { stageId: "stt-corrections", description: "Propose one-edit STT corrections from the accepted anchor's text (MappingResult.sttCorrections), in the same deterministic pass as align",
       execution: "deterministic", dependsOn: ["align"] },
-    { stageId: "textbook-typo", description: "Ask the reasoning executor for suspected textbook typos in each mapped span's block (TextbookTypoPort.propose)",
+    { stageId: "textbook-typo", description: "Send only mapped spans whose primary anchor has a block (TextbookTypoRequest) to TextbookTypoPort.propose; with no such span the port is not called",
       execution: "reasoning", dependsOn: ["align"] },
-    { stageId: "typo-accept", description: "Keep only proposals whose quote occurs verbatim in the span's own primary-anchor block (acceptTextbookTypos)",
+    { stageId: "typo-accept", description: "acceptTextbookTypos: keep a proposal only for its span's own primary anchor, with a nonempty quote found verbatim in that block and a nonempty, different suggestion; drop duplicates; attach blockIndex and page",
       execution: "deterministic", dependsOn: ["textbook-typo"] },
-    { stageId: "readback", description: "Publish the mapping run with typoReview set and read it back",
+    { stageId: "readback", description: "Publish the mapping run through publishRevision with typoReview set (part of its content hash) and read it back",
       execution: "deterministic", dependsOn: ["stt-corrections", "typo-accept"] },
   ],
   pluginConnections: [
@@ -51,12 +51,12 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
     "the reasoning stage runs only when the student has connected their own gateway key",
   ],
   retrySemantics: {
-    retry: "The reasoning stage is sent at most once per mapping run revision. A failed or unknown outcome is recorded as typoReview 'failed' and is not re-sent; a new transcript or material revision is a new run",
-    idempotency: "Keyed by the mapping artifact (transcript revision and material set); a rerun over the same inputs commits nothing new and makes no new paid call",
+    retry: "The reasoning stage is sent at most once per mapping run revision. A thrown provider fault is recorded as typoReview 'failed', the mapping is still published without typos, and the request is not re-sent; a new transcript or material revision is a new run",
+    idempotency: "Keyed by the mapping artifact (transcript revision and material set); the run's content hash includes typoReview, so a rerun with the same inputs and outcome commits nothing new and makes no new paid call",
   },
   outputContracts: [
     "MappingResult.textbookTypos: TextbookTypo { quote, suggested, anchorId, blockIndex, page } whose quote occurs verbatim in the cited material block and page",
-    "MappingRunData.typoReview: 'checked' | 'no-student-key' | 'not-enabled' | 'failed'",
+    "MappingRunData.typoReview: 'checked' (also when no span was mapped) | 'no-student-key' | 'not-enabled' (no port bound; legacy runs read so) | 'failed'",
     "MappingResult.sttCorrections: CorrectionProposal { heard, suggested, anchorId }, kept separate from typos",
   ],
   observableCompletion: [
