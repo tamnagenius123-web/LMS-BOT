@@ -31,7 +31,7 @@ import { DETAIL_BODY, sourceDetailFixture } from "./student-source-detail-fixtur
 // slide export and the BAZE image broker. Fixtures: the school, the Decider, the generation model and the image
 // port. No live school account or BAZE key is used, and no live result is claimed (docs/acceptance/BE05.md).
 
-const sha = async (bytes: Uint8Array) =>
+const sha = async (bytes: Uint8Array<ArrayBuffer>) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
 
 // §5.4 "Exam-week request → seven-course inventory → deadline extraction → study material retrieval → prioritized
@@ -240,7 +240,7 @@ test("BE05 Scenario E: a presentation package keeps its slides through a failed 
   const reflection = await write("reflection.md", "합성 성찰 초안");
   const branches = ["app/index.html", "slides/deck.json", "reflection.md"];
   const readback = async () => Promise.all((await objects.list("tenant-e/")).map(async key =>
-    ({ path: key.slice("tenant-e/".length), sha256: await sha((await objects.get(key))!.body) })));
+    ({ path: key.slice("tenant-e/".length), sha256: await sha(new Uint8Array((await objects.get(key))!.body)) })));
   assert.equal(verifyArtifacts([app, slides, reflection], await readback(), branches).ok, true);
   runtime.recordStage("tenant-e", second, "assemble", "succeeded");
 

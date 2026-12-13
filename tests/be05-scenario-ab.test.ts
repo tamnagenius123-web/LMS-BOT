@@ -19,8 +19,6 @@ import { COLLECTION_NOTICE, studentCollectionFixture } from "./student-collectio
 
 const SYNTHETIC_OPENAI: ProviderCredentialPayload = { kind: "openai-api-key", apiKey: "synthetic-be05-provider-key" };
 
-} };
-
 // §5.2 "Web app → Gateway → UserIdentityDO → UserSecretDO → provider connection validation → LMS authentication →
 // course inventory → workspace assembly"; §8 T5 onboarding: "Tenant identity and provider/LMS connection readback".
 test("BE05 Scenario A: first-run onboarding reads back the tenant identity, LMS and provider connections, and the course workspace", async t => {
