@@ -26,15 +26,17 @@ export const WARN_CORRUPT = "일부 저장 자료를 읽지 못했습니다. 해
 
 // ---------- U111: the normal URL's data belongs to one verified account ----------
 // A shared computer must not show one student's board, notes or onboarding record to the next. Each verified account
-// keeps its data under lms-bot.v1.live.<tag>., where the tag is an opaque hash of this browser's random salt and the
-// login id: the login id itself is never in a key or a value. Until the page knows a verified account it reads and writes
-// nothing kept (a memory-only store); 로그아웃 (sign-out.ts forgetThisBrowser) still removes every lms-bot.v1. key.
+// keeps its data under lms-bot.v1.live.<tag>., where the tag is SHA-256 of this browser's random salt and the login id:
+// no key or value contains the login id. It does not hide it: the salt sits in the same storage, so someone with local
+// access can recover the 학번 by trying them, which is acceptable because the namespace holds that same student's own
+// data. Until the page knows a verified account it reads and writes nothing kept (a memory-only store). Another account's
+// namespace is set aside, not cleared; on a shared computer 로그아웃 (sign-out.ts forgetThisBrowser) is what erases.
 const SALT_KEY = LIVE_PREFIX + "salt", BOUND_KEY = LIVE_PREFIX + "bound";
 const ACCOUNT_KEY = /^t-[0-9a-f]{16}\./;
 const hex = (bytes: Uint8Array) => [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
 /** Where one account's data lives. */
 export const accountPrefix = (tag: string) => LIVE_PREFIX + tag + ".";
-/** The opaque tag for `loginId` in this browser (the salt is made once and kept beside the data). */
+/** The tag for `loginId` in this browser (the salt is made once and kept beside the data). */
 export async function accountTag(storage: StorageLike, loginId: string): Promise<string> {
   let salt = storage.getItem(SALT_KEY);
   if (!salt || !/^[0-9a-f]{32}$/.test(salt)) { salt = hex(crypto.getRandomValues(new Uint8Array(16))); storage.setItem(SALT_KEY, salt); }
