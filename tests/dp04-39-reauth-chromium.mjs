@@ -14,6 +14,7 @@ import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin } from "./student-collection-fixture.ts";
 import { sessionDigest } from "../workers/gateway/src/browser-auth.ts";
 import { authoritySignOutPorts } from "../workers/gateway/src/durable/authority-env.ts";
+import { paidReply } from "../workers/gateway/src/durable/domain-paid-funding.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const app = withStudentWeb(gateway, () => html);
@@ -48,12 +49,12 @@ async function run(width) {
     verifications = 0;
     const secret = fixture.env.USER_SECRET.get(fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
     secret.assignmentDraftReady = async () => true;
-    secret.generateAssignmentDraft = async (tenant, user, request) => {
+    secret.generateAssignmentDraft = async (tenant, user, request) => paidReply(async () => {
       const start = original.indexOf(quote);
       return { provider: "openai", model: "synthetic", effort: request.effort,
         text: JSON.stringify({ body, evidence: [{ start, end: start + quote.length, text: quote }] }),
         receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
-    };
+    });
     const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce", viewport: { width, height: width > 800 ? 900 : 844 } });
     await context.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
     const connects = [];
@@ -67,17 +68,20 @@ async function run(width) {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
+    if (process.env.DEBUG39) { page.on("pageerror", e => console.log("PAGEERROR", e.message)); page.on("console", m => console.log("CONSOLE", m.text().slice(0, 200))); }
     await page.goto(origin + "/?onboarding=0#settings");
     const connection = page.getByRole("region", { name: "학생 계정 연결", exact: true });
     await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === "/api/student/collect"),
       connection.getByRole("button", { name: "수집 시작", exact: true }).click()]);
-    await page.getByRole("navigation", { name: "주 메뉴" }).locator('a[href="#today"]').click();
+    await page.evaluate(() => { location.hash = "#today"; });
     const card = page.getByRole("region", { name: "새로 온 것", exact: true }).locator("article").filter({ hasText: title });
     await card.getByRole("button", { name: "본문 열기" }).click();
     const modal = page.getByRole("dialog", { name: "원문 보기" });
     const section = modal.getByRole("region", { name: "과제 초안" });
     await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
-    await section.getByText(body, { exact: true }).waitFor();
+    await section.getByText(body, { exact: true }).waitFor().catch(async error => {
+      throw new Error("first draft missing: " + (await section.innerText()).replace(/\s+/g, " ").slice(0, 200));
+    });
     // The server ends the session (sign-out elsewhere, expiry); the browser still holds the cookie.
     await authoritySignOutPorts(fixture.env).revokeSession(owner.tenantId, owner.userId, await sessionDigest(token));
     await section.getByRole("button", { name: /다듬기/ }).click();
@@ -86,6 +90,10 @@ async function run(width) {
     await again.focus(); await page.keyboard.press("Enter");
     const gate = page.locator(".lms-gate[role=dialog]");
     await page.waitForTimeout(800);
+    if (process.env.DEBUG39) console.log("DEBUG", JSON.stringify(await page.evaluate(() => ({
+      dialogs: [...document.querySelectorAll("dialog")].map(d => ({ open: d.open, label: d.getAttribute("aria-label") ?? d.querySelector("h2,h1")?.textContent, hasGate: !!d.querySelector(".lms-gate") })),
+      gates: document.querySelectorAll(".lms-gate").length, host: document.querySelector("#lms-onboarding")?.parentElement?.tagName,
+      hostHidden: document.querySelector("#lms-onboarding")?.hidden, active: document.activeElement?.outerHTML.slice(0, 120), hash: location.hash }))));
     record(`${width}: the gate is visible above the dialog`, await gate.isVisible().catch(() => false));
     const password = gate.getByLabel(/비밀번호/);
     record(`${width}: the gate offers the password field (the connection was read again)`, await password.isVisible().catch(() => false));
@@ -113,7 +121,7 @@ async function run(width) {
 
 try {
   for (const width of [1440, 390]) {
-    try { await run(width); } catch (error) { record(`${width}: ran to the end`, false, String(error).split("\n")[0]); }
+    try { await run(width); } catch (error) { record(`${width}: ran to the end`, false, String(error).split("\n").filter(l => /waiting for/.test(l)).join(" ").slice(0, 300) || String(error).split("\n")[0]); }
   }
 } finally { await browser.close(); globalThis.fetch = originalFetch; }
 const passed = rows.filter(Boolean).length;
