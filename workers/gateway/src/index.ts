@@ -369,6 +369,7 @@ export default {
         }
         if (study && bucket && overview) try {
           await runStudyDraftsAfterCollection({ study, bucket, overview, owner, receipt, authorize, authority,
+            recordRun: async run => env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, run),
             ready: () => domainPaidReady(env, authority, "study-page-builder.build") });
         } catch {
           // Optional generation cannot change an already committed collection receipt.
