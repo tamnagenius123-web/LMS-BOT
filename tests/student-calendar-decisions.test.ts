@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ObjectAudit } from "../packages/vault/src/object-audit.js";
+import { digestService as digest } from "../workers/digest/src/index.js";
+import { studentCollectionFixture } from "./student-collection-fixture.js";
+
+// DP04.34 slice 2: confirm, dismiss and undo intents on POST /api/student/calendar. Each intent names the event and the
+// exact revision it was shown; the decision is stored by the digest beside the event and read back with every list.
+// Synthetic course source only.
+async function setup(t: { after(fn: () => void): void }) {
+  const f = studentCollectionFixture(); t.after(f.close);
+  f.env.DIGEST = { fetch: request => digest.fetch(request, { OBJECTS: f.objects, AUDIT: new ObjectAudit(f.objects) }) };
+  const upstream = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const connected = (await upstream.open(owner))!;
+    return { ...connected, source: { ...connected.source, async list(target, cursor) {
+      const page = await connected.source.list(target, cursor);
+      return { ...page, items: page.items.slice(0, 1) };
+    }, async body(target, header) {
+      // "2시" leaves the time open: a flagged proposal on a date the candidate names.
+      return { ...await connected.source.body(target, header), body: "보충 시험은 2099년 3월 3일 2시에 봅니다." };
+    } } };
+  } };
+  const cookie = await f.connect();
+  assert.equal((await (await f.request("/api/student/collect", cookie, {})).json()).collection.result.status, "collected");
+  const send = (body: Record<string, unknown>, who = cookie) => f.request("/api/student/calendar", who, body);
+  const list = async (who = cookie) => {
+    let page = await (await send({ action: "list", requestId: crypto.randomUUID() }, who)).json();
+    if (page.pending) page = await (await send({ action: "list", requestId: crypto.randomUUID() }, who)).json();
+    return page;
+  };
+  return { f, cookie, send, list };
+}
+
+test("a student confirms a proposed event, a repeated press applies once, undo returns it to 제안, all read back", async t => {
+  const { f, cookie, send, list } = await setup(t);
+  const before = await list();
+  assert.ok(before.events.length >= 1);
+  const event = before.events[0];
+  const mine = (page: { events: { eventKey: string }[] }) => page.events.find(e => e.eventKey === event.eventKey) as typeof event;
+  assert.equal(event.status, "proposed");
+  assert.equal(event.decision, null);
+  assert.match(event.ref.artifactId, /^calendar-events\//);
+  const confirm = { action: "confirm", requestId: crypto.randomUUID(), event: event.ref, date: "2099-03-03" };
+  const first = await send(confirm);
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.deepEqual([body.status, body.decision.decision, body.decision.date, body.decision.time, body.decision.open],
+    ["decided", "confirmed", "2099-03-03", null, ["time-unresolved"]]);
+  const replay = await send(confirm);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), body, "the same request key returns the same decision");
+  const owner = await f.owner(cookie);
+  const chain = "calendar-decisions/" + event.ref.artifactId;
+  const head = async () => (await f.vault.readHeadEntry(owner.tenantId, chain))?.artifact.revisionId ?? null;
+  const stored = await head();
+  assert.ok(stored, "the decision chain holds the stored confirmation");
+  assert.equal((await send({ ...confirm, requestId: crypto.randomUUID() })).status, 200);
+  assert.equal(await head(), stored, "an identical decision under a new key adds no revision");
+  const after = mine(await list());
+  assert.deepEqual([after.status, after.decision?.decision], ["proposed", "confirmed"],
+    "the readback keeps calendar-apply's status and adds the student's decision");
+  const undo = await send({ action: "undo", requestId: crypto.randomUUID(), event: event.ref });
+  assert.equal(undo.status, 200);
+  assert.equal(mine(await list()).decision, null);
+  assert.ok((await list()).events.filter((e: { eventKey: string }) => e.eventKey !== event.eventKey).every((e: { decision: unknown }) => e.decision === null),
+    "only the decided event carries a decision");
+});
+
+test("a stale revision, a date the candidate does not name, another student and a signed-out request are refused", async t => {
+  const { f, cookie, send, list } = await setup(t);
+  const event = (await list()).events[0];
+  const stale = await send({ action: "dismiss", requestId: crypto.randomUUID(), event: { ...event.ref, revisionId: "0".repeat(64) } });
+  assert.equal(stale.status, 409);
+  assert.deepEqual((await stale.json()).current, event.ref, "the current revision comes back");
+  const wrongDate = await send({ action: "confirm", requestId: crypto.randomUUID(), event: event.ref, date: "2099-03-05" });
+  assert.equal(wrongDate.status, 422);
+  assert.match((await wrongDate.json()).reason, /names no such date/);
+  const other = await f.connect();
+  const foreign = await send({ action: "confirm", requestId: crypto.randomUUID(), event: event.ref, date: "2099-03-03" }, other);
+  assert.ok([403, 404, 422].includes(foreign.status), `another student cannot decide this event (${foreign.status})`);
+  assert.ok((await list(cookie)).events.every((e: { decision: unknown }) => e.decision === null));
+  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: event.ref }, "")).status, 401);
+  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: { artifactId: "x" } })).status, 400);
+});
