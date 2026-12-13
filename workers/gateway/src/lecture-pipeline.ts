@@ -29,6 +29,8 @@ export interface LecturePipelineCursor {
   input: ArtifactRef;            // the previous step's output (the item itself for "resolve")
   state: ProductTaskState;
   reason: string | null;
+  /** U99: consecutive passing faults on the current step (absent = none); reset when the step advances. */
+  attempts?: number;
 }
 
 /** The trusted route to the runtime host's media actions; same envelope as the MEDIA binding. */
@@ -43,7 +45,9 @@ const OUTCOME: Readonly<Record<string, ProductTaskState>> = {
   capability_absent: "blocked_source", speech_provider_required: "blocked_source",
   waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed", reauth_required: "blocked_source",
 };
-const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget"];
+// U99: waiting_dependency is a passing fault waiting for its retry (DESIGN.md's run-level retry_wait, in the cursor's
+// product vocabulary).
+const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget", "waiting_dependency"];
 /** LV10 (F2-R1): a cursor whose course the timetable no longer lists. Parked, never deleted; it runs again if the course returns. */
 export const OFF_TIMETABLE = "course not on the timetable";
 /** LV02.1: the transcribe step waits for the student's own speech route (their OpenRouter key on 강의 전사). Parked, and
@@ -58,6 +62,8 @@ export const HOST_NOT_BOUND = "runtime host not bound";
 const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED, HOST_NOT_BOUND, SPEECH_KEY_REJECTED]);
 const parked = (cursor: LecturePipelineCursor) => cursor.state === "blocked_source" && PARKED.has(cursor.reason ?? "");
 const MAX_STEPS_PER_VISIT = LECTURE_STEPS.length;
+/** U99: consecutive passing faults one unpaid step may hit before the lecture gives up. */
+export const MAX_STEP_RETRIES = 3;
 /** LV02.2: what one run may spend resuming: cursor pages listed, and cursors advanced (each up to MAX_STEPS_PER_VISIT). */
 export const RESUME_BUDGET = { pages: 4, cursors: 4 } as const;
 const RESUME_PAGE = 4;
@@ -205,20 +211,34 @@ export class LectureMediaPipeline {
     if (profile) input.profile = profile;
     const response = await target.fetch(new Request("https://media.internal/actions", { method: "POST", body: JSON.stringify({
       tenantId, userId, actionId: LECTURE_STEP_ACTION[cursor.step], authority, resourceRefs: [cursor.input],
-      requestId: await hashValue([runId, cursor.step, refKey(cursor.input)]), input,
+      // U99: a retry is a new request; the same id would replay the failure the action gateway recorded for it.
+      requestId: await hashValue(cursor.attempts ? [runId, cursor.step, refKey(cursor.input), cursor.attempts] : [runId, cursor.step, refKey(cursor.input)]), input,
     }) }));
     const body = await response.json().catch(() => null) as { ok?: boolean; code?: string; value?: Record<string, unknown> } | null;
     return { status: response.status, body };
   }
 
-  private outcome(cursor: LecturePipelineCursor, result: { status: number; body: { ok?: boolean; code?: string; value?: Record<string, unknown> } | null }):
+  private outcome(sent: LecturePipelineCursor, result: { status: number; body: { ok?: boolean; code?: string; value?: Record<string, unknown> } | null }):
     LecturePipelineCursor {
+    // The attempts counter belongs to the step it was counted on: any outcome but another retry clears it.
+    const { attempts, ...cursor } = sent;
+    // U99: a passing fault on an unpaid step waits for a later run, up to MAX_STEP_RETRIES in a row; transcribe's
+    // retries and budget stay with the transcribe pass itself (U60, U79), so it never comes through here.
+    const retry = (code: string): LecturePipelineCursor => {
+      const count = (attempts ?? 0) + 1, at = `${LECTURE_STEP_ACTION[cursor.step]}: ${code}`;
+      return count >= MAX_STEP_RETRIES ? { ...cursor, state: "failed", reason: `gave up after ${MAX_STEP_RETRIES} attempts: ${at}` }
+        : { ...cursor, state: "waiting_dependency", reason: `retry ${count}/${MAX_STEP_RETRIES} after ${at}`, attempts: count };
+    };
+    const unpaid = cursor.step !== "transcribe";
     if (!result.body?.ok || !result.body.value) {
       const code = result.body?.code ?? `http_${result.status}`;
       const unbound = code === "worker_unavailable" || code === "unknown_action";
+      // Passing: a thrown execution (a CDN 503, a curl exit) or a missing/garbled envelope from a failing worker.
+      if (unpaid && (code === "execution_failed" || (!result.body?.code && result.status >= 500))) return retry(code);
       return { ...cursor, state: unbound ? "blocked_source" : "failed", reason: `${LECTURE_STEP_ACTION[cursor.step]}: ${code}` };
     }
     const value = result.body.value, status = String(value.status);
+    if (unpaid && status === "timed_out") return retry(status);
     // U60: a transcribe pass with every unfinished chunk terminal goes on to stitch, and a partial stitch (its gaps
     // named) is the lecture's final transcript; a pass that can still retry stays running.
     const settled = status === "partial" && (cursor.step === "stitch" || (cursor.step === "transcribe" && value.exhausted === true));
