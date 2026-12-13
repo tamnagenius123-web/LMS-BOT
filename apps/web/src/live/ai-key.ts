@@ -8,9 +8,12 @@ import { z } from "zod";
 import type { StudentAiCredits, StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
 
 export type AiCredits = StudentAiCredits;
-/** The key's state: the server's StudentAiKeyView plus the pane's client-only `not-ready`, `checking` and
- *  `session_expired` (DP04.19: the app session ended between opening the pane and sending; nothing was sent or stored). */
-export type AiKeyState = StudentAiKeyView | { status: "not-ready"; reason: string } | { status: "checking" } | { status: "session_expired" };
+/** The key's state: the server's StudentAiKeyView plus the pane's client-only `not-ready`, `checking`,
+ *  `session_expired` (DP04.19: the app session ended between opening the pane and sending; nothing was sent or stored)
+ *  and `no_answer` (U112: our own server did not answer, so whether a key is stored is unknown; the server's
+ *  `unreachable` is its own answer that the school gateway could not be reached). */
+export type AiKeyState = StudentAiKeyView | { status: "not-ready"; reason: string } | { status: "checking" } | { status: "session_expired" }
+  | { status: "no_answer" };
 
 const credits = z.object({ remaining: z.number().nonnegative(), quota: z.number().positive().nullable(), renews: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
 const models = z.array(z.string().min(1).max(80)).max(8);
@@ -28,6 +31,7 @@ const FORBIDDEN: AiKeyState = { status: "not-ready", reason: "이 계정은 게�
 const MISSING: AiKeyState = { status: "not-ready", reason: "게이트웨이 키 연결 기능은 아직 준비 중이에요" };
 
 const EXPIRED: AiKeyState = { status: "session_expired" };
+const NO_ANSWER: AiKeyState = { status: "no_answer" };
 
 /** `action`: a POST the student pressed, so a 401 means the session ended under it (not a page opened signed out). */
 async function call(path: string, init: RequestInit, fetcher: typeof fetch, action = false): Promise<AiKeyState> {
@@ -38,10 +42,10 @@ async function call(path: string, init: RequestInit, fetcher: typeof fetch, acti
     if (response.status === 403) return FORBIDDEN;
     if (response.status === 404) return MISSING;
     if (response.status === 400) return { status: "invalid", reason: "키 형식을 확인해 주세요 · 공백 없이 8자 이상이에요" };
-    if (!response.ok) return { status: "unreachable" };
+    if (!response.ok) return NO_ANSWER;
     const parsed = view.safeParse(await response.json());
-    return parsed.success ? parsed.data : { status: "unreachable" };
-  } catch { return { status: "unreachable" }; }
+    return parsed.success ? parsed.data : NO_ANSWER;
+  } catch { return NO_ANSWER; }
 }
 
 export const readAiKey = (fetcher: typeof fetch = fetch) => call("/api/student/ai-key", { method: "GET" }, fetcher);
