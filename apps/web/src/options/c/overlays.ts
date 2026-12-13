@@ -4,10 +4,24 @@
 // credential: it explains, points at the school page and asks core to verify independently.
 import type { ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
-import { $, $$, anim, cState, closest, done, E, esc, exitAnim, I, must, reduced, statusTag, wait } from "./kit.js";
-import { agentNow, courseWord, lmsSession, measuredRatio, schoolSilent } from "./shell.js";
+import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
+import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 
-interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; run: (row: HTMLElement, label: string) => void }
+interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; disabled?: boolean; run: (row: HTMLElement, label: string) => void }
+
+/** Live ⌘K '에이전트에게 묻기': only the agent paths that exist on the normal URL — the board's note quiz
+ *  (board-quiz.ts, [data-live-quiz]), the course-note summary proposal (설정 · 강의 노트) and the study-draft page.
+ *  Each is enabled only when core says it can work; otherwise it stays listed, disabled, with core's reason. */
+export interface AskRow { id: "quiz" | "note-summary" | "study"; lb: string; sub: string; enabled: boolean }
+export function liveAskRows(vm: ViewModel): AskRow[] {
+  const agent = agentState(vm), c = vm.availability.courses, st = vm.availability.study;
+  const why = agent.tone !== "ok" ? agent.reason : c.state !== "ok" ? headOf(c.reason) || "시간표에서 과목을 확인한 뒤 쓸 수 있어요" : "";
+  return [
+    { id: "quiz", lb: "강의 노트로 보드 퀴즈 제안 받기", sub: why || "보드 · 저장한 노트를 골라 보내요 · 제안만", enabled: !why },
+    { id: "note-summary", lb: "강의 노트 요약 제안 받기", sub: why || "설정 · 과목별 강의 노트에서 · 제안만", enabled: !why },
+    { id: "study", lb: "복습 노트 초안 보기", sub: st.state === "unavailable" ? st.reason : "노트 · 확인한 리비전만 게시돼요", enabled: st.state !== "unavailable" },
+  ];
+}
 const ic = {
   go: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   redo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.5 6.5A5 5 0 1 0 13 10" stroke-linecap="round"/><path d="M13 3v3.5H9.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -24,6 +38,7 @@ export function initOverlays(app: AppC) {
 
   // ---------------- ⌘K ----------------
   let cmd: HTMLElement | null = null, sel = 0, filtered: (Row & { i: number; free?: boolean })[] = [];
+  let opener: HTMLElement | null = null; // focus goes back here on every close (#859)
   function rows(): Row[] {
     const vm = m(), go = (v: Parameters<typeof ctx.go>[0], sub?: string) => () => ctx.go(v, sub ?? null);
     const failed = vm.courses.find(c => c.status === "failed"), live = vm.source === "live";
@@ -52,8 +67,13 @@ export function initOverlays(app: AppC) {
     if (failed) out.push({ g: "실행", ic: ic.redo, lb: "다시 수집", sub: live ? `실패한 과목 · 설정에서` : `${failed.name}만`, k: "R", run: () => ctx.actions.run.retry(failed.id) });
     out.push({ g: "실행", ic: ic.link, lb: "연결", sub: live ? "학생 계정 연결 · 설정에서" : "LMS 연결 · 세션 · 경로", k: "", run: () => ctx.ui.openConnections() });
     if (live) {
-      // live: no agent is connected yet, so asking says that in place (no scripted thinking, no made-up evidence)
-      out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "에이전트에게 묻기", sub: vm.availability.agent.reason, k: "⌘↵", run: () => { close(); app.toast(vm.availability.agent.reason, { mono: "연결 전" }); } });
+      // live: the real proposal paths (no scripted thinking, no made-up evidence); unusable ones stay, disabled, with why
+      const runAsk: Record<AskRow["id"], () => void> = {
+        quiz: () => { ctx.go("board"); life.timeout(() => $<HTMLButtonElement>("[data-live-quiz]")?.click(), 360); },
+        "note-summary": () => { ctx.go("settings"); life.timeout(() => { const n = $(".course-notes"); n?.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" }); n?.querySelector<HTMLElement>("select, button")?.focus({ preventScroll: true }); }, 360); },
+        study: () => ctx.go("notes", "study"),
+      };
+      for (const a of liveAskRows(vm)) out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, disabled: !a.enabled, lb: a.lb, sub: a.sub, k: a.id === "quiz" ? "⌘↵" : "", run: runAsk[a.id] });
       return out;
     }
     out.push({ g: "실행", ic: ic.gear, lb: "설정 패널", sub: "⌘J · 세션 · 권한 · 화면", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
@@ -63,10 +83,12 @@ export function initOverlays(app: AppC) {
   }
   function open(o: { from?: HTMLElement | null; q?: string } = {}) {
     if (cmd) return;
-    const scrim = must("#c-cmdk"); scrim.hidden = false;
+    const active = document.activeElement;
+    opener = o.from ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+    const scrim = must("#c-cmdk"); scrim.hidden = false; scrim.inert = false;
     scrim.innerHTML = `<div class="cmdk" role="dialog" aria-modal="true" aria-label="찾기 · 실행 · 묻기">
-      <div class="cmdk-in">${I.search}<input id="c-cmdk-q" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
-      <div class="cmdk-list" id="c-cmdk-list" role="listbox"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
+      <div class="cmdk-in">${I.search}<input id="c-cmdk-q" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="찾기 · 실행 · 묻기" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
+      <div class="cmdk-list" id="c-cmdk-list" role="listbox" aria-label="결과"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
     cmd = must(".cmdk", scrim);
     if (!o.from) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: E.linear }); // keyboard: opacity only
@@ -79,20 +101,23 @@ export function initOverlays(app: AppC) {
     const inp = must<HTMLInputElement>("#c-cmdk-q"); inp.focus();
     inp.addEventListener("input", () => renderRows(true));
     inp.addEventListener("keydown", keys);
-    scrim.addEventListener("pointerdown", e => { if (e.target === scrim) close(); });
+    scrim.onpointerdown = e => { if (e.target === scrim) close(); };
+    scrim.onmousedown = e => { if (e.target === scrim) e.preventDefault(); }; // the scrim's own click must not blur the restored opener
     renderRows(false);
   }
   function renderRows(animate: boolean) {
     const list = $("#c-cmdk-list"), inp = $<HTMLInputElement>("#c-cmdk-q"); if (!list || !inp) return;
     const q = inp.value.trim(), all = rows();
     const before = new Map($$(".cmdk-row", list).map(r => [r.dataset.lb ?? "", r.getBoundingClientRect()]));
-    filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || r.agent || (r.lb + (r.sub ?? "")).includes(q));
-    // a free question becomes the first agent row; the tidy row only shows without a query
-    if (q) filtered = filtered.map(r => r.agent && r.k === "⌘↵" && q.length > 1 ? { ...r, lb: q, free: true } : r).filter(r => !(r.agent && r.k === ""));
+    const live = m().source === "live";
+    filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || (r.agent && !live) || (r.lb + (r.sub ?? "")).includes(q));
+    // preview: a free question becomes the first agent row; the tidy row only shows without a query. Live has no
+    // free-question path, so its ask rows filter like any other row and keep their own labels.
+    if (q && !live) filtered = filtered.map(r => r.agent && r.k === "⌘↵" && q.length > 1 ? { ...r, lb: q, free: true } : r).filter(r => !(r.agent && r.k === ""));
     let g = "", out = "";
     filtered.forEach((r, k) => {
       if (r.g !== g) { g = r.g; out += `<div class="cmdk-g">${esc(g)}</div>`; }
-      out += `<button class="cmdk-row" role="option" data-k="${k}" data-lb="${esc(r.lb)}" type="button"><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
+      out += `<button class="cmdk-row${r.disabled ? " off" : ""}" role="option" id="c-cmdk-o${k}" tabindex="-1" data-k="${k}" data-lb="${esc(r.lb)}" type="button"${r.disabled ? ' aria-disabled="true"' : ""}><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k && !r.disabled ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
       if (r.agent && k === filtered.findIndex(x => x.agent) && m().source !== "live") out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
     });
     list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
@@ -101,32 +126,42 @@ export function initOverlays(app: AppC) {
       b.addEventListener("click", () => choose(Number(b.dataset.k)));
     });
     if (animate && !reduced()) $$(".cmdk-row", list).forEach(r => { const a = before.get(r.dataset.lb ?? ""); if (!a) return; const dy = a.top - r.getBoundingClientRect().top; if (Math.abs(dy) > 1) anim(r, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], { dur: 280, ease: E.io }); });
+    if (!filtered.length) list.insertAdjacentHTML("beforeend", '<p class="cmdk-empty" role="status">맞는 항목이 없어요</p>');
     const firstPlain = filtered.findIndex(r => !r.agent);
     setSel(q && firstPlain >= 0 ? firstPlain : 0, true);
   }
   function setSel(k: number, instant = false) {
     sel = Math.max(0, Math.min(k, filtered.length - 1));
     const rs = $$(".cmdk-row"); rs.forEach((r, i) => r.setAttribute("aria-selected", String(i === sel)));
-    const r = rs[sel], hl = $("#c-cmdk-hl"); if (!r || !hl) return;
+    const r = rs[sel], hl = $("#c-cmdk-hl"), inp = $("#c-cmdk-q");
+    if (r) inp?.setAttribute("aria-activedescendant", r.id); else inp?.removeAttribute("aria-activedescendant");
+    if (!r || !hl) return;
     if (instant) hl.style.transition = "none";
     hl.style.transform = `translateY(${r.offsetTop}px)`;
     if (instant) { void hl.offsetWidth; hl.style.transition = ""; }
     r.scrollIntoView({ block: "nearest" });
   }
   function keys(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === "Tab") e.preventDefault(); // the palette is modal: focus stays on its input (rows are its options)
     else if (e.key === "ArrowDown") { e.preventDefault(); setSel(sel + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel(sel - 1); }
-    else if (e.key === "Enter") { e.preventDefault(); if (e.metaKey || e.ctrlKey) { const k = filtered.findIndex(r => r.agent); choose(k >= 0 ? k : sel); } else choose(sel); }
+    else if (e.key === "Enter") { e.preventDefault(); if (e.metaKey || e.ctrlKey) { const k = filtered.findIndex(r => r.agent && !r.disabled); choose(k >= 0 ? k : sel); } else choose(sel); }
   }
   function choose(k: number) {
     const r = filtered[k], row = $$(".cmdk-row")[k]; if (!r || !row) return;
-    if (r.agent) { r.run(row, r.lb); return; }
+    if (r.disabled) { setSel(k); ctx.ui.announce(r.sub ?? ""); return; }
+    if (r.agent && !app.live()) { r.run(row, r.lb); return; }
     close(); r.run(row, r.lb);
   }
+  /** Closes and gives focus back to the control that opened it (Esc, outside click, a chosen row: the row's action
+   *  runs after this, so a dialog it opens takes focus from there). The fading scrim is inert at once. */
   function close() {
     const scrim = $("#c-cmdk"); if (!cmd || !scrim) return; cmd = null;
-    void done(exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 200)).then(() => { scrim.hidden = true; scrim.innerHTML = ""; });
+    scrim.inert = true;
+    const back = opener; opener = null;
+    if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true }); else must("#c-views").focus({ preventScroll: true });
+    void done(exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 200)).then(() => { if (cmd) return; scrim.hidden = true; scrim.innerHTML = ""; });
   }
   /** The agent row becomes a thinking pill in place → close → the proposal's cards drop onto the board. */
   async function agentRun(row: HTMLElement, text: string) {
@@ -180,14 +215,13 @@ export function initOverlays(app: AppC) {
     const now = agentNow(vm);
     const steps = vm.fleet.subWorkers.map(w => `<div class="step ${w.status === "wait" || w.status === "review" ? "on" : ""}"><span class="st-glyph ${w.status === "done" ? "ok" : w.status === "wait" ? "need" : "run"}">${w.status === "done" ? I.ok : w.status === "wait" ? I.lock : w.status === "review" ? I.spark : I.wait}</span>${esc(w.name)} · ${esc(w.word)}<span class="t-mono">${esc(w.time)}</span></div>`).join("");
     const acts = [...app.logs.map(l => ({ time: l.time, text: l.text, turn: null as number | null, undone: false })), ...vm.activity];
-    const u = vm.usage, left = (parseFloat(u.limit.replace(/[^0-9.]/g, "")) - parseFloat(u.spent.replace(/[^0-9.]/g, ""))).toFixed(2);
     return head("에이전트", "이름 없는 일꾼 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-pmode="conn" aria-label="설정 보기" title="설정" type="button">${ic.gear}</button>`) + `
       <div class="ap-body">
         <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span><span class="t-mono">${esc(now.t)}</span></span><div class="steps">${steps}</div></div>
         <div class="ap-sec"><h3>필요해요 <span class="t-mono" data-lms-count="needs">${esc(vm.needsCount.badge)}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · 순위 로그인 > 한도 > 초안 > 후보</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">${n.key === "login" ? "이어받기" : n.key === "draft" ? "열기" : "고르기"}</button></div>`).join("") : '<p class="t-cap muted ap-note">기다리는 게 없어요.</p>'}</div>
         <div class="ap-sec"><h3>수집 <span class="t-mono">run ${esc(vm.run.id)}</span></h3><div class="mini-fleet">${vm.courses.map(c => `<div class="mf c-${c.swatch}"><span class="sw"></span><span>${esc(c.name)}</span>${statusTag(cState(c), c.statusWord)}<span class="t-mono">${esc(c.collectedAt.slice(0, 5))}</span></div>`).join("")}</div></div>
         <div class="ap-sec"><h3>활동 <span class="t-mono">턴마다 되돌리기</span></h3><div class="log">${acts.map(a => `<div class="log-row"><span class="t-mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn != null ? (a.undone ? '<span class="t-cap muted">되돌림</span>' : `<button class="btn-link" type="button" data-undo="${a.turn}">되돌리기</button>`) : "<span></span>"}</div>`).join("")}</div></div>
-        <div class="ap-sec"><h3>사용량 <span class="t-mono">하루 한도</span></h3><div class="big-cost">${esc(u.spent)} <small>/ ${esc(u.limit.replace(/^US\$/, ""))}</small></div><div class="meter">${u.parts.map((p, i) => `<span class="${i ? "b" : "a"}" style="width:${Math.round(p.fraction * 100)}%"></span>`).join("")}</div><div class="meter-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">US$${esc(p.amount)}</span></span>`).join("")}<span>남음 <span class="num">US$${left}</span></span></div></div>
+        <div class="ap-sec"><h3>사용량 <span class="t-mono">하루 한도</span></h3>${usageHTML(vm)}</div>
         <div class="ap-sec"><h3>수집 시연 <span class="t-mono">합성 기록</span></h3><details class="rb-wrap"><summary class="btn btn-ghost btn-xs">기록 펼치기</summary><div class="rb-host"></div></details></div>
       </div>
       <div class="ap-compose"><div class="composer"><textarea rows="2" placeholder="에이전트에게 이어서 묻기 — 예: 금융시장론 왜 실패했어?" aria-label="에이전트에게 묻기"></textarea><div class="bar"><span class="ci-chip"><span class="ci-dots"><b></b><b class="off"></b><b class="off"></b></span>읽기만 · 예상 <span class="num">US$0.01</span></span><span class="grow"></span><button class="send" type="button" aria-label="보내기">${I.arrow}</button></div></div></div>`;
@@ -203,19 +237,27 @@ export function initOverlays(app: AppC) {
     const ratio = measuredRatio(vm);
     return head("에이전트", "실제 데이터 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-go-settings aria-label="설정 열기" title="설정" type="button">${ic.gear}</button>`) + `
       <div class="ap-body">
-        <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span></span><p class="t-cap muted ap-note">${esc(av.agent.reason)}</p></div>
+        <div class="ap-sec"><h3>지금 <span class="t-mono">${esc(agentState(vm).word)}</span></h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span></span><p class="t-cap muted ap-note">${esc(agentState(vm).reason)}</p></div>
         <div class="ap-sec"><h3>필요해요 <span class="t-mono" data-lms-count="needs">${esc(vm.needsCount.badge)}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · ${esc(n.meta)}</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">${n.target.kind === "connect" ? esc(n.primary) : "설정 열기"}</button></div>`).join("") : `<p class="t-cap muted ap-note">${esc(av.needs.reason || "지금 기다리는 게 없어요.")}</p>`}</div>
         <div class="ap-sec"><h3>수집 <span class="t-mono">${esc(vm.run.verdict)}</span>${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}</h3>${courses}<p class="t-cap muted ap-note">${esc(av.run.reason)}</p></div>
         <div class="ap-sec"><h3>활동 <span class="t-mono">턴마다 되돌리기</span></h3>${acts.length ? `<div class="log">${acts.map(a => `<div class="log-row"><span class="t-mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn != null ? (a.undone ? '<span class="t-cap muted">되돌림</span>' : `<button class="btn-link" type="button" data-undo="${a.turn}">되돌리기</button>`) : "<span></span>"}</div>`).join("")}</div>` : '<p class="t-cap muted ap-note">에이전트가 한 일이 아직 없어요.</p>'}</div>
-        <div class="ap-sec"><h3>사용량 <span class="t-mono">${esc(vm.usage.spent)}</span></h3><p class="t-cap muted ap-note">${esc(av.usage.reason)}</p></div>
+        <div class="ap-sec"><h3>사용량 <span class="t-mono">오늘 · 하루 한도</span></h3>${usageHTML(vm)}</div>
         <div class="ap-sec"><h3>수집 기록</h3><details class="rb-wrap"><summary class="btn btn-ghost btn-xs">기록 펼치기</summary><div class="rb-host"></div></details></div>
       </div>`;
   }
   function renderPanel() {
-    panelEl.innerHTML = panelHTML(m());
+    keepFocus(panelEl, () => { panelEl.innerHTML = panelHTML(m()); });
     const rb = $<HTMLDetailsElement>(".rb-wrap", panelEl);
     rb?.addEventListener("toggle", () => { const host = $(".rb-host", rb); if (rb.open && host && !host.childElementCount) ctx.ui.renderReadback(host); });
   }
+  panelEl.addEventListener("keydown", e => {
+    if (e.key !== "Tab" || !sheetMode() || !must("#c-app").classList.contains("panel-open")) return;
+    const f = focusable(panelEl); if (!f.length) return;
+    const first = f[0]!, last = f[f.length - 1]!;
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  life.on(window, "resize", panelRole);
   panelEl.addEventListener("click", e => {
     if (closest(e, "[data-close]")) { toggle(false); return; }
     if (closest(e, "[data-go-settings]")) { toggle(false); ctx.go("settings"); return; }
@@ -243,11 +285,33 @@ export function initOverlays(app: AppC) {
     if (t instanceof HTMLSelectElement && t.dataset.pref === "theme") ctx.actions.prefs.setTheme(t.value === "dark" ? "dark" : t.value === "light" ? "light" : "system");
     if (t instanceof HTMLInputElement && t.dataset.pref === "motion") ctx.actions.prefs.setMotion(t.checked ? "reduced" : "system");
   });
+  // #859: the panel remembers who opened it, takes focus on open, and gives it back on close (Esc, 닫기, a row that
+  // leaves); on a phone it is a modal bottom sheet (dialog, Tab stays inside), at 1440 a side panel beside the page.
+  let panelOpener: HTMLElement | null = null;
+  const sheetMode = () => matchMedia("(max-width: 760px)").matches;
+  function panelRole() {
+    const open = must("#c-app").classList.contains("panel-open");
+    if (open && sheetMode()) { panelEl.setAttribute("role", "dialog"); panelEl.setAttribute("aria-modal", "true"); }
+    else { panelEl.removeAttribute("role"); panelEl.removeAttribute("aria-modal"); }
+  }
   function toggle(force?: boolean, md?: "agent" | "conn") {
-    const appEl = must("#c-app"), openNow = force ?? !appEl.classList.contains("panel-open");
+    const appEl = must("#c-app"), wasOpen = appEl.classList.contains("panel-open"), openNow = force ?? !wasOpen;
     if (md) mode = md; else if (openNow && force == null) mode = "agent";
+    const active = document.activeElement;
+    if (openNow && !wasOpen) panelOpener = active instanceof HTMLElement && active !== document.body && !panelEl.contains(active) ? active : null;
+    const hadFocus = panelEl.contains(active);
     if (openNow) { renderPanel(); panelEl.inert = false; } else panelEl.inert = true;
     appEl.classList.toggle("panel-open", openNow);
+    panelRole();
+    if (openNow && !wasOpen) $<HTMLElement>("[data-close]", panelEl)?.focus({ preventScroll: true });
+    if (!openNow && wasOpen) {
+      const back = panelOpener; panelOpener = null;
+      // a row that went elsewhere (설정, the connection gate) already moved focus; only a panel that held it gives it back
+      if (hadFocus || document.activeElement === document.body) {
+        if (back?.isConnected && !back.closest("[inert]") && back.getClientRects().length) back.focus({ preventScroll: true });
+        else must("#c-think").focus({ preventScroll: true });
+      }
+    }
     if (openNow) $$(".ap-sec", panelEl).forEach((s, i) => anim(s, [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: 60 + i * 40, fill: "backwards" }));
     life.timeout(() => window.dispatchEvent(new Event("resize")), 360);
   }
@@ -329,7 +393,7 @@ export function initOverlays(app: AppC) {
   life.on(window, "keydown", e => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
     if (sheet) closeTk(true);
-    else if (!cmd && must("#c-app").classList.contains("panel-open")) toggle(false);
+    else if (!cmd && must("#c-app").classList.contains("panel-open")) { e.preventDefault(); toggle(false); }
   });
   return {
     onChange() { sync(); if (app.overlays.panel.isOpen() && !document.activeElement?.closest(".ap-compose, select, input")) renderPanel(); },
