@@ -1,5 +1,6 @@
 import type { Availability, InboxItemView, Source, ViewModel } from "../core/types.js";
 import type { InboxReadView, StudentInboxRead } from "../student-inbox.js";
+import { classificationLabels } from "./classification-labels.js";
 import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 /** One projection for the existing inbox and board tray; a title is never a classification or a body excerpt. */
@@ -18,13 +19,14 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   const value = read.value;
   for (const course of value.courses) for (const entry of course.items) {
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
+    const summary = entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
       label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${entry.modifiedAt}`, chip: "저장된 원문",
-      body: "", highlight: null, timecode: null, note: "본문을 열어 확인해 주세요 · 분류 전",
+      body: "", highlight: null, timecode: null, note: summary,
       readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
     sources[id] = source;
-    items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary: "본문을 열어 확인해 주세요 · 분류 전",
-      time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: null });
+    items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
+      time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: entry.classification });
   }
   const originalCount = items.length;
   const comparisons = value.lectureComparisons;
@@ -70,6 +72,13 @@ export const lectureNoticeLabel = (row: StudentLectureNoticeRow) => row.status =
   : `날짜 비교 대기 · ${row.asOf ? row.asOf + " 기준 " : ""}공지 수집 범위와 전사 근거를 확인해야 해요.`;
 export const studentInboxLabel = (vm: ViewModel): string => vm.inboxRead?.label ?? "새 항목 모름";
 export const studentInboxBadge = (vm: ViewModel): string => vm.inboxRead?.count == null ? "?" : vm.inboxRead.count ? String(vm.inboxRead.count) : "";
+function evidenceLabels(item: InboxItemView): string {
+  if (!item.classification) return "분류 모름";
+  const buttons = classificationLabels(item.classification).map(({ key, label }) =>
+    `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}" data-inbox-evidence="${key}">${escape(label)}</button>`);
+  if (item.classification.urgency.level === "unspecified") buttons.push("긴급도 미명시");
+  return buttons.join(" ");
+}
 type InboxFilter = "all" | "video";
 let selectedFilter: InboxFilter = "all";
 export function setStudentInboxFilter(doc: Document, vm: ViewModel, filter: InboxFilter) {
@@ -99,7 +108,7 @@ function studentInboxContents(vm: ViewModel, filter: InboxFilter): string {
       return row ? `<article class="lms-inbox-entry lms-lecture-candidate"><p class="t-cap">${course} · ${escape(lectureNoticeLabel(row))}</p>`
         + `<h3 class="t-title">${escape(item.title || "제목 없는 강의")}</h3><p>${escape(row.date ?? "날짜 미확정")} · ${escape(lectureNoticeTime(row))}</p>`
         + `<p class="lms-lecture-quote">${escape(row.quote)}</p><p class="t-cap">저장된 전사 근거 · 영상 재생은 연결되지 않았어요.</p></article>`
-        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"} · 분류 전</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
+        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
     }).join("")
     + (filter === "all" && vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "")
     + (comparisons?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next="comparisons"${comparisons.pending ? " disabled" : ""}>${comparisons.pending ? "확인 중…" : "영상 비교 더 보기"}</button>` : "");
