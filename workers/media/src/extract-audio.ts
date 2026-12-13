@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
@@ -12,6 +11,7 @@ import type {
 import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { objectStoreBytes, type MediaBytesPort } from "./media-bytes.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
@@ -33,9 +33,6 @@ export const AUDIO_SETTINGS: MediaAudioSettings =
 // other measured value's test override; the default is the measured one.
 const DEFAULT_CHUNK_SECONDS = 600;
 
-const sha256Hex = (body: Uint8Array): string => createHash("sha256").update(body).digest("hex");
-const mediaObjectKey = (tenantId: string, sha256: string): string =>
-  `media-bytes/${encodeURIComponent(tenantId)}/${sha256}`;
 
 // Production command port: the runtime's fixed `ffmpeg` command and
 // nothing else — argument arrays through the dispatcher, never a shell.
@@ -97,6 +94,8 @@ export const ffprobeAudioProbe = (sandbox: CommandSandbox): AudioProbePort => ({
 
 export interface MediaAudioDeps {
   vault: VaultStore; objects: ObjectStorePort;
+  // How bytes reach storage; defaults to whole-buffer writes through `objects` (LV03).
+  bytes?: MediaBytesPort;
   commands: AudioCommandPort; probe: AudioProbePort;
   workdir: string; now(): string; release: string;
   chunkSeconds?: number;
@@ -106,7 +105,8 @@ const chunkArtifactId = (d: MediaBundleData, index: number): string =>
   `audio-chunk/${d.courseKey}/${d.itemId}/${index}`;
 
 export class MediaAudioStore {
-  constructor(private readonly deps: MediaAudioDeps) {}
+  private readonly bytes: MediaBytesPort;
+  constructor(private readonly deps: MediaAudioDeps) { this.bytes = deps.bytes ?? objectStoreBytes(deps.objects); }
 
   async extract(input: ExtractAudioInput): Promise<ExtractAudioOutput> {
     const stored = await this.deps.vault.readRevision(input.bundle) as Artifact<MediaBundleData> | null;
@@ -143,27 +143,24 @@ export class MediaAudioStore {
     // Audio stored while the probe was absent has no chunks yet. It is not
     // finished: its stored bytes are probed and cut now, without extracting again.
     const unchunked = detail.audio ?? headAudio ?? null;
-    const kept = unchunked ? await this.deps.objects.get(unchunked.objectKey) : null;
-    let audioBytes = kept && unchunked && sha256Hex(kept.body) === unchunked.sha256 ? kept.body : null;
-    const staged = audioBytes ? null : await this.deps.objects.get(detail.original.objectKey);
-    if (!audioBytes) {
-      if (!staged) return fail(`original object missing: ${detail.original.objectKey}`);
-      if (sha256Hex(staged.body) !== detail.original.sha256 || staged.body.length !== detail.original.byteSize)
-        return fail(`original object integrity mismatch at ${detail.original.objectKey}: bundle recorded `
-          + `sha256 ${detail.original.sha256} (${detail.original.byteSize} bytes), object hashes to ${sha256Hex(staged.body)}`);
-    }
+    const original = detail.original;
     const scratch = await mkdtemp(join(this.deps.workdir, "u37-extract-"));
     try {
       const audioPath = join(scratch, "audio.mp3");
-      if (audioBytes) await writeFile(audioPath, audioBytes);
-      else {
+      const kept = unchunked ? await this.bytes.fetchTo(unchunked.objectKey, audioPath) : null;
+      if (!kept || kept.sha256 !== unchunked!.sha256) {
         const inputPath = join(scratch, "original.bin");
-        await writeFile(inputPath, staged!.body);
+        const staged = await this.bytes.fetchTo(original.objectKey, inputPath);
+        if (!staged) return fail(`original object missing: ${original.objectKey}`);
+        if (staged.sha256 !== original.sha256 || staged.byteSize !== original.byteSize)
+          return fail(`original object integrity mismatch at ${original.objectKey}: bundle recorded `
+            + `sha256 ${original.sha256} (${original.byteSize} bytes), object hashes to ${staged.sha256}`);
+        await rm(audioPath, { force: true });
         const ran = await this.deps.commands.extract(inputPath, audioPath);
         if (ran.status !== "ok") return stop(ran, "audio extraction");
-        try { audioBytes = await readFile(audioPath); }
-        catch { return fail("audio extraction produced no output file"); }
-        if (audioBytes.length === 0) return fail("audio extraction produced an empty file");
+        const written = await stat(audioPath).catch(() => null);
+        if (!written) return fail("audio extraction produced no output file");
+        if (written.size === 0) return fail("audio extraction produced an empty file");
       }
       const probe = await this.deps.probe.probeAudio(audioPath);
       if (probe.status === "unreadable") return fail(`extracted audio probe failed: ${probe.reason}`);
@@ -178,9 +175,7 @@ export class MediaAudioStore {
         formatName = probe.formatName;
         probeState = "ok";
       }
-      const audioSha = sha256Hex(audioBytes);
-      const audioKey = mediaObjectKey(input.tenantId, audioSha);
-      await this.putObject(audioKey, audioBytes, audioSha);
+      const { objectKey: audioKey, sha256: audioSha, byteSize: audioSize } = await this.bytes.stage(input.tenantId, audioPath);
       // Chunk boundaries need a measured duration; without one the audio
       // is stored chunkless rather than cut at guessed offsets.
       const chunks: MediaAudioChunkRef[] = [];
@@ -201,41 +196,32 @@ export class MediaAudioStore {
           // An empty chunk fails the stage (ORIGINALS_FIELDS §4), and "empty"
           // is what the probe reads, not the byte count: a cut past the end
           // exits 0 and leaves a header-only file with no audio in it.
-          const chunkBytes = await readFile(chunkPath).catch(() => null);
-          const cutProbe = chunkBytes?.length ? await this.deps.probe.probeAudio(chunkPath) : null;
+          const chunkFile = await stat(chunkPath).catch(() => null);
+          const cutProbe = chunkFile?.size ? await this.deps.probe.probeAudio(chunkPath) : null;
           if (cutProbe?.status === "capability_absent")
             return fail(`capability_absent: ${cutProbe.tool} is not installed in this runtime — audio chunk ${index} cannot be verified`, cutProbe.tool);
-          const empty = !chunkBytes ? "the cut wrote no output file" : !cutProbe ? "the cut wrote 0 bytes"
+          const empty = !chunkFile ? "the cut wrote no output file" : !cutProbe ? "the cut wrote 0 bytes"
             : cutProbe.status === "unreadable" ? cutProbe.reason : null;
-          if (!chunkBytes || empty !== null) return fail(`audio chunk ${index} [${start}, ${end}] s is empty: ${empty}`);
-          const chunkSha = sha256Hex(chunkBytes);
-          const chunkKey = mediaObjectKey(input.tenantId, chunkSha);
-          await this.putObject(chunkKey, chunkBytes, chunkSha);
+          if (!chunkFile || empty !== null) return fail(`audio chunk ${index} [${start}, ${end}] s is empty: ${empty}`);
+          const { objectKey: chunkKey, sha256: chunkSha, byteSize: chunkSize } = await this.bytes.stage(input.tenantId, chunkPath);
           const chunkData: AudioChunkData = { itemId: detail.itemId, courseKey: detail.courseKey,
             contentId: detail.contentId, index, startSeconds: start, endSeconds: end,
-            objectKey: chunkKey, sha256: chunkSha, byteSize: chunkBytes.length };
+            objectKey: chunkKey, sha256: chunkSha, byteSize: chunkSize };
           const chunkRef = await this.publish({ tenantId: input.tenantId,
             artifactId: chunkArtifactId(detail, index), kind: "AudioChunk",
             courseKey: detail.courseKey, weekKey: stored.weekKey, state: "complete",
             method: "audio chunk cut (F3-R5)", data: chunkData,
             inputRefs: [artifactRef(input.bundle)], runId: input.runId });
           chunks.push({ index, startSeconds: start, endSeconds: end, chunk: chunkRef,
-            objectKey: chunkKey, sha256: chunkSha, byteSize: chunkBytes.length });
+            objectKey: chunkKey, sha256: chunkSha, byteSize: chunkSize });
         }
       }
-      const audio: MediaAudio = { objectKey: audioKey, sha256: audioSha, byteSize: audioBytes.length,
+      const audio: MediaAudio = { objectKey: audioKey, sha256: audioSha, byteSize: audioSize,
         durationSeconds, formatName, probe: probeState, settings: AUDIO_SETTINGS, chunks };
       const data: MediaBundleData = { ...detail, audio, failure: null };
       const ref = await this.publishBundle(input, stored, data, "partial");
       return { status: "extracted", bundle: ref, detail: data };
     } finally { await rm(scratch, { recursive: true, force: true }); }
-  }
-
-  private async putObject(key: string, bytes: Uint8Array, sha256: string): Promise<void> {
-    if (!(await this.deps.objects.putIfMatch(key, bytes, null))) {
-      const existing = await this.deps.objects.get(key);
-      if (!existing || existing.etag !== sha256) throw new Error(`object integrity mismatch at ${key}`);
-    }
   }
 
   private async publishBundle(input: ExtractAudioInput, stored: Artifact<MediaBundleData>,
