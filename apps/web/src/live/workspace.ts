@@ -72,6 +72,8 @@ const UNKNOWN = "응답을 받지 못해 Google에서 실행됐는지 알 수 �
 // U67: a draft retry carries the same request key, so the gateway returns the first draft instead of a second one.
 const UNKNOWN_DRAFT = "응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요.";
 const WRITES: readonly ProofKind[] = ["drive-upload", "professor-draft", "calendar-event"];
+const unknownFor = (kind: ProofKind) => kind === "professor-draft" ? UNKNOWN_DRAFT : UNKNOWN;
+const GOOGLE_BUSY = "Google에 요청이 몰려 잠시 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 
 /** Runs one operation. "done" carries the server's answer (with the Google id); "failed" the reason in Korean. */
 export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof fetch = fetch): Promise<ProofResult> {
@@ -88,13 +90,19 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     // draft_in_progress: the first request with this key may still finish, so the recorded status decides
     if (response.status === 409 && data.code === "draft_in_progress") return { status: "failed", reason: REFUSALS.draft_in_progress!, unknown: true };
     if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요.", ...reauthCode(data) ? { reauth: true as const } : {} };
-    if (response.status === 502) return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
+    if (response.status === 502) {
+      const googleStatus = Number(data.googleStatus) || 0;
+      // U93: a 429 means Google did not do it yet; a 5xx on a write may have happened at Google, so it is unknown
+      if (googleStatus === 429) return { status: "failed", reason: GOOGLE_BUSY };
+      if (googleStatus >= 500 && WRITES.includes(kind)) return { status: "failed", reason: unknownFor(kind), unknown: true };
+      return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${googleStatus || "?"}).` };
+    }
     if (response.status === 503) return { status: "failed", reason: data.reason === "oauth_app_not_configured"
       ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
     return { status: "failed", reason: "지금은 처리할 수 없어요." };
   } catch {
     if (!WRITES.includes(kind)) return { status: "failed", reason: OFFLINE };
-    return { status: "failed", reason: kind === "professor-draft" ? UNKNOWN_DRAFT : UNKNOWN, unknown: true };
+    return { status: "failed", reason: unknownFor(kind), unknown: true };
   }
 }
 
