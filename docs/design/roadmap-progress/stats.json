@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 302 + GitHub PR merged_at timeline",
-  "units_revision": 302,
-  "total_units": 336,
+  "generated_from": "units.json revision 303 + GitHub PR merged_at timeline",
+  "units_revision": 303,
+  "total_units": 337,
   "states": {
-    "merged": 271,
+    "merged": 273,
     "blocked_source": 7,
-    "unclaimed": 43,
+    "unclaimed": 42,
     "claimed": 14,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 271,
+  "merged_units_on_curve": 273,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T05:35:43+09:00",
-  "merged_prs_total": 1292,
+  "last_unit_merge_kst": "2026-12-14T05:44:14+09:00",
+  "merged_prs_total": 1296,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T05:48:49+09:00",
+  "last_pr_merge_kst": "2026-12-14T05:53:09+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -68,7 +68,7 @@
     "12-14 02:00": 85,
     "12-14 03:00": 67,
     "12-14 04:00": 27,
-    "12-14 05:00": 45
+    "12-14 05:00": 49
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -82,13 +82,13 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 239,
-      "descendants_not_merged": 64
+      "descendants_total": 240,
+      "descendants_not_merged": 63
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 217,
-      "descendants_not_merged": 49
+      "descendants_total": 218,
+      "descendants_not_merged": 48
     }
   },
   "ready_to_start": [
@@ -238,11 +238,11 @@
       }
     },
     "1.5.0": {
-      "total": 107,
+      "total": 108,
       "states": {
         "blocked_authorization": 1,
-        "merged": 89,
-        "unclaimed": 4,
+        "merged": 91,
+        "unclaimed": 3,
         "claimed": 13
       }
     }
@@ -268,7 +268,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 742,
+  "version_edges": 745,
   "version_order_violations": 18,
   "cross_version_flows": [
     {
@@ -324,7 +324,7 @@
     {
       "from": "0.4.0",
       "to": "1.5.0",
-      "count": 20
+      "count": 21
     },
     {
       "from": "0.6.0",

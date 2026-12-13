@@ -86,9 +86,13 @@ type Execution<T> =
   | { kind: "executed"; value: T; reservation: string }
   | { kind: "replayed"; receipt: PaidReceipt };
 
+/** The daily cap a counter enforces when its writer passes none (BK04.1 reports it as the default). */
+export const DEFAULT_DAILY_CAP_USD = 5;
+
 /** Read the existing owner ledger without running the writer's schema migrations. */
 export function readPaidUsage(sql: SqlPort, ledger: string, day: string): StudentUsage {
-  const empty = { day, metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} };
+  const empty: StudentUsage = { day, metered: false, spentUSD: 0, heldUSD: 0, capUSD: DEFAULT_DAILY_CAP_USD,
+    capSource: "default", capReached: false, byRoute: {} };
   if (!sql.rows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='paid_counter'").length) return empty;
   const [account] = sql.rows("SELECT * FROM paid_counter WHERE tenant=?", ledger);
   if (!account) return empty;
@@ -105,8 +109,11 @@ export function readPaidUsage(sql: SqlPort, ledger: string, day: string): Studen
     }
     else if (receipt.status === "reserved" || receipt.status === "unknown") held = sumUSD(held, Number(receipt.bound_usd));
   }
+  // The cap recorded by today's last admission; with none today, the default a capless writer enforces.
+  const explicit = account.day === day && typeof account.explicit_cap_usd === "number" ? account.explicit_cap_usd : null;
   return { day, metered: true, spentUSD: Number(spent), heldUSD: Number(held),
-    capUSD: account.day === day && typeof account.explicit_cap_usd === "number" ? account.explicit_cap_usd : null,
+    capUSD: explicit ?? DEFAULT_DAILY_CAP_USD, capSource: explicit === null ? "default" : "explicit",
+    capReached: account.day === day && account.cap_reached === 1,
     byRoute: Object.fromEntries(Object.entries(settled).map(([route, amount]) => [route, Number(amount)])) };
 }
 
@@ -142,7 +149,7 @@ export class SqlitePaidCounter implements PaidMeter {
   private readonly subBudgets: Partial<Record<RouteCapability, number>>;
   constructor(private readonly sql: SqlPort, private readonly tenant: string, private readonly day: () => string,
     options: PaidCounterOptions = {}) {
-    this.capUSD = options.capUSD ?? 5;
+    this.capUSD = options.capUSD ?? DEFAULT_DAILY_CAP_USD;
     this.explicitCapUSD = options.capUSD ?? null;
     this.staleAfterMs = options.staleAfterMs ?? 600_000;
     this.now = options.now ?? Date.now;
@@ -192,6 +199,8 @@ export class SqlitePaidCounter implements PaidMeter {
         sql.run("ALTER TABLE paid_attempts ADD COLUMN unsent INTEGER NOT NULL DEFAULT 0");
       if (!sql.rows("PRAGMA table_info(paid_counter)").some(column => column.name === "explicit_cap_usd"))
         sql.run("ALTER TABLE paid_counter ADD COLUMN explicit_cap_usd REAL");
+      if (!sql.rows("PRAGMA table_info(paid_counter)").some(column => column.name === "cap_reached"))
+        sql.run("ALTER TABLE paid_counter ADD COLUMN cap_reached INTEGER NOT NULL DEFAULT 0");
     });
   }
   async run<T>(boundUSD: number, call: () => Promise<Metered<T>>): Promise<T> {
@@ -260,7 +269,7 @@ export class SqlitePaidCounter implements PaidMeter {
     if (row.busy && !this.sql.rows("SELECT 1 FROM paid_receipts WHERE tenant=? AND reservation=?", this.tenant, String(row.reservation))[0])
       throw new ModelFault("budget_wait", "prior reservation needs reconciliation");
     // Keep the lock across midnight. An in-flight callback or stale recovery releases it.
-    this.sql.run("UPDATE paid_counter SET day=?,used=0,used_exact='0',overrun=0,overrun_exact='0',frozen=0,explicit_cap_usd=NULL WHERE tenant=?", day, this.tenant);
+    this.sql.run("UPDATE paid_counter SET day=?,used=0,used_exact='0',overrun=0,overrun_exact='0',frozen=0,explicit_cap_usd=NULL,cap_reached=0 WHERE tenant=?", day, this.tenant);
     return { ...row, day, used: 0, used_exact: "0", overrun: 0, overrun_exact: "0", frozen: 0 };
   }
   private priorHolds(day: string, route: RouteCapability | null) {
@@ -373,13 +382,17 @@ export class SqlitePaidCounter implements PaidMeter {
       const exposure = sumUSD(balance(row, "used"), carry.total);
       // Returning a refusal commits the rollover and the observed policy freeze without dispatching.
       if (exceedsUSD(exposure, this.capUSD)) {
-        this.sql.run("UPDATE paid_counter SET frozen=1 WHERE tenant=?", this.tenant);
+        this.sql.run("UPDATE paid_counter SET frozen=1, cap_reached=1 WHERE tenant=?", this.tenant);
         return new ModelFault("budget_wait", "committed exposure exceeds the configured cap");
       }
       if (active) return new PaidCallActive();
       if (row.frozen) return new ModelFault("budget_wait", "charge bound disproved today; paid calls resume next day");
       const used = sumUSD(balance(row, "used"), boundUSD);
-      if (exceedsUSD(sumUSD(used, carry.total), this.capUSD)) return new ModelFault("budget_wait", "daily model plus STT cap reached");
+      if (exceedsUSD(sumUSD(used, carry.total), this.capUSD)) {
+        // The refusal is the student's to see (BK04.1): the usage report says paid calls stopped at the daily cap today.
+        this.sql.run("UPDATE paid_counter SET cap_reached=1 WHERE tenant=?", this.tenant);
+        return new ModelFault("budget_wait", "daily model plus STT cap reached");
+      }
       if (route !== null) {
         this.sql.run("INSERT OR IGNORE INTO paid_counter_routes(tenant,day,route,used,frozen) VALUES(?,?,?,0,0)", this.tenant, day, route);
         const routeRow = this.sql.rows("SELECT * FROM paid_counter_routes WHERE tenant=? AND day=? AND route=?", this.tenant, day, route)[0]!;
