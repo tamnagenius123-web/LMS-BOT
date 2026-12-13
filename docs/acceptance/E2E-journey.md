@@ -8,7 +8,17 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** base `05c3a343` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **178/186 ok, 0 failed, 8 pending.** The pending count is 2 owner targets × 4 flow runs: #832 textbook mapping (owner decision on student-uploaded materials) and the live Google receipt (owner step after redeploy).
+**Measured at:** branch head `e44525f2` (main `ef179eb4` merged in), `apps/web/dist/index.html` sha256 `22e38e6a0066…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **205/235 ok, 0 failed, 30 pending.**
+
+Pending by lane:
+- application identity (owner decision): 10;
+- live Google receipt (owner step after redeploy): 4;
+- F4 textbook mapping (U46–U48): 4;
+- SK05.3 quiz attempt: 4 (unit merged; turned into a must in the follow-up PR);
+- DP04.34 calendar decision: 4 (unit merged; turned into a must in the follow-up PR);
+- DP04.39 re-auth gaps: 4.
+
+The run before this one, at `f7526980`, gave the same 205/235 / 0 / 30.
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
