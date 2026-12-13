@@ -9,6 +9,8 @@
 //   pastdue    past-due work is named (D+n · 지난) on Today and in the calendar, not hidden
 //   empty      an empty term says so honestly (과목이 없…) and never counts courses
 //   bounded    the largest fixture renders within 4 s and 20,000 DOM nodes
+//   names      <main> and every visible link or button has a Korean accessible name (the collapsed rail on 보드 too)
+//   needs      the 필요해요 pill scrolls to the needs band and moves focus there (also under reduced motion)
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -68,6 +70,10 @@ try {
     record(name, "clipped: a cut-off label keeps its full text for assistive technology", clipped.length === 0, clipped.slice(0, 4).join(" | "));
     record(name, "no raw error or key on the page", !leaked(text));
     record(name, "no page errors", errors.length === 0, errors.slice(0, 1).join(""));
+    const snap = await page.locator("body").ariaSnapshot();
+    record(name, "names: <main> is named", /- main "[^"]*[가-힣]/.test(snap), snap.split("\n").find(l => /- main\b/.test(l)) ?? "no main");
+    const unnamed = snap.split("\n").filter(l => /^\s*- (link|button)(:|$)/.test(l));
+    record(name, "names: every visible link and button is named", unnamed.length === 0, `${unnamed.length} unnamed`);
     if (fixture === "heavy") {
       if (view === "today") {
         record(name, "kst: today is the Seoul day (10월 1일 목), not the UTC day", text.includes(TODAY_KST.label) || text.includes(TODAY_KST.short));
@@ -76,6 +82,15 @@ try {
         record(name, "counts: the timetable says 14 courses", /시간표 14과목/.test(text));
         record(name, "counts: the inbox count matches its items", new RegExp(`새 소식 ${INBOX_COUNT}건`).test(text), text.match(/새 소식 \d+건/)?.[0] ?? "none");
         record(name, "pastdue: past-due work is named (D+n or 지난)", /D\+\d|지난|지났/.test(text));
+        for (const reduce of [false, true]) {
+          await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
+          await page.evaluate(() => { document.activeElement instanceof HTMLElement && document.activeElement.blur(); scrollTo(0, 0); });
+          const pill = page.locator(width > 760 ? "#c-need-pill" : "#c-tab-need").first();
+          if (width > 760) await pill.click(); else await page.locator("#c-need-pill").evaluate(b => b.click());
+          await page.waitForTimeout(900);
+          const at = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+          record(name, `needs: the 필요해요 pill moves focus to the needs band${reduce ? " (reduced motion)" : ""}`, at === "c-needs", String(at));
+        }
       }
       if (view === "calendar") record(name, "pastdue: the calendar names past-due work", /D\+\d|지난|지났/.test(text));
       if (view === "courses") record(name, "counts: every course has its card", COURSES.every(c => text.includes(c.name.slice(0, 20))));
