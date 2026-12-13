@@ -1,6 +1,6 @@
 // U109 · option C: the browser's Back closes the topmost dialog before it changes the view (DP04.26, core/back.ts
-// dialogHistory). Checked at 1440 and 390 for 내 퀴즈 진단 (board, live fixtures) and 매핑 검토 (notes/study, the real
-// alignment route over a seeded mapping fixture):
+// dialogHistory). Checked at 1440 and 390 for 내 퀴즈 진단 and the board quiz (board, live fixtures) and 매핑 검토
+// (notes/study, the real alignment route over a seeded mapping fixture):
 //   prior view  arrived from another view: Back closes the dialog, the hash stays, focus is back on the opener, and a
 //               second Back then goes to the previous view
 //   fresh tab   opened in a tab that starts on the dialog's view: Back closes the dialog and the page stays in the app
@@ -52,6 +52,9 @@ const live = {
 const DIALOGS = [
   { name: "diagnosis", query: "?ui=c&onboarding=0", view: "#board", prior: "#today", opener: "내 퀴즈 진단", dialog: "내 퀴즈 진단",
     ready: d => d.getByText("아직 진단할 응답이 없어요.").waitFor() },
+  // option C's header key is named 노트로 퀴즈 at narrow widths (its " 만들기" is hidden there)
+  { name: "quiz", query: "?ui=c&onboarding=0", view: "#board", prior: "#today", opener: "노트로 퀴즈 만들기", openerName: /^노트로 퀴즈( 만들기)?$/,
+    dialog: "강의 노트로 보드 퀴즈 만들기", ready: d => d.getByLabel("과목", { exact: true }).waitFor() },
   { name: "mapping", query: "?mode=preview&ui=c&onboarding=0", view: "#notes/study", prior: "#today", opener: "매핑 검토", dialog: "교재 매핑 검토",
     ready: d => d.getByText(/녹음 1개 · 구간 5개/).waitFor() },
 ];
@@ -91,7 +94,7 @@ try {
       try {
         await page.goto(`${origin}/${d.query}${d.prior}`); await page.waitForTimeout(600);
         await page.evaluate(h => { location.hash = h; }, d.view); await page.waitForTimeout(600);
-        await page.getByRole("button", { name: d.opener }).first().click();
+        await page.getByRole("button", { name: d.openerName ?? d.opener }).first().click();
         const dialog = page.getByRole("dialog", { name: d.dialog });
         await d.ready(dialog);
         await back(page);
@@ -106,7 +109,7 @@ try {
       ({ ctx, page } = await tab(width, height));
       try {
         await page.goto(`${origin}/${d.query}${d.view}`); await page.waitForTimeout(600);
-        await page.getByRole("button", { name: d.opener }).first().click();
+        await page.getByRole("button", { name: d.openerName ?? d.opener }).first().click();
         const dialog = page.getByRole("dialog", { name: d.dialog });
         await d.ready(dialog);
         await back(page);

@@ -24,6 +24,8 @@ export type SearchOutcome = { kind: "results"; mode: "lexical" | "dense"; matche
 export type AskOutcome = { kind: "generated"; answer: Extract<z.infer<typeof askResponseSchema>, { status: "generated" }> }
   | { kind: "passages_only"; reason: Extract<z.infer<typeof askResponseSchema>, { status: "passages_only" }>["reason"];
       retryAfterSeconds?: number; passages: AnswerCitation[] }
+  // U101: the same request is still being answered (202), or it was closed without an answer (409 {status:"closed"})
+  | { kind: "pending" } | { kind: "closed" }
   | Refusal;
 const DENIED = [401, 403, 404, 409] as const;
 type Failed = Extract<Refusal, { kind: "failed" }>;
@@ -35,7 +37,9 @@ export const FAILED_SENTENCE: Record<"search" | "prepare" | "answer", Record<Fai
   return {
     search: plain("검색 결과를 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 검색을 멈췄어요. 다시 시도해 주세요."),
     prepare: plain("검색 결과를 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 색인 준비를 멈췄어요. 다시 시도해 주세요."),
-    answer: plain("답변을 가져오지 못했어요. 다시 시도해 주세요.", "응답이 늦어 답변을 멈췄어요. 다시 시도해 주세요."),
+    // U101: a retry re-sends the same request, so a slow answer is read back rather than paid for again.
+    answer: plain("답변을 가져오지 못했어요. 다시 시도해 주세요.",
+      "응답이 늦어 기다리기를 멈췄어요. 답변은 아직 만들어지고 있을 수 있어요 · 다시 누르면 같은 요청의 결과를 확인해요 (추가 비용 없음)."),
   };
 })();
 /** A thrown fetch is classified, never echoed: a timeout, a lost connection, or (anything else) an unusable answer. */
@@ -44,12 +48,15 @@ function failure(error: unknown): Failed {
   if (error instanceof TypeError) return { kind: "failed", cause: "offline" };
   return { kind: "failed", cause: "invalid" };
 }
-async function outcomeOf<T>(request: () => Promise<Response>, parse: (body: unknown) => T): Promise<T | Refusal> {
+async function outcomeOf<T>(request: () => Promise<Response>, parse: (body: unknown) => T,
+  first?: (res: Response) => Promise<T | null>): Promise<T | Refusal> {
   let res: Response;
   try { res = await request(); } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     return failure(error);
   }
+  const own = await first?.(res);
+  if (own) return own;
   if ((DENIED as readonly number[]).includes(res.status)) return { kind: "denied", status: res.status as (typeof DENIED)[number] };
   if (!res.ok) return { kind: "failed", cause: "server" };
   try { return parse(await res.json()); } catch (error) { return error instanceof DOMException ? failure(error) : { kind: "failed", cause: "invalid" }; }
@@ -67,20 +74,46 @@ export function searchCourseMaterials(pin: SearchPin, request: { query: string; 
   body => ({ kind: "results" as const, ...response.parse(body) }));
 }
 
+/** U101: the pending and closed copy of the ask, shared by 설정 and the palette. */
+export const ASK_SENTENCE = {
+  pending: "답변을 아직 만들고 있어요. 잠시 뒤 다시 누르면 같은 요청의 결과를 확인해요 (추가 비용 없음).",
+  closed: "이전 요청은 답변 없이 닫혔어요. 다시 누르면 새 요청으로 답변을 만들어요 (새 유료 호출).",
+} as const;
+
+/** U101: one request id per question (pin, question and hits) until it has a definitive outcome, so a retry after a
+ *  timeout, a lost connection or a 202 re-reads the same request instead of paying for a second one. */
+export function askRequestIds() {
+  let key = "", id = "";
+  return {
+    for(pin: SearchPin, question: string, hits: readonly z.infer<typeof ref>[]): string {
+      const next = JSON.stringify([pin.notebookId, pin.sourceSetRevisionId, question, hits.slice(0, 10).map(h =>
+        [h.artifactId, h.revisionId, h.anchor.start, h.anchor.end])]);
+      if (next !== key || !id) { key = next; id = crypto.randomUUID(); }
+      return id;
+    },
+    /** Called on an outcome that ends the request: the next ask is a new request. */
+    settle(outcome: AskOutcome) {
+      if (outcome.kind !== "failed" && outcome.kind !== "pending") id = "";
+    },
+  };
+}
+
 /** MY07.3's ask over the hits on screen, through the existing notebook path; a passages-only reply stays a fallback. */
 export function askNotebookQuestion(pin: SearchPin, question: string, hits: readonly z.infer<typeof ref>[],
-  fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<AskOutcome> {
-  return outcomeOf(() => fetcher("/api/student/notebooks", { method: "POST", credentials: "same-origin", cache: "no-store",
+  fetcher: typeof fetch = fetch, signal?: AbortSignal, requestId: string = crypto.randomUUID()): Promise<AskOutcome> {
+  return outcomeOf<AskOutcome>(() => fetcher("/api/student/notebooks", { method: "POST", credentials: "same-origin", cache: "no-store",
     redirect: "error", headers: { "content-type": "application/json" },
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)]),
-    body: JSON.stringify({ notebookId: pin.notebookId, sourceSetRevisionId: pin.sourceSetRevisionId, requestId: crypto.randomUUID(),
+    body: JSON.stringify({ notebookId: pin.notebookId, sourceSetRevisionId: pin.sourceSetRevisionId, requestId,
       action: "ask", question, passages: hits.slice(0, 10).map(h =>
         ({ artifactId: h.artifactId, revisionId: h.revisionId, anchor: { kind: "span", start: h.anchor.start, end: h.anchor.end } })) }) }),
   body => {
     const answer = askResponseSchema.parse(body);
     return answer.status === "generated" ? { kind: "generated" as const, answer }
       : { kind: "passages_only" as const, reason: answer.reason, retryAfterSeconds: answer.retryAfterSeconds, passages: answer.passages };
-  }).finally(() => paidActionFinished()); // U75: today's usage is read again, whatever the answer
+  }, async res => res.status === 202 ? { kind: "pending" as const }
+    : res.status === 409 && (await res.clone().json().catch(() => null))?.status === "closed" ? { kind: "closed" as const } : null,
+  ).finally(() => paidActionFinished()); // U75: today's usage is read again, whatever the answer
 }
 
 export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
@@ -335,13 +368,16 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     });
     const pinOf = (c: AnswerCitation) => ({ artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId,
       anchor: { kind: "span" as const, start: c.evidence.anchor.start, end: c.evidence.anchor.end } });
+    const ids = askRequestIds();
     ask.addEventListener("click", async () => {
       if (!current()) return;
       let held = false; // an own-key stop holds 이 결과로 답변 생성 itself (fallbackNodes)
       ask.disabled = true; result.replaceChildren(); note.textContent = "원문 인용으로 답변을 만들고 있어요…";
       try {
-        const outcome = await askNotebookQuestion(pin, question, hits, fetcher, signal);
+        const outcome = await askNotebookQuestion(pin, question, hits, fetcher, signal, ids.for(pin, question, hits));
+        ids.settle(outcome);
         if (!current()) return;
+        if (outcome.kind === "pending" || outcome.kind === "closed") { note.textContent = ASK_SENTENCE[outcome.kind]; return; }
         if (outcome.kind === "denied" && outcome.status === 401) { note.replaceChildren(expiredBlock(doc)); return; }
         if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
         if (outcome.kind === "failed") { note.textContent = FAILED_SENTENCE.answer[outcome.cause]; return; }

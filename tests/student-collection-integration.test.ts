@@ -202,3 +202,32 @@ test("a course that keeps failing does not freeze the others, and a course not r
   assert.equal(known.state, "known"); assert.equal(known.items.length, 1, "수집함 lists the new notice");
   assert.ok(owner.tenantId);
 });
+
+// U129: the school moves a course to another LMS course mid-term (its binding's sourceId changes). The new source's
+// ledger is not the old one's continuation: the course has no comparable baseline, so its counts are 모름, not its
+// whole history as new, and no removal is claimed from the old source. 수집함 stays readable for every course.
+test("a course re-linked to another LMS source has no baseline: 모름, not N new, and 수집함 stays readable", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect();
+  const first = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(first.collection.status, "committed");
+  const open = f.collectorEnv.STUDENT_COLLECTION_SOURCE!.open;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const source = await open(owner);
+    return source && { ...source, source: { ...source.source,
+      async list(target, cursor) {               // another LMS course has its own (global) item ids
+        const page = await source.source.list(target, cursor);
+        return target.sourceId === "synthetic-source-101b" ? { ...page, items: page.items.map(i => ({ ...i, itemId: "moved-" + i.itemId })) } : page;
+      },
+      async body(target, header) { return source.source.body(target, header); } },
+      async timetable() {
+        const value = await source.timetable!();
+        return { ...value, mappings: value.mappings.map(m => m.courseCode === "SYN-101" ? { ...m, sourceId: "synthetic-source-101b" } : m) };
+      } };
+  } };
+  const second = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(second.collection.status, "committed", second.collection.reason);
+  assert.deepEqual(counts(second.collection.result), [["SYN-101", null, null], ["SYN-102", 0, 0]]);
+  const inbox = await f.request("/api/student/inbox", cookie, { requestId: crypto.randomUUID() });
+  assert.equal(inbox.status, 200, "수집함 is readable after the re-link");
+});
