@@ -16,8 +16,9 @@
 - "No store change" is a snapshot of every object (key and etag) in the fixture bucket and every row of every authority
   database (runtime, identity and secret), taken before and after the request.
 - Tests: `G` = `tests/dp04-37-tenant-sweep-gates.test.ts` (checks 2–4, slice 1); `I` = `tests/dp04-37-tenant-sweep-ids.test.ts`
-  (check 1, slice 2); `W` = `tests/dp04-37-tenant-sweep-google.test.ts` (check 1 for the Google-backed ids, slice 3a, over the
-  GW06 fixture's fake Google). In `I` and `W`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
+  (check 1, slice 2); `M` = `tests/dp04-37-tenant-sweep-ids-more.test.ts` (check 1 for feedback events, the calendar cursor and the handoff
+  cookie, slice 3b, nine synthetic courses); `W` = `tests/dp04-37-tenant-sweep-google.test.ts` (check 1 for the Google-backed ids, slice 3a, over the
+  GW06 fixture's fake Google). In `I`, `M` and `W`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
   exist (status and body), every pair answered a real refusal (403, 404 or 409, never a 400 for a malformed request), A's
   own reads of the same ids succeed, and A's data reads the same afterwards.
 - *pending* in column 1 means the fixture cannot reach that id yet, with the reason in "Not yet exercisable" below.
@@ -40,10 +41,10 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | connect | POST | — | — | ✅ 200 (login form, pre-login) G | ✅ G | ✅ G |
 | disconnect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
 | collect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
-| login-handoff | POST open · GET status | handoff cookie | *pending* | ✅ 200 (pre-login) G | ✅ G | ✅ G |
-| login-handoff/resume · /cancel | POST | handoff cookie | *pending* | ✅ 404 no handoff G | ✅ G | ✅ G |
+| login-handoff | POST open · GET status | handoff cookie | ✅ A's handoff cookie with B's session M | ✅ 200 (pre-login) G | ✅ G | ✅ G |
+| login-handoff/resume · /cancel | POST | handoff cookie | ✅ cancel with A's handoff cookie M | ✅ 404 no handoff G | ✅ G | ✅ G |
 | sign-out | POST | — | — | ✅ 200 signed out (idempotent) G | ✅ G | ✅ G |
-| feedback | POST status · list · preference · exposure · reset · delete · rate | eventId, runId | ✅ rate (runId) I | ✅ 401 G | ✅ G | ✅ G |
+| feedback | POST status · list · preference · exposure · reset · delete · rate | eventId, runId | ✅ rate (runId) I; delete (eventId), summary (exposureId), reset (binding) M | ✅ 401 G | ✅ G | ✅ G |
 | recordings | POST upload | — | — | ✅ 401 G | ✅ G | ✅ G |
 | recordings/status | GET | — | — | ✅ 401 G | — | ✅ G |
 | recordings/transcribe | POST | recording pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
@@ -62,7 +63,7 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | study-deck | POST | draft pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
 | course-notices | POST list · read | courseKey, notice pin, cursor | ✅ read, cursor I | ✅ 401 G | ✅ G | ✅ G |
 | inbox | POST | cursors | *pending* | ✅ 401 G | ✅ G | ✅ G |
-| calendar | POST list | cursors | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| calendar | POST list | cursors | ✅ second-page cursor M | ✅ 401 G | ✅ G | ✅ G |
 | memory/decisions | POST keep · not-now · dont-remember · edit-and-keep · delete | operationId, artifact pin | *pending* | ✅ 401 G | ✅ G | ✅ G (fixed in slice 1) |
 | workspace-proof | GET | — | — | ✅ 401 G | — | ✅ G |
 | workspace/connect | GET (navigation) | — | — | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
@@ -75,13 +76,11 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 
 | Ids | Why the collection fixture cannot reach them yet |
 |---|---|
-| login-handoff (handoff cookie) | needs a handoff opened by a pending login, not a signed-in student |
 | lectures, lecture-notice-comparison | the synthetic collection produces no lecture bundles or transcripts |
 | assignment-drafts | a draft needs the student's own model route (no fake model here) |
 | research-sources, course-search | need the knowledge and retrieval bindings (USER_KNOWLEDGE, COURSE_RETRIEVAL) |
 | memory/decisions | needs the memory broker (MEMORY_BROKER / USER_KNOWLEDGE) |
-| inbox, calendar cursors | the synthetic school has one notice per course, so no second page and no cursor |
-| feedback delete (eventId) | no exposure events are recorded for the student in this fixture |
+| inbox cursors | the inbox reads every course in one page even with nine courses, the fixture's maximum, so it never returns a cursor |
 
 ## Findings
 
@@ -90,7 +89,7 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | T1 | memory/decisions (`handleMemoryProposal`, memory-broker.ts) | Every refusal and failure (400, 401, 403, 409, 503) carried no `Cache-Control`; only the success set `private, no-store`. Red: 15 cases in G. | 4 | Fixed in slice 1: one private-response helper for every answer of the handler |
 | T2 | gateway fallthrough (index.ts `not_found`) | A wrong method on a student path (e.g. GET `/api/student/feedback`) gets a 404 without `Cache-Control`. It carries no student data. | 4 | Recorded; index.ts is a hot file |
 | T3 | study-drafts list · confirm, study-deck | Lookups are keyed by tenant only (`listHeadRefsPage(tenantId, "study-page/")`, `readHead(tenantId, …)`). Safe because an app tenant is exactly one student; see "One student per app tenant" below. The routes refuse non-app tenants (`isAppTenant`). | 1 | Proven, no change (slice 3a) |
-| T4 | recordings/alignment, study-drafts, calendar, notebooks | Cursors are raw store cursors (bounded by an owner or tenant prefix), not sealed like the lectures cursor. | 1 | To be exercised in slice 2 |
+| T4 | recordings/alignment, study-drafts, calendar, notebooks | Cursors are raw store cursors (bounded by an owner or tenant prefix), not sealed like the lectures cursor; the calendar cursor even names the tenant. Another student's cursor only moves the start of the caller's own listing: B with A's calendar cursor gets the same answer as with a forged one (M), never A's events. | 1 | Proven safe (slice 3b); sealing recorded as hardening, not a leak |
 | T5 | ai-key connect, sign-out, lecture-notice-comparison, lectures, recordings/alignment, workspace proofs, slides-export | A malformed body or query is answered 400 before the session is read; a well-formed one without a session is 401. Nothing is read or stored either way. | 2 | Recorded (ordering only) |
 
 ## One student per app tenant
