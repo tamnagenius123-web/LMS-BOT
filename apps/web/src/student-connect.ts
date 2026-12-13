@@ -1,6 +1,9 @@
 import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
 import { isCollectionFault, type CollectionFault } from "../../../packages/contracts/src/collection.js";
+import type { HandoffView } from "../../../packages/contracts/src/login-handoff.js";
+import { loadLoginHandoff, requestLoginHandoff, type HandoffAction } from "./live/login-handoff.js";
+import { kstStamp } from "./core/kst.js";
 
 // BE07: the student account connection surface of the live workspace —
 // the entry the 2026-11-30 live E2E measurement found missing. The
@@ -188,7 +191,8 @@ export function requestStudentDisconnect(fetcher: typeof fetch = fetch): Promise
   return postConnectionAction(fetcher, "/api/student/disconnect");
 }
 
-export type ConnectionActionId = "connect" | "retry" | "collect" | "disconnect" | "reload";
+export type ConnectionActionId = "connect" | "retry" | "collect" | "disconnect" | "reload" | "handoff";
+const HANDOFF_ACTION = { id: "handoff" as const, label: "학교 사이트에서 로그인 마치기" };
 
 /** Which presentation the section's status shows, written on the status element as data-presentation (DP03.3 repair
  *  r5): a gate that already says the same thing in its own words hides exactly those lines (onboarding.css) while the
@@ -243,7 +247,7 @@ function describeRound(result: StudentCollectionResult, courseName: CourseNameLo
   }
   if (result.courses.some(course => course.status === "awaiting-auth")) {
     lines.push("로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요.");
-    actions.push({ id: "retry", label: "로그인 다시 확인" }, { id: "reload", label: "상태 다시 확인" });
+    actions.push({ id: "retry", label: "로그인 다시 확인" }, HANDOFF_ACTION, { id: "reload", label: "상태 다시 확인" });
   }
   actions.push({ id: "disconnect", label: "연결 해제" });
   return { kind: "round", headline: headlines[result.status], lines, actions };
@@ -284,13 +288,13 @@ export function describeConnection(
     return {
       kind: "needs-user",
       headline: "학교 로그인을 직접 마쳐 주세요.",
-      // #833: there is no handoff route yet, so the guidance says what the student does on the school site and how to
-      // come back; no button pretends to hand the login over or resume it.
+      // #833: the school-login handoff (a lease) is the way back; the student finishes the login on the school site
+      // and resumes here. The app never finishes the school login itself.
       lines: [view.verification.reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요.",
         "학교 LMS 사이트에 직접 로그인해서 학교가 요구하는 확인(추가 인증, 비밀번호 변경 등)을 마쳐 주세요.",
-        "마친 뒤 여기서 [다시 연결하기]를 눌러 비밀번호를 다시 입력해 주세요. 이 앱이 학교 로그인을 대신 마칠 수는 없어요."],
-      actions: source === "submission" ? [{ id: "retry", label: "다시 연결하기" }] : [
-        { id: "retry", label: "다시 연결하기" }, { id: "disconnect", label: "연결 해제" },
+        "[학교 사이트에서 로그인 마치기]를 누르면 마친 뒤 이어서 진행할 수 있어요. 이 앱이 학교 로그인을 대신 마칠 수는 없어요."],
+      actions: source === "submission" ? [{ id: "retry", label: "다시 연결하기" }, HANDOFF_ACTION] : [
+        { id: "retry", label: "다시 연결하기" }, HANDOFF_ACTION, { id: "disconnect", label: "연결 해제" },
       ],
     };
   }
@@ -318,7 +322,7 @@ export function describeConnection(
       headline: reauth ? "수집하려면 학교 로그인 확인이 필요해요." : "수집을 마치지 못했어요.",
       lines,
       actions: [
-        ...(reauth ? [{ id: "retry" as const, label: "로그인 다시 확인" }, { id: "reload" as const, label: "상태 다시 확인" }]
+        ...(reauth ? [{ id: "retry" as const, label: "로그인 다시 확인" }, HANDOFF_ACTION, { id: "reload" as const, label: "상태 다시 확인" }]
           : [{ id: "collect" as const, label: "수집 다시 시도" }]),
         { id: "disconnect", label: "연결 해제" },
       ],
@@ -446,7 +450,14 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   cancelButton.textContent = "취소";
   formButtons.append(submitButton, cancelButton);
   form.append(idLabel, idError, passwordLabel, passwordError, formError, formButtons);
-  section.replaceChildren(status, actionsRow, form);
+  // DP04.5 (#833): the school-login handoff. The lease is shown here; resuming reuses the form above (the app's only
+  // password field), whose submit becomes 로그인을 마쳤어요 while a lease is open.
+  const handoffBox = doc.createElement("div");
+  handoffBox.className = "live-handoff";
+  handoffBox.setAttribute("role", "group");
+  handoffBox.setAttribute("aria-label", "학교 로그인 이어서 하기");
+  handoffBox.hidden = true;
+  section.replaceChildren(status, actionsRow, handoffBox, form);
 
   let busy = false, collecting = false, collects = 0;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
@@ -460,7 +471,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   const syncFormButtons = () => {
     for (const node of actionsRow.children) {
       const button = node as HTMLElement;
-      if (button.dataset?.action === "connect" || button.dataset?.action === "retry") button.hidden = !form.hidden;
+      if (button.dataset?.action === "connect" || button.dataset?.action === "retry" || button.dataset?.action === "handoff")
+        button.hidden = !form.hidden;
     }
   };
   const setFormOpen = (open: boolean) => { form.hidden = !open; syncFormButtons(); };
@@ -514,7 +526,90 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     busy = false;
   };
 
+  // ---------- #833 handoff ----------
+  let handoff: HandoffView | null = null;
+  const handoffButton = (label: string, action: () => void) => {
+    const button = doc.createElement("button");
+    button.type = "button"; button.textContent = label; button.addEventListener("click", action);
+    return button;
+  };
+  const line = (text: string, tag = "p") => { const p = doc.createElement(tag); p.textContent = text; return p; };
+  /** A terminal or failed outcome: one note, no resume; the lease (if any) is gone from the screen. */
+  const endHandoff = (note: string) => {
+    handoff = null;
+    submitButton.textContent = "연결하기";
+    handoffBox.replaceChildren(line(note));
+    handoffBox.hidden = false;
+    cancelForm();
+  };
+  const showHandoff = (view: HandoffView) => {
+    handoff = view;
+    const why = view.reason === "reauth_required" ? "학교 로그인이 만료됐어요." : "학교가 추가 확인을 요구했어요.";
+    handoffBox.replaceChildren(line("학교 사이트에서 로그인을 마쳐 주세요", "h4"), line(why),
+      ...(view.detail ? [line(view.detail)] : []),
+      ...(view.deadline ? [line(`${kstStamp(view.deadline)}까지 이어서 진행할 수 있어요.`)] : []),
+      line("학교 LMS 사이트에 직접 로그인해 요구하는 확인을 마친 뒤, 비밀번호를 다시 입력하고 [로그인을 마쳤어요]를 눌러 주세요."),
+      // The form below is where 로그인을 마쳤어요 is pressed; after its 취소, 학교 사이트에서 로그인 마치기 reopens it on this lease.
+      handoffButton("인계 취소", () => void cancelHandoff()));
+    handoffBox.hidden = false;
+    openHandoffForm();
+  };
+  const openHandoffForm = () => {
+    formError.textContent = "";
+    clearFieldErrors();
+    idInput.value = current?.view.loginId ?? idInput.value;
+    passwordInput.value = "";
+    submitButton.textContent = "로그인을 마쳤어요";
+    setFormOpen(true);
+    (idInput.value ? passwordInput : idInput).focus();
+  };
+  const TERMINAL: Partial<Record<HandoffAction["status"], string>> = {
+    expired: "인계 시간이 지났어요. 다시 시작하려면 [학교 사이트에서 로그인 마치기]를 눌러 주세요.",
+    cancelled: "인계를 취소했어요.", no_handoff: "열려 있는 학교 로그인 인계가 없어요.",
+    not_open: "이 인계는 이미 끝났어요. 다시 시작하려면 [학교 사이트에서 로그인 마치기]를 눌러 주세요.",
+  };
+  const startHandoff = async () => {
+    if (busy) return;
+    busy = true;
+    handoffBox.replaceChildren(line("학교 로그인 인계를 준비하고 있어요."));
+    handoffBox.hidden = false;
+    const read = await loadLoginHandoff();
+    const opened = read.status === "ready" && read.handoff.state === "open" ? null : await requestLoginHandoff("open");
+    busy = false;
+    if (read.status === "ready" && read.handoff.state === "open") showHandoff(read.handoff);
+    else if (opened?.status === "open") showHandoff(opened.handoff);
+    else endHandoff("지금은 학교 로그인 인계를 시작할 수 없어요. 잠시 후 다시 시도해 주세요.");
+  };
+  const cancelHandoff = async () => {
+    if (busy) return;
+    busy = true;
+    const result = await requestLoginHandoff("cancel");
+    busy = false;
+    if (result.status === "unavailable") { handoffBox.append(line("인계 취소 결과를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.")); return; }
+    endHandoff(TERMINAL[result.status] ?? "인계를 취소했어요.");
+  };
+  const resumeHandoff = async (loginId: string, password: string) => {
+    const result = await requestLoginHandoff("resume", fetch, { loginId, password });
+    busy = false;
+    if (result.status === "resumed") {
+      handoff = null; submitButton.textContent = "연결하기";
+      handoffBox.hidden = true; handoffBox.replaceChildren();
+      cancelForm();
+      onChanged();
+      await reloadState();
+      focusHeadline();
+    } else if (result.status === "not_verified" || result.status === "open") {
+      if (result.handoff.state === "open") handoff = result.handoff;
+      formError.textContent = "학교 로그인이 아직 확인되지 않았어요. 학교 사이트에서 로그인을 마쳤는지 확인한 뒤 다시 입력해 주세요.";
+      passwordInput.focus();
+    } else if (result.status === "unavailable") {
+      formError.textContent = "인계 결과를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      passwordInput.focus();
+    } else endHandoff(TERMINAL[result.status] ?? "이 인계는 이미 끝났어요.");
+  };
+
   const runAction = async (id: ConnectionActionId, focus?: FocusOptions) => {
+    if (id === "handoff") return startHandoff();
     if (id === "connect" || id === "retry") {
       formError.textContent = "";
       clearFieldErrors();
@@ -537,6 +632,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       formError.textContent = "";
       // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
       submitted = null;
+      handoff = null; submitButton.textContent = "연결하기"; handoffBox.hidden = true; handoffBox.replaceChildren();
       onChanging();
     }
     if (id === "collect") say("collecting", "수집 중이에요.");
@@ -568,6 +664,14 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       return;
     }
     busy = true;
+    if (handoff?.state === "open") {
+      // #833: resume the open lease with the typed credentials (sent once, never kept); connect itself is not called.
+      const loginId = idInput.value, password = passwordInput.value;
+      passwordInput.value = "";
+      formError.textContent = "";
+      void resumeHandoff(loginId, password);
+      return;
+    }
     submitted = { pending: true, answer: null };
     onChanging();
     const loginId = idInput.value;
