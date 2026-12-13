@@ -1,0 +1,111 @@
+/* Option C 「크롬」 · the shared live surfaces in C's language (DP04.4).
+   The markup is core's and stays core's (live/inbox.ts, live/study-view.ts, course-lectures.ts, board-quiz.ts); this file
+   only restyles it inside C: white bevelled panes on the silver canvas, SUIT for every Korean line (≥ 12px, 1.5 leading),
+   the pixel face only for short tags and numerals, the needs colour only where the student must act, lime only as a
+   fill with ink text or on dark, an ink ring + lime halo for focus. Core's own defaults (studentInboxCss) are the
+   baseline; every selector here is one step more specific so the order of the two style sheets never matters. */
+
+/* ---------- 새로 온 것 (today rows, board 수집함): the live read ---------- */
+.lms-inbox-read { padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--f-ui); color: var(--ink); line-height: 1.55; overflow-wrap: anywhere; word-break: keep-all; }
+.lms-inbox-read > p { margin: 0; }
+.lms-inbox-read > .t-label { font-size: 14px; line-height: 1.45; }
+.lms-inbox-read > .t-label b { font-weight: 750; }
+.lms-inbox-read > .t-cap { font-size: 13px; line-height: 1.55; color: var(--ink-soft); max-width: 72ch; }
+/* the 전체 · 영상 filter: a segmented key on a field, the chosen key a raised ink chip (never an underline) */
+.lms-inbox-read [role="tablist"] { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--field-2); box-shadow: inset 0 0 0 1px var(--line); }
+.lms-inbox-read [role="tablist"] [role="tab"] { min-height: 32px; min-width: 56px; padding: 0 14px; border-radius: var(--r-sm); font-size: 13px; font-weight: 650; color: var(--ink-soft); text-decoration: none; }
+.lms-inbox-read [role="tablist"] [role="tab"]:hover { color: var(--ink); background: var(--pane); }
+.lms-inbox-read [role="tablist"] [role="tab"][aria-selected="true"] { background: var(--ink); color: var(--pane); font-weight: 750; text-decoration: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
+/* one entry = one pane: course · kind tag line, the title, the time, then at most its own keys */
+.lms-inbox-read .lms-inbox-entry { position: relative; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 12px 14px 12px 16px; border: 1px solid var(--line); border-top: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); box-shadow: var(--bevel); line-height: 1.5; }
+.lms-inbox-read .lms-inbox-entry p { margin: 0; }
+.lms-inbox-read .lms-inbox-entry h3 { margin: 2px 0; font-size: 15px; line-height: 1.45; font-weight: 750; letter-spacing: -.01em; }
+.lms-inbox-read .lms-inbox-entry .t-cap { font-size: 12px; line-height: 1.5; color: var(--muted); font-weight: 550; }
+.lms-inbox-read .lms-inbox-entry > .lms-btn { align-self: flex-start; margin-top: 6px; }
+/* classification evidence keys (stored labels → the original's evidence) sit in their caption line as small chips */
+.lms-inbox-read .lms-inbox-entry p > .lms-btn[data-inbox-evidence] { min-height: 28px; height: auto; margin: 2px 6px 2px 0; padding: 2px 10px; font-size: 12px; font-weight: 650; line-height: 1.4; border-radius: var(--r-sm); vertical-align: middle; }
+/* the lecture comparison: a transcript line, dashed because nothing written confirms it yet */
+.lms-inbox-read .lms-lecture-candidate { margin: 0; border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--field); box-shadow: none; }
+.lms-inbox-read .lms-lecture-candidate > p:nth-of-type(2) { font-family: var(--f-num); font-size: 12px; color: var(--ink-soft); }
+.lms-lecture-quote { margin: 4px 0; padding: 8px 12px; border-left: 2px solid var(--ink); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--pane); font-family: var(--f-ui); font-size: 14px; line-height: 1.6; white-space: pre-wrap; color: var(--ink); }
+/* 더 보기 · 영상 비교 더 보기: a full-width quiet key under the list; disabled while it reads */
+.lms-inbox-read > .lms-btn { align-self: stretch; margin-top: 2px; }
+.lms-inbox-read .lms-btn:disabled { opacity: .55; cursor: progress; }
+
+/* core's .lms-btn inside C's live surfaces: C's 36px key (ghost = pane with bevel) */
+:is(.lms-inbox-read, .lms-study-drafts) .lms-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 0; font-size: 13px; font-weight: 650; line-height: 1.2; cursor: pointer; transition: background var(--m-micro) linear, transform var(--m-press) var(--ease-out); }
+:is(.lms-inbox-read, .lms-study-drafts) .lms-btn--ghost:hover:not(:disabled) { background: var(--field); }
+
+/* the 수집함 tray: the same read, compact, with its state named (loading / unavailable / empty / partial) */
+#c-tray-list .lms-inbox-read { gap: 8px; }
+#c-tray-list .lms-inbox-read .lms-inbox-entry { padding: 10px 12px 10px 14px; }
+#c-tray-list .lms-inbox-read .lms-inbox-entry h3 { font-size: 14px; }
+#c-tray-list .lms-inbox-read [role="tablist"] [role="tab"] { min-height: 30px; padding: 0 12px; }
+.tray-state { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: var(--r-md); font-size: 13px; line-height: 1.5; font-weight: 600; color: var(--ink-soft); background: var(--field); overflow-wrap: anywhere; }
+.tray-state .spin { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--ink); animation: spin 700ms linear infinite; }
+.tray-state[data-state="unavailable"] { background: var(--pane); box-shadow: inset 3px 0 0 var(--need), inset 0 0 0 1px var(--line); }
+.tray-state[data-state="empty"], .tray-state[data-state="partial"] { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+:root[data-motion="reduced"] .tray-state .spin { animation: none; }
+@media (prefers-reduced-motion: reduce) { .tray-state .spin { animation: none; } }
+
+/* ---------- 보드 · 퀴즈 (board-quiz.ts dialog) ---------- */
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] { width: min(34rem, calc(100vw - 32px)); max-width: min(34rem, calc(100vw - 32px)) !important; padding: 20px 22px 18px; border: 0; border-radius: var(--r-xl); background: var(--pane); color: var(--ink); box-shadow: var(--shadow-pop); font-family: var(--f-ui); font-size: 14px; line-height: 1.55; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]::backdrop { background: rgba(10, 12, 18, .32); }
+:root[data-theme="dark"] dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]::backdrop { background: rgba(0, 0, 0, .5); }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] h2 { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 18px; font-weight: 800; letter-spacing: -.01em; line-height: 1.35; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] label { display: grid; gap: 4px; margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink); box-shadow: var(--bevel); font: inherit; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; margin: 4px 8px 4px 0; padding: 4px 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; line-height: 1.35; text-align: center; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button[data-generate] { background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button:disabled { opacity: .5; cursor: not-allowed; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] [role="status"]:not(:empty) { margin: 8px 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--field); font-size: 13px; color: var(--ink-soft); }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] ol { margin: 8px 0; padding-left: 22px; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] ol:empty { display: none; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
+:root[data-theme="dark"] dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button[data-generate] { background: #f3f5fa; color: #0a0c12; }
+
+/* ---------- 과목 · 저장된 강의 (course-lectures.ts panel) ---------- */
+section[aria-label="저장된 강의 자료"] { padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); box-shadow: var(--bevel); font-family: var(--f-ui); font-size: 14px; line-height: 1.55; color: var(--ink); }
+section[aria-label="저장된 강의 자료"] h2 { margin: 0 0 10px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+section[aria-label="저장된 강의 자료"] h3 { margin: 14px 0 4px; font-size: 15px; font-weight: 750; }
+section[aria-label="저장된 강의 자료"] p { margin: 6px 0; }
+section[aria-label="저장된 강의 자료"] > p:not([role]) { font-size: 13px; color: var(--muted); }
+section[aria-label="저장된 강의 자료"] label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+section[aria-label="저장된 강의 자료"] select { min-height: 36px; max-width: 100%; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink); font: inherit; }
+section[aria-label="저장된 강의 자료"] button { min-height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
+section[aria-label="저장된 강의 자료"] button:not(:disabled):hover { background: var(--field); }
+section[aria-label="저장된 강의 자료"] button:disabled { opacity: .5; cursor: not-allowed; }
+section[aria-label="저장된 강의 자료"] [role="status"]:not(:empty) { padding: 8px 10px; border-radius: var(--r-md); background: var(--field); font-size: 13px; color: var(--ink-soft); }
+
+/* ---------- 노트 · 복습 노트 초안 (live/study-view.ts) ---------- */
+.lms-study-drafts { display: flex; flex-direction: column; gap: 14px; font-family: var(--f-ui); color: var(--ink); line-height: 1.6; overflow-wrap: anywhere; word-break: keep-all; }
+.lms-study-drafts h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; }
+.lms-study-drafts > p { margin: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--field); color: var(--ink-soft); font-size: 14px; }
+.lms-study-drafts > section { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); box-shadow: var(--bevel); }
+.lms-study-drafts > section h2 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.lms-study-drafts > section > p { margin: 0; font-size: 14px; }
+.lms-study-drafts > section > p:first-of-type { font-family: var(--f-num); font-size: 12px; color: var(--muted); }
+.lms-study-drafts > section > small { font-family: var(--f-num); font-size: 12px; color: var(--muted); }
+.lms-study-drafts section section { margin-top: 6px; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.lms-study-drafts section section h3 { margin: 0 0 4px; font-size: 15px; font-weight: 750; }
+.lms-study-drafts section section p { margin: 4px 0; font-size: 14px; }
+.lms-study-drafts details { margin: 6px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--field); }
+.lms-study-drafts summary { cursor: pointer; font-weight: 650; }
+.lms-study-drafts button { align-self: flex-start; min-height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
+.lms-study-drafts button:not(:disabled):hover { background: var(--field); }
+/* the hold-to-confirm key: the student's decision, so it reads as the one strong key and shows its fill while held */
+.lms-study-drafts [data-c-hold] { position: relative; overflow: hidden; isolation: isolate; min-height: 44px; padding: 0 18px; font-size: 14px; font-weight: 750; background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
+.lms-study-drafts [data-c-hold]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--acc); transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--ease-out); }
+.lms-study-drafts [data-c-hold].holding { color: var(--acc-ink); }
+.lms-study-drafts [data-c-hold].holding::before { transform: scaleX(1); transition: transform 900ms linear; } /* the hold keeps its length under reduced motion: it is the decision itself */
+.lms-study-drafts [data-c-hold]:disabled { opacity: .6; cursor: progress; }
+:root[data-theme="dark"] .lms-study-drafts [data-c-hold]:not(.holding) { background: #f3f5fa; color: #0a0c12; }
+.lms-study-drafts .c-hold-hint { margin: 2px 0 0; padding: 0; background: none; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* ---------- 수집함 · 날짜 후보 (live/course-date-elements.ts) above the read: candidates, dashed until applied ---------- */
+#c-wb-tray lms-course-dates { display: flex; flex-direction: column; gap: 6px; margin: 0 10px 8px; font-size: 12px; line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; }
+#c-wb-tray lms-course-dates:empty { display: none; }
+#c-wb-tray lms-course-dates > div > button { display: block; width: 100%; padding: 8px 10px; border-radius: var(--r-md); border: 1px dashed var(--line-strong); background: var(--field); text-align: left; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--ink); }
+#c-wb-tray lms-course-dates > div > button:hover { border-color: var(--ink-soft); }
+#c-wb-tray lms-course-dates > div > div:not(:empty) { margin-top: 4px; padding: 6px 10px; border-left: 2px solid var(--ink); font-size: 13px; }
+#c-wb-tray lms-course-dates mark { background: var(--acc); color: var(--acc-ink); border-radius: 2px; padding: 0 2px; }
