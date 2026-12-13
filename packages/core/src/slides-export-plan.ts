@@ -1,7 +1,8 @@
 import type { CompiledTokens } from "./slide-design.js";
 import { reportSlots, validateReportDeck, type Box, type ReportDeckSpec, type ReportSlot } from "./slide-deck.js";
+import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 
-// SK03.7 (memo E1): a validated minimal-report DeckSpec planned as Google Slides batchUpdate requests. Every deck
+// SK03.7 (memo E1) and SK03.15: a validated DeckSpec planned as Google Slides batchUpdate requests. Every deck
 // element (page, slot, bullet, citation, listed source) becomes Slides requests, a named recorded loss, or both: the
 // ledger lists each element, and assertNoSilentDrop refuses a plan that leaves one out. Geometry comes from the same
 // reportSlots() the HTML renderer uses. Pure: no network; the Slides adapter sends the requests.
@@ -19,7 +20,11 @@ export type SlidesLossCode =
   /** The HTML slot clips at its box (overflow: hidden); a Slides text box does not clip. */
   | "text-clipping-not-enforced"
   /** The HTML "–" bullet marker is drawn as text, not as a Slides bullet glyph. */
-  | "bullet-marker-as-text";
+  | "bullet-marker-as-text"
+  /** SK03.15b: a Slides ROUND_RECTANGLE keeps its own corner radius; the card's radius role cannot be set. */
+  | "card-radius-approximated"
+  /** SK03.15b: HTML card rows grow with their text; Slides cards are fixed boxes at the base row height. */
+  | "card-height-fixed";
 export interface SlidesLoss { code: SlidesLossCode; element: string; detail: string }
 export interface SlidesLedgerEntry { element: string; requests: number; losses: SlidesLossCode[] }
 export interface SlidesExportPlan {
@@ -59,8 +64,8 @@ export function deckElements(deck: ReportDeckSpec): string[] {
 
 export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): SlidesExportPlan {
   validateReportDeck(deck);
-  // SK03.8: other registered templates (inverse backgrounds, other slots) claim Slides export only as NOT_RUN.
-  if (deck.template !== "minimal-report") throw new Error(`the Slides plan covers minimal-report only, not ${deck.template}`);
+  // SK03.15: any registered template, in its own mode; slot kinds without a mapping are refused by name below.
+  const template = SLIDE_TEMPLATES[deck.template]!, citation = template.citation ?? "primary";
   if (tokens.$meta.profile.contractVersion !== deck.profile.contractVersion || tokens.$meta.profile.sha256 !== deck.profile.sha256)
     throw new Error("compiled tokens come from a different profile than the deck pins");
   const mode = tokens.modes[deck.mode];
@@ -103,7 +108,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
     const page = `p_${slide.id}`, from = requests.length;
     requests.push({ createSlide: { objectId: page, slideLayoutReference: { predefinedLayout: "BLANK" } } });
     requests.push({ updatePageProperties: { objectId: page, fields: "pageBackgroundFill.solidFill.color",
-      pageProperties: { pageBackgroundFill: { solidFill: { color: color("canvas") } } } } });
+      pageProperties: { pageBackgroundFill: { solidFill: { color: color(template.background[slide.type] ?? "canvas") } } } } });
     record(slide.id, from, []);
     for (const slot of reportSlots(slide, deck) as ReportSlot[]) {
       const id = `${slide.id}.${slot.name}`, objectId = `e_${slide.id}_${slot.name}`, start = requests.length;
@@ -114,9 +119,44 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         record(id, start, []);
         continue;
       }
-      // Unreachable while the plan covers minimal-report only (refused above); named so a new slot kind cannot slip through.
-      if (slot.kind === "stats" || slot.kind === "chart") throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
-      if (slot.kind === "bullets" && slot.card) throw new Error("the Slides plan has no mapping for card bullets");
+      // Named refusals: these slot kinds have no Slides mapping yet, and a plan must never drop them silently.
+      if (slot.kind === "stats" || slot.kind === "chart" || slot.kind === "image")
+        throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
+      if (slot.kind === "bullets" && slot.card) {
+        // SK03.15b: the CARD_CSS lattice — 3 across (2×2 for four), 24px gutters, base rows half the slot less a gutter,
+        // 24px card padding — as one filled, outlined card per cited point with an inset text box.
+        const card = slot.card, [x0, y0, w0, h0] = slot.box, gutter = 24, columns = slot.bullets.length === 4 ? 2 : 3;
+        const w = (w0 - (columns - 1) * gutter) / columns, h = (h0 - gutter) / 2;
+        record(id, start, [["card-height-fixed", "HTML card rows grow with their text; Slides cards keep the base row height"]]);
+        slot.bullets.forEach((b, i) => {
+          const before = requests.length, cardId = `${objectId}_c${i}`, textId = `${objectId}_t${i}`;
+          const x = x0 + (i % columns) * (w + gutter), y = y0 + Math.floor(i / columns) * (h + gutter);
+          box(cardId, page, "ROUND_RECTANGLE", [x, y, w, h]);
+          requests.push({ updateShapeProperties: { objectId: cardId,
+            fields: card.border ? "shapeBackgroundFill.solidFill.color,outline.outlineFill.solidFill.color,outline.weight" : "shapeBackgroundFill.solidFill.color,outline.propertyState",
+            shapeProperties: { shapeBackgroundFill: { solidFill: { color: color(card.fill) } }, outline: card.border
+              ? { outlineFill: { solidFill: { color: color(card.border) } }, weight: { magnitude: 0.75, unit: "PT" } } : { propertyState: "NOT_RENDERED" } } } });
+          box(textId, page, "TEXT_BOX", [x + gutter, y + gutter, w - 2 * gutter, h - 2 * gutter]);
+          requests.push({ insertText: { objectId: textId, insertionIndex: 0, text: b.text } });
+          let full = b.text;
+          const marks = b.sources.map(key => {
+            const marker = `[${key.slice(1)}]`, at = full.length;
+            requests.push({ insertText: { objectId: textId, insertionIndex: at, text: marker } });
+            full += marker;
+            return { key, at, end: full.length };
+          });
+          record(`${id}[${i}]`, before, [["card-radius-approximated", `the ${card.radius} role is not settable; Slides keeps its default corner`],
+            ...typeset(textId, slot.type, slot.color, full)]);
+          for (const m of marks) {
+            const from = requests.length;
+            requests.push({ updateTextStyle: { objectId: textId, fields: "baselineOffset,foregroundColor",
+              textRange: { type: "FIXED_RANGE", startIndex: m.at, endIndex: m.end },
+              style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color(citation) } } } });
+            record(`${id}[${i}].cite.${m.key}`, from, []);
+          }
+        });
+        continue;
+      }
       box(objectId, page, "TEXT_BOX", slot.box);
       if (slot.kind === "text") {
         requests.push({ insertText: { objectId, insertionIndex: 0, text: slot.text } });
@@ -149,7 +189,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         const before = requests.length;
         requests.push({ updateTextStyle: { objectId, fields: "baselineOffset,foregroundColor",
           textRange: { type: "FIXED_RANGE", startIndex: cite.start, endIndex: cite.end },
-          style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color("primary") } } } });
+          style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color(citation) } } } });
         record(cite.element, before, []);
       }
     }

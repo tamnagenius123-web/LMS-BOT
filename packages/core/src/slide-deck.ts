@@ -2,7 +2,7 @@ import type { EvidenceRef } from "../../contracts/src/artifacts.js";
 import type { StudySummary } from "../../contracts/src/study-summary.js";
 import type { CompiledTokens } from "./slide-design.js";
 import { resolveDeckProfile, type ProfilePin } from "./slide-profile.js";
-import { isText, type Box, type SlideTemplate, type SlotCard, type SlotLabel } from "./slide-template.js";
+import { isImage, isText, type Box, type SlideTemplate, type SlotCard, type SlotLabel } from "./slide-template.js";
 import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 
 // SK03.5 (memo H1) and SK03.8+ (memo C*): a course-source DeckSpec rendered through a registered template
@@ -16,12 +16,21 @@ export interface ReportBullet { text: string; sources: readonly string[] }
 /** A source-bound number (SK03.9): its value, unit and label come from the cited source, never from the template. */
 export interface DataPoint { label: string; value: number; unit: string; source: string }
 export interface DataChart { kind: "bar"; label: string; unit: string; bars: readonly DataPoint[] }
+/** SK03.10: a raster the deck shows. It cites a deck source (no stock or decorative image), is pinned by its bytes' sha256,
+ *  and records the focal point a `cover` crop keeps. Width/height are the file's pixel size; a slot never upscales it. */
+export interface DeckImage {
+  key: string; src: string; width: number; height: number; sha256: string;
+  focal: { x: number; y: number } | null; source: string; alt: string;
+}
+/** `image` names a DeckImage; it is required exactly where the template's slide composition has an image slot. */
+type Pictured = { image?: string };
 export type ReportSlide =
-  | { id: string; type: "cover"; kicker: string; title: string; subtitle: string; meta: string }
-  | { id: string; type: "section"; index: string; title: string; desc: string }
-  | { id: string; type: "content"; kicker: string; title: string; bullets: readonly ReportBullet[] }
-  | { id: string; type: "closing"; title: string; sources: readonly string[] }
-  | { id: string; type: "data"; title: string; stats: readonly DataPoint[]; chart: DataChart; takeaway: string };
+  | { id: string; type: "cover"; kicker: string; title: string; subtitle: string; meta: string } & Pictured
+  | { id: string; type: "section"; index: string; title: string; desc: string } & Pictured
+  | { id: string; type: "content"; kicker: string; title: string; bullets: readonly ReportBullet[] } & Pictured
+  | { id: string; type: "closing"; title: string; sources: readonly string[] } & Pictured
+  | { id: string; type: "data"; title: string; stats: readonly DataPoint[]; chart: DataChart; takeaway: string }
+  | { id: string; type: "figure"; title: string; bullets: readonly ReportBullet[] } & Pictured;
 const MAX_STATS = 3, MIN_BARS = 2, MAX_BARS = 6;
 export interface ReportDeckSpec {
   profile: ProfilePin;
@@ -31,6 +40,7 @@ export interface ReportDeckSpec {
   mode: "paper" | "ink";
   sources: readonly ReportSource[];
   slides: readonly ReportSlide[];
+  images?: readonly DeckImage[];
 }
 
 function templateOf(id: string): SlideTemplate {
@@ -48,20 +58,14 @@ const locatorOf = (ref: EvidenceRef): string => {
   return a.kind === "span" ? `chars ${a.start}–${a.end}` : "whole source";
 };
 
-/** Outline an SK04 study summary into a minimal-report deck; every bullet keeps its source anchors as citations. */
-export function deckFromSummary(summary: StudySummary, input: {
-  profile: ProfilePin; course: string; title: string; subtitle: string; meta: string; sourceTitles: Readonly<Record<string, string>>;
-  template?: string;
-}): ReportDeckSpec {
-  const template = templateOf(input.template ?? "minimal-report");
-  const MAX_BULLETS = template.maxBullets, MAX_CLOSING_SOURCES = template.maxClosingSources;
-  if (!summary.points.length) throw new Error("a deck needs at least one summary point");
+/** One citation registry per deck: each distinct cited anchor becomes a numbered source, in first-cited order. */
+export function sourceRegistry(sourceTitles: Readonly<Record<string, string>>) {
   const sources: ReportSource[] = [], keyOf = new Map<string, string>();
-  const cite = (ref: EvidenceRef) => {
+  const cite = (ref: EvidenceRef): string => {
     const id = JSON.stringify([ref.artifactId, ref.revisionId, ref.anchor]);
     let key = keyOf.get(id);
     if (!key) {
-      const title = input.sourceTitles[ref.artifactId];
+      const title = Object.hasOwn(sourceTitles, ref.artifactId) ? sourceTitles[ref.artifactId] : undefined;
       if (!title) throw new Error(`no title for cited source ${ref.artifactId}`);
       key = `S${sources.length + 1}`;
       keyOf.set(id, key);
@@ -69,28 +73,49 @@ export function deckFromSummary(summary: StudySummary, input: {
     }
     return key;
   };
+  return { sources, cite };
+}
+
+/** Content slides for one titled group of bullets, split at the template's bullet limit. */
+export function contentSlides(idPrefix: string, kicker: string, title: string, bullets: readonly ReportBullet[], maxBullets: number): ReportSlide[] {
+  const parts = Math.ceil(bullets.length / maxBullets);
+  return Array.from({ length: parts }, (_, i): ReportSlide => ({ id: `${idPrefix}-${i + 1}`, type: "content", kicker,
+    title: parts > 1 ? `${title} (${i + 1}/${parts})` : title, bullets: bullets.slice(i * maxBullets, (i + 1) * maxBullets) }));
+}
+
+/** Closing slides that list every source key, split at the template's closing limit. */
+export function closingSlides(sources: readonly ReportSource[], maxClosingSources: number): ReportSlide[] {
+  const pages = Math.ceil(sources.length / maxClosingSources);
+  return Array.from({ length: pages }, (_, i): ReportSlide => ({ id: `closing-${i + 1}`,
+    type: "closing", title: pages > 1 ? `출처 (${i + 1}/${pages})` : "출처",
+    sources: sources.slice(i * maxClosingSources, (i + 1) * maxClosingSources).map(s => s.key) }));
+}
+
+/** The registered template a deck names; throws for an unknown id. */
+export const reportTemplate = (id: string): SlideTemplate => templateOf(id);
+
+/** Outline an SK04 study summary into a minimal-report deck; every bullet keeps its source anchors as citations. */
+export function deckFromSummary(summary: StudySummary, input: {
+  profile: ProfilePin; course: string; title: string; subtitle: string; meta: string; sourceTitles: Readonly<Record<string, string>>;
+  template?: string;
+}): ReportDeckSpec {
+  const template = templateOf(input.template ?? "minimal-report");
+  if (!summary.points.length) throw new Error("a deck needs at least one summary point");
+  const { sources, cite } = sourceRegistry(input.sourceTitles);
   const bullets = summary.points.map(point => {
     if (!point.anchors.length) throw new Error("an uncited summary point cannot become a slide bullet");
     return { text: point.text, sources: [...new Set(point.anchors.map(cite))] };
   });
-  const content: ReportSlide[] = [];
-  for (let i = 0; i < bullets.length; i += MAX_BULLETS) {
-    const part = content.length + 1, parts = Math.ceil(bullets.length / MAX_BULLETS);
-    content.push({ id: `content-${part}`, type: "content", kicker: input.course,
-      title: parts > 1 ? `${input.title} (${part}/${parts})` : input.title, bullets: bullets.slice(i, i + MAX_BULLETS) });
-  }
+  const content = contentSlides("content", input.course, input.title, bullets, template.maxBullets);
   // The coverage statement travels with the deck so a partial source is never presented as the whole.
   const desc = summary.coverage.complete ? "원문 전체를 근거로 정리했습니다."
     : `원문 일부만 근거로 정리했습니다. 빠진 구간: ${summary.coverage.missing.join(", ")}`;
-  const closingPages = Math.ceil(sources.length / MAX_CLOSING_SOURCES);
   return { profile: input.profile, template: template.id, templateRevision: template.revision, mode: template.mode, sources,
     slides: [
       { id: "cover", type: "cover", kicker: input.course, title: input.title, subtitle: input.subtitle, meta: input.meta },
       { id: "section-1", type: "section", index: "01", title: "핵심 정리", desc },
       ...content,
-      ...Array.from({ length: closingPages }, (_, i): ReportSlide => ({ id: `closing-${i + 1}`,
-        type: "closing", title: closingPages > 1 ? `출처 (${i + 1}/${closingPages})` : "출처",
-        sources: sources.slice(i * MAX_CLOSING_SOURCES, (i + 1) * MAX_CLOSING_SOURCES).map(s => s.key) })),
+      ...closingSlides(sources, template.maxClosingSources),
     ] };
 }
 
@@ -103,9 +128,31 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
   if (new Set(deck.slides.map(s => s.id)).size !== deck.slides.length) throw new Error("slide ids must be unique");
   const keys = new Set(deck.sources.map(s => s.key));
   if (keys.size !== deck.sources.length) throw new Error("source keys must be unique");
-  const cited = new Set<string>();
+  const cited = new Set<string>(), images = deck.images ?? [];
+  if (new Set(images.map(i => i.key)).size !== images.length) throw new Error("image keys must be unique");
   for (const slide of deck.slides) {
-    if (slide.type === "content") {
+    // Scoped admission first: a slide type the template does not define is refused before anything it carries is checked.
+    if (slide.type === "figure" && !template.slides.figure) throw new Error(`template ${template.id} does not admit figure slides`);
+    // Media admission (SK03.10): a slot is filled only by a source-bound image at or above its size, never by a fallback.
+    const slot = (template.slides[slide.type] ?? []).find(isImage), key = "image" in slide ? slide.image : undefined;
+    if (key !== undefined && !slot) throw new Error(`${template.id} has no image slot on ${slide.type}`);
+    if (slot && key === undefined) throw new Error(`${slide.id} needs a source image: ${template.id} has no decorative fallback`);
+    if (slot && key !== undefined) {
+      const image = images.find(i => i.key === key);
+      if (!image) throw new Error(`unknown image ${key}`);
+      const [, , w, h] = slot.box, where = `image ${image.key}`;
+      if (!keys.has(image.source)) throw new Error(`${where} cites unknown source ${image.source}`);
+      if (!/^[0-9a-f]{64}$/.test(image.sha256)) throw new Error(`${where} needs a sha256 of its bytes`);
+      if (!image.src.trim() || !image.alt.trim()) throw new Error(`${where} needs alt text and a src`);
+      const f = image.focal;
+      if (slot.fit === "cover" && (!f || !(f.x >= 0 && f.x <= 1 && f.y >= 0 && f.y <= 1)))
+        throw new Error(`${where} needs a focal point in [0,1] for a cover crop`);
+      // cover scales by max(w/W, h/H) and contain by min(w/W, h/H); either way the scale must stay ≤ 1.
+      const fits = slot.fit === "cover" ? image.width >= w && image.height >= h : image.width >= w || image.height >= h;
+      if (!fits) throw new Error(`${where} is ${image.width}×${image.height}, smaller than its ${w}×${h} slot`);
+      cited.add(image.source);
+    }
+    if (slide.type === "content" || slide.type === "figure") {
       if (!slide.bullets.length || slide.bullets.length > MAX_BULLETS) throw new Error(`a content slide holds 1..${MAX_BULLETS} bullets`);
       for (const b of slide.bullets) {
         if (!b.sources.length) throw new Error("every content bullet cites a source");
@@ -149,7 +196,8 @@ export type ReportSlot =
   | { kind: "bullets"; name: string; box: Box; type: string; color: string; bullets: readonly ReportBullet[]; card?: SlotCard }
   | { kind: "sources"; name: string; box: Box; type: string; color: string; sources: readonly ReportSource[] }
   | { kind: "stats"; name: string; box: Box; type: string; color: string; label: SlotLabel; card: SlotCard; stats: readonly DataPoint[] }
-  | { kind: "chart"; name: string; box: Box; type: string; color: string; label: SlotLabel; mark: string; chart: DataChart };
+  | { kind: "chart"; name: string; box: Box; type: string; color: string; label: SlotLabel; mark: string; chart: DataChart }
+  | { kind: "image"; name: string; box: Box; fit: "cover" | "contain"; image: DeckImage };
 
 export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlot[] {
   const template = templateOf(deck.template), defs = template.slides[slide.type];
@@ -157,9 +205,22 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
   if (!defs) throw new Error(`${template.id} has no composition for slide type ${slide.type}`);
   const source = (k: string) => deck.sources.find(s => s.key === k)!;
   return defs.map((def): ReportSlot => {
+    if (isImage(def)) {
+      const key = "image" in slide ? slide.image : undefined, image = deck.images?.find(i => i.key === key);
+      if (!image) throw new Error(`${template.id}.${slide.type}.image has no deck image`);
+      return { kind: "image", name: def.slot, box: def.box, fit: def.fit, image };
+    }
     if (!isText(def)) return { kind: "rule", name: def.slot, box: def.box, color: def.fill };
     const base = { name: def.slot, box: def.box, type: def.style, color: def.color };
-    if (def.slot === "bullets" && slide.type === "content") return { kind: "bullets", ...base, bullets: slide.bullets, ...def.card ? { card: def.card } : {} };
+    if (def.slot === "caption" && slide.type === "figure") {
+      // The caption is derived from the image's source, never free text: "그림 n · <source title> <locator>".
+      const image = deck.images?.find(i => i.key === slide.image), src = image && source(image.source);
+      if (!src) throw new Error(`${slide.id} has no source-bound figure to caption`);
+      const n = deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "figure").length;
+      return { kind: "text", ...base, text: `그림 ${n} · ${src.title} ${src.locator}` };
+    }
+    if (def.slot === "bullets" && (slide.type === "content" || slide.type === "figure"))
+      return { kind: "bullets", ...base, bullets: slide.bullets, ...def.card ? { card: def.card } : {} };
     if (def.slot === "sources" && slide.type === "closing") return { kind: "sources", ...base, sources: slide.sources.map(source) };
     if (def.slot === "index" && slide.type === "content") {
       const n = String(deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "content").length).padStart(2, "0");
@@ -169,10 +230,10 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
       return { kind: "stats", ...base, label: def.label ?? { style: def.style, color: def.color }, card: def.card ?? { fill: def.on, radius: "radius-none" }, stats: slide.stats };
     if (def.slot === "chart" && slide.type === "data" && def.mark !== undefined)
       return { kind: "chart", ...base, label: def.label ?? { style: def.style, color: def.color }, mark: def.mark, chart: slide.chart };
-    if (def.slot === "footer" && (slide.type === "content" || slide.type === "data")) {
+    if (def.slot === "footer" && (slide.type === "content" || slide.type === "data" || slide.type === "figure")) {
       // Grouped by source so the footer stays one line: "출처 · title: [1] p. 1, [2] p. 2".
       const byTitle = new Map<string, string[]>();
-      const keys = slide.type === "content" ? slide.bullets.flatMap(b => b.sources) : [...slide.stats, ...slide.chart.bars].map(p => p.source);
+      const keys = slide.type !== "data" ? slide.bullets.flatMap(b => b.sources) : [...slide.stats, ...slide.chart.bars].map(p => p.source);
       for (const k of new Set(keys))
         byTitle.set(source(k).title, [...byTitle.get(source(k).title) ?? [], `[${k.slice(1)}] ${source(k).locator}`]);
       return { kind: "text", ...base, text: "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ") };
@@ -191,11 +252,17 @@ function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
   const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
   const point = (p: DataPoint, inner: string, style = "") =>
     `<div class="point" data-point data-source="${esc(p.source)}" data-value="${p.value}"${style && ` style="${style}"`}>${inner}</div>`;
-  const text = (s: Exclude<ReportSlot, { kind: "rule" }>, inner: string, plain: string) => `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}`
+  const text = (s: Exclude<ReportSlot, { kind: "rule" | "image" }>, inner: string, plain: string) => `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}`
     + `font:var(--slide-${s.type}-${script(plain)}-font);letter-spacing:var(--slide-${s.type}-${script(plain)}-tracking);color:var(--slide-${s.color});">${inner}</div>`;
   const slots = reportSlots(slide, deck).map(s => {
     switch (s.kind) {
       case "rule": return `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}background:var(--slide-${s.color})"></div>`;
+      case "image": {
+        // Inline styles only, so a deck without images renders byte-identically to before SK03.10.
+        const at = s.image.focal ? `${s.image.focal.x * 100}% ${s.image.focal.y * 100}%` : "50% 50%";
+        return `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}"><img data-image="${esc(s.image.key)}" data-sha256="${s.image.sha256}"`
+          + ` src="${esc(s.image.src)}" alt="${esc(s.image.alt)}" style="display:block;width:100%;height:100%;object-fit:${s.fit};object-position:${at}"></div>`;
+      }
       case "text": return text(s, esc(s.text), s.text);
       case "bullets": if (s.card) {
         // SK03.12 card bullets: one bordered card per cited point, three across (2×2 for four); see CARD_CSS.
@@ -238,7 +305,7 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
     + `.slot{position:absolute;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}`
     + `ul,ol{list-style:none;display:flex;flex-direction:column;gap:var(--slide-gap)}li{padding-left:20px;text-indent:-20px}`
     + `.sources{gap:var(--slide-gap-small)}ul li::before{content:"–";display:inline-block;width:20px;text-indent:0;color:var(--slide-ink-subtle)}`
-    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`
+    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-${templateOf(deck.template).citation ?? "primary"});margin-left:4px}`
     + (deck.slides.some(s => s.type === "data") ? DATA_CSS : "")
     + (templateOf(deck.template).slides.content.some(d => isText(d) && d.slot === "bullets" && d.card) ? CARD_CSS : "");
   return `<!doctype html><html lang="ko" data-template="${deck.template}" data-template-revision="${esc(deck.templateRevision)}"`

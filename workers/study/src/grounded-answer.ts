@@ -2,6 +2,7 @@ import { ModelFault, ROUTES, type ModelPort, type ModelResult } from "../../../p
 import { checkClaims, type ClaimCheck } from "../../../packages/core/src/retrieval/claim-support.js";
 import { selectReranker, type RerankCandidate, type RerankPort, type RerankReceipt } from "../../../packages/core/src/retrieval/rerank.js";
 import { packEvidence, type EvidencePack, type PackBudget, type PackedUnit } from "../../../packages/core/src/retrieval/token-packer.js";
+import { admitForPack } from "../../../packages/core/src/retrieval/pack-admission.js";
 import { z } from "zod";
 
 // RAG-06: grounded generation over one retrieved shortlist (RAG memo §2.4 steps 6–8, §2.6). Rerank, keep only
@@ -17,7 +18,9 @@ export const GROUNDED_RELEVANCE_THRESHOLD = 0.2;
 export const GROUNDED_MAX_OUTPUT_TOKENS = 1_200;
 
 export interface GroundedRequest { tenantId: string; requestId: string; question: string; shortlist: readonly RerankCandidate[] }
-export interface GroundedDeps { model: ModelPort | null; budget: PackBudget; reranker?: RerankPort; threshold?: number }
+export interface GroundedDeps { model: ModelPort | null; budget: PackBudget; reranker?: RerankPort; threshold?: number;
+  /** RAG-08/09 stage limits of the tenant's active preset; absent means the shipped defaults (relative admission off). */
+  limits?: Readonly<Record<string, number>> }
 export type EvidenceOnlyReason = "no_route" | "budget_wait" | "reauth_required" | "provider_failed" | "invalid_output" | "no_supported_claim";
 type Trace = { rerank: RerankReceipt };
 type Packed = Trace & { pack: EvidencePack["receipt"]; evidence: PackedUnit[] };
@@ -53,13 +56,15 @@ function faultReason(error: unknown): EvidenceOnlyReason {
 
 export async function answerFromEvidence(request: GroundedRequest, deps: GroundedDeps): Promise<GroundedAnswer> {
   const question = request.question.trim();
-  const threshold = deps.threshold ?? GROUNDED_RELEVANCE_THRESHOLD;
+  const permille = deps.limits?.["rerank.relevanceThresholdPermille"];
+  const threshold = deps.threshold ?? (permille !== undefined ? permille / 1000 : GROUNDED_RELEVANCE_THRESHOLD);
   const reranked = await (deps.reranker ?? selectReranker()).rerank({ query: question, candidates: request.shortlist });
   const rerank = reranked.receipt;
   if (!reranked.order.some(s => s.score >= threshold)) return { status: "not-found", message: NOT_FOUND_MESSAGE, rerank };
 
   const byKey = new Map(request.shortlist.map(c => [c.corpus + "\u0000" + c.id, c]));
-  const kept = reranked.order.filter(s => s.score >= threshold || s.protected);
+  const kept = admitForPack(reranked.order, { thresholdPermille: Math.round(threshold * 1000),
+    relativeAdmitPermille: deps.limits?.["pack.relativeAdmitPermille"] ?? 0 }).kept;
   const packed = packEvidence(kept.map((s, i) => ({ ...byKey.get(s.corpus + "\u0000" + s.id)!, label: "E" + (i + 1) })), deps.budget);
   if (packed.status === "sectioned") {
     return { status: "too-broad", message: TOO_BROAD_MESSAGE, rerank, pack: packed.receipt, sections: packed.sections!.length };

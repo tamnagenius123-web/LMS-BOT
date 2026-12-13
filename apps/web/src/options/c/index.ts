@@ -7,6 +7,7 @@ import { createApp, type AppC } from "./app.js";
 import { initBoard } from "./board.js";
 import { initCalendar } from "./calendar.js";
 import { initCourses } from "./courses.js";
+import { guardComposition } from "./ime.js";
 import { closest, must, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
 import { initOverlays } from "./overlays.js";
@@ -14,8 +15,9 @@ import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 import { initTodayLive } from "./today-live.js";
+import { guardViews } from "./view-guard.js";
 
-let current: { app: AppC; off: () => void; root: HTMLElement } | null = null;
+let current: { app: AppC; off: () => void; unguard: () => void; root: HTMLElement } | null = null;
 
 export const optionC: OptionUI = {
   id: "c", name: "크롬", css,
@@ -23,6 +25,8 @@ export const optionC: OptionUI = {
   connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const live = ctx.model.source === "live";
+    // first, before any option C listener exists: composing keys (IME) never reach option C's handlers
+    const unguard = guardComposition(window);
     root.innerHTML = shellHTML(live);
     setRoot(root);
     if (new URLSearchParams(location.search).get("full") === "1") document.documentElement.classList.add("full"); // full-page capture mode (trial ?full=1)
@@ -30,7 +34,9 @@ export const optionC: OptionUI = {
     const overlays = initOverlays(app);
     const shell = initShell(app);
     // live 오늘 is its own module (the summary the real sources support, plus the account panel); preview keeps the story
-    app.views = { today: live ? initTodayLive(app) : initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app), settings: initSettings(app) };
+    // DP04.20: a view that throws stays in its own section (view-guard.ts); the shell and the other views keep working
+    app.views = guardViews({ today: () => live ? initTodayLive(app) : initToday(app), board: () => initBoard(app), notes: () => initNotes(app),
+      calendar: () => initCalendar(app), courses: () => initCourses(app), settings: () => initSettings(app) }, () => ctx.model);
 
     // shared hooks: 연결 entries open main's Connections dialog (live: core goes to 설정, where the real account panel
     // is, so an open ⌘J panel steps aside); every 원문 line opens core's 원문 보기 with the span marked
@@ -62,12 +68,12 @@ export const optionC: OptionUI = {
     shell.paint();
     shell.show(ctx.route.view, ctx.route.sub, true);
     requestAnimationFrame(shell.moveInd);
-    current = { app, off, root };
+    current = { app, off, unguard, root };
   },
   unmount() {
     if (!current) return;
-    const { app, off, root } = current;
-    off();
+    const { app, off, unguard, root } = current;
+    off(); unguard();
     for (const v of Object.values(app.views)) { try { v.dispose?.(); } catch (err) { console.error(err); } }
     app.life.dispose(); // parks the account panel before the option's nodes go (core parked it already on a switch)
     root.getAnimations({ subtree: true }).forEach(a => { try { a.cancel(); } catch { /* gone */ } });

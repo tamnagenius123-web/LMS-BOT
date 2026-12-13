@@ -38,7 +38,7 @@ test("the lint refuses a non-canonical role, an off-grid box, a box off the canv
 });
 
 test("bold-title keeps primary for source links only: no text slot or fill uses it for content emphasis", () => {
-  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), roles.join(","));
 });
 
@@ -74,12 +74,17 @@ test("a deck pinned to another template revision, or to an unknown template, is 
   assert.throws(() => validateReportDeck({ ...minimal, template: "bold-title", templateRevision: bold.revision }), /1\.\.5 bullets/);
 });
 
-test("one slot model feeds every target: bold-title slots come from its template, and the minimal-report Slides plan refuses it", async () => {
+test("one slot model feeds every target: bold-title slots come from its template, and the Slides plan places them from the same boxes", async () => {
   const deck = await courseDeck("bold-title");
   const cover = reportSlots(deck.slides[0]!, deck);
   assert.deepEqual(cover.map(s => s.name), bold.slides.cover.map(s => s.slot));
   assert.deepEqual(cover[1]!.box, [64, 200, 1152, 220]);
-  assert.throws(() => planSlidesExport(deck, tokens), /Slides plan covers minimal-report only, not bold-title/);
+  // SK03.15: the Slides plan places the cover title from the same slot box (1280×720 px → 9144000×5143500 EMU).
+  const shape = planSlidesExport(deck, tokens).requests.map(r => (r as { createShape?: { objectId: string; elementProperties: any } }).createShape)
+    .find(c => c?.objectId === "e_cover_title")!;
+  assert.deepEqual([shape.elementProperties.transform.translateX, shape.elementProperties.transform.translateY,
+    shape.elementProperties.size.width.magnitude, shape.elementProperties.size.height.magnitude],
+  [64, 200, 1152, 220].map(px => Math.round(px * 7143.75)));
 });
 
 // SK03.9 (memo C2): data-focus admits source-bound stats and a chart; nothing else does.
@@ -95,7 +100,7 @@ test("data-focus lints clean, and the lint refuses an unscoped data mark, a weak
   assert.match(lintTemplate(withData({ label: { style: "caption", color: "hairline" } }, 1), tokens).join("\n"), /label hairline on surface-1 is .*below 4\.5:1/);
   assert.match(lintTemplate(withData({ card: { fill: "surface-1", radius: "radius-pill" } }, 1), tokens).join("\n"), /role radius-pill is not in the compiled profile/);
   assert.match(lintTemplate(withData({ mark: "chart-2" }, 0), tokens).join("\n"), /a chart slot and only a chart slot carries a data mark/);
-  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), "primary stays a source-link and data-mark role");
 });
 
@@ -141,7 +146,7 @@ const withContent = (t: SlideTemplate, i: number, patch: object): SlideTemplate 
 test("card-grid lints clean, keeps primary off its slots, and its lint refuses misplaced, off-width, mis-surfaced or low-contrast cards", () => {
   assert.equal(grid.id, "card-grid"); assert.equal(grid.revision, "card-grid@c5.1"); assert.equal(grid.grid, "columns");
   assert.deepEqual(lintTemplate(grid, tokens), []);
-  const roles = Object.values(grid.slides).flat().flatMap(s => "fill" in s ? [s.fill] : [s.color, s.on, ...s.card ? Object.values(s.card) : []]);
+  const roles = Object.values(grid.slides).flat().flatMap(s => "fill" in s ? [s.fill] : "fit" in s ? [] : [s.color, s.on, ...s.card ? Object.values(s.card) : []]);
   assert.ok(!roles.includes("primary"), roles.join(","));
   const card = { fill: "surface-1", radius: "radius-group", border: "hairline" };
   assert.match(lintTemplate(withContent(grid, 0, { card, on: "surface-1" }), tokens).join("\n"), /only stats and bullets slots lay items out on cards/);
@@ -173,4 +178,34 @@ test("a card-grid deck renders one bordered, rounded, shadowless card per cited 
 test("a deck's mode must equal its template's mode", async () => {
   const deck = await courseDeck("card-grid");
   assert.throws(() => validateReportDeck({ ...deck, mode: "ink" }), /registered template is card-grid@c5.1 \(paper\)/);
+});
+
+// SK03.13 (memo C6): dark-keynote renders in ink mode; citation marks move off primary, which fails on the ink canvas.
+const dark = SLIDE_TEMPLATES["dark-keynote"]!;
+
+test("dark-keynote is an ink template that lints clean, and the citation pair is checked wherever marks sit", () => {
+  assert.equal(dark.mode, "ink"); assert.equal(dark.revision, "dark-keynote@c6.1"); assert.equal(dark.grid, "columns");
+  assert.deepEqual(lintTemplate(dark, tokens), []);
+  const roles = Object.values(dark.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
+  assert.ok(!roles.includes("primary"), roles.join(","));
+  // Placement check: primary citation marks on the ink canvas are refused (3.09:1), and the same check guards paper templates.
+  assert.match(lintTemplate({ ...dark, citation: undefined }, tokens).join("\n"), /citation primary on canvas is 3\.09:1, below 4\.5:1/);
+  assert.match(lintTemplate({ ...grid, citation: "surface-2" }, tokens).join("\n"), /card-grid\.content\.bullets: citation surface-2 on surface-1/);
+  // The effective surface is the card fill: data-focus stat labels carry citations on their surface-1 cards.
+  assert.match(lintTemplate({ ...SLIDE_TEMPLATES["data-focus"]!, citation: "surface-2" }, tokens).join("\n"),
+    /data-focus\.data\.stats: citation surface-2 on surface-1/);
+  for (const t of Object.values(SLIDE_TEMPLATES)) assert.deepEqual(lintTemplate(t, tokens), [], t.id);
+});
+
+test("a dark-keynote deck renders with the ink role map, ink-strong citations and no 3D, poster or shadow", async () => {
+  const deck = await courseDeck("dark-keynote");
+  assert.equal(deck.mode, "ink"); validateReportDeck(deck);
+  assert.throws(() => validateReportDeck({ ...deck, mode: "paper" }), /registered template is dark-keynote@c6\.1 \(ink\)/);
+  const html = renderReportDeck(deck, tokens);
+  assert.match(html, /--slide-canvas:#0B0D10/i, "the ink overlay supplies the canvas");
+  assert.match(html, /\.cite\{[^}]*color:var\(--slide-ink-strong\)/);
+  assert.match(html, /class="cite" data-cite="S1"/);
+  assert.doesNotMatch(html, /box-shadow|#6E9BFF|three|webgl|<canvas|<img/i);
+  // Paper templates keep primary citations, byte for byte.
+  assert.match(renderReportDeck(await courseDeck("card-grid"), tokens), /\.cite\{[^}]*color:var\(--slide-primary\)/);
 });

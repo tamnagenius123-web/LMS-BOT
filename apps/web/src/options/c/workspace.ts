@@ -54,6 +54,18 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   const configured = () => typeof read === "object" && read.status === "ready"
     && read.value.operations.some(s => s.reason !== "oauth_app_not_configured");
   const revoked = () => typeof read === "object" && read.status === "ready" && read.value.operations.every(s => s.status === "revoked");
+  // Google no longer honours the grant (revoked on Google's side, or the refresh failed): reconnecting is the way back.
+  const reauth = () => typeof read === "object" && read.status === "ready" && read.value.operations.some(s => s.reason === "reauth_required");
+  // The control the student last used, so a repaint (or a control disabled while it runs) does not drop focus to <body>.
+  // `parked`: focus sits on the heading only because that control was disabled or gone, so it is not a new choice.
+  let focusKey: string | null = null, parked = false;
+  const keyOf = (el: Element | null): string | null => {
+    if (!el || !host.contains(el)) return null;
+    if (el instanceof HTMLElement && el.dataset.wsAct) return `[data-ws-act="${el.dataset.wsAct}"]`;
+    const form = el.closest<HTMLFormElement>("form[data-ws-form]");
+    if (el instanceof HTMLButtonElement && form) return `form[data-ws-form="${form.dataset.wsForm}"] button[type="submit"]`;
+    return el.id ? `#${el.id}` : el instanceof HTMLAnchorElement ? `a[href="${el.getAttribute("href")}"]` : null;
+  };
 
   // labels name their control by id (not by wrapping), so a select's accessible name is its label, not its option text
   const field = (name: string, label: string, attrs = "") => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
@@ -61,9 +73,10 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   function inputs(op: WorkspaceOperation): string {
     const run = (label: string) => `<button class="btn btn-xs" type="submit"${ops[op].phase === "running" ? " disabled" : ""}>${esc(label)}</button>`;
     const form = (body: string) => `<form class="ws-form" data-ws-form="${op}">${body}</form>`;
-    const listed = <T,>(list: Picked<T> | undefined, empty: string, ok: (items: T[]) => string) =>
+    const listed = <T,>(list: Picked<T> | undefined, empty: string, ok: (items: T[]) => string, retryAct = "") =>
       list === undefined ? '<p class="t-cap muted set-why">목록을 불러오는 중이에요.</p>'
         : list.status === "failed" ? `<p class="t-cap muted set-why">${esc(list.reason)}</p>`
+          + (list.retry && retryAct ? `<button class="btn btn-ghost btn-xs" type="button" data-ws-act="${retryAct}">목록 다시 불러오기</button>` : "")
         : !list.items.length ? `<p class="t-cap muted set-why">${esc(empty)}</p>` : ok(list.items);
     const select = (name: string, label: string, options: [string, string][]) => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
       + `<select id="ws-${name}" name="${name}" required>${options.map(([v, l]) => `<option value="${esc(v)}"${values[name] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
@@ -72,16 +85,16 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       case "driveUpload": {
         if (folders?.status === "ok" && !folders.items.length)
           return '<p class="t-cap muted set-why">이 앱이 만든 Drive 폴더가 아직 없어요.</p><button class="btn btn-ghost btn-xs" type="button" data-ws-act="create-folder">앱 폴더 만들기</button>';
-        if (folders?.status !== "ok") return listed(folders, "", () => "");
+        if (folders?.status !== "ok") return listed(folders, "", () => "", "reload-drive");
         const folderList = folders.items;
         return listed(recordings, "저장된 녹음이 아직 없어요.", items => form(
           select("folderId", "Drive 폴더 (이 앱이 만든 폴더만)", folderList.map(f => [f.folderId, f.name]))
           + select("revisionId", "녹음", items.map(r => [r.revisionId, `${day(r.recordedAt)}${r.seconds ? ` · ${Math.round(r.seconds)}초` : ""} · ${r.revisionId.slice(0, 8)}`]))
-          + run("Drive에 올리기")));
+          + run("Drive에 올리기")), "reload-drive");
       }
       case "gmailRead": return listed(threads, "받은편지함에 스레드가 없어요.", items => form(select("threadId", "Gmail 스레드 (제목 · 날짜 · 보낸 사람만 보여요)",
         items.map(t => [t.threadId, `${day(t.date)} · ${t.sender || "보낸 사람 모름"} · ${t.subject || "(제목 없음)"}`])) + run("이 스레드 읽기")))
-        + '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="reload-threads">목록 새로고침</button>';
+        + (threads?.status === "failed" && !threads.retry ? "" : '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="reload-threads">목록 새로고침</button>');
       case "professorDraft":
         if (!thread) return '<p class="t-cap muted set-why">먼저 스레드를 읽으면 그 메일을 근거로 초안을 만들 수 있어요.</p>';
         return form(field("to", "받는 사람", 'type="email" required') + field("subject", "제목", 'required maxlength="200"')
@@ -89,7 +102,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
           + `<p class="t-cap muted set-why">근거: 읽은 메일 ${thread.messages.length}통 · 초안만 만들고 보내지 않아요.</p>` + run("초안 만들기"));
       case "calendarCreate": {
         if (events === undefined) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오는 중이에요.</p>';
-        if (events === null) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오지 못했어요.</p>';
+        if (events === null) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오지 못했어요.</p>'
+          + '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="reload-events">목록 다시 불러오기</button>';
         if (!events.length) return '<p class="t-cap muted set-why">아직 수집된 일정이 없어요.</p>';
         const chosen = events.find(e => e.eventKey === values.eventKey) ?? events[0]!;
         // the exact event is shown before the write, and the student confirms it explicitly
@@ -106,17 +120,25 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   function render() {
     const conn = read === "preview" ? '<span class="tag dashed">미리보기 · 합성</span>'
       : read === "checking" ? statusTag("run", "확인 중")
+      : read.status === "forbidden" ? '<span class="tag line">권한 없음</span>'
       : read.status !== "ready" ? '<span class="tag line">확인 못 함</span>'
       : !configured() ? '<span class="tag line">사용 불가</span>' : revoked() ? statusTag("need", "권한 철회됨")
+      : reauth() ? statusTag("need", "다시 연결 필요")
       : connected() ? statusTag("ok", "연결됨") : '<span class="tag line">연결 안 됨</span>';
     const why = read === "preview" ? "미리보기는 합성 데이터예요. 실제 Google 계정에 닿지 않아요."
       : read === "checking" ? "Google 연결 상태를 확인하고 있어요."
       : read.status === "signed-out" ? "학생 계정에 로그인하면 Google을 연결할 수 있어요."
+      : read.status === "forbidden" ? "이 계정으로는 Google 연결을 확인할 수 없어요. 학생 계정으로 다시 로그인해 주세요."
       : read.status === "unreadable" ? "지금은 Google 연결 상태를 확인할 수 없어요."
       : !configured() ? "Google 연동 앱이 아직 설정되지 않았어요. 설정되면 여기서 연결할 수 있어요."
+      : reauth() ? "Google에서 연결 권한이 끊겼어요. 다시 연결하면 이어서 쓸 수 있어요."
       : connected() ? "Drive · Gmail 초안 · Calendar를 내 Google 계정으로 실행해요." : "연결하면 Google 동의 화면으로 이동했다가 돌아와요.";
-    const act = typeof read !== "object" || read.status !== "ready" || !configured() ? ""
-      : connected() ? '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="disconnect">Google 연결 해제</button>'
+    const disconnect = '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="disconnect">Google 연결 해제</button>';
+    // retry only where it can work: an unreadable status can be read again; a forbidden or signed-out one cannot
+    const act = typeof read === "object" && read.status === "unreadable" ? '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="recheck">다시 확인</button>'
+      : typeof read !== "object" || read.status !== "ready" || !configured() ? ""
+      : reauth() ? '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 다시 연결</a>' + disconnect
+      : connected() ? disconnect
       : '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 계정 연결</a>';
     const show = read === "preview" || (typeof read === "object" && read.status === "ready");
     const rows = show ? OPERATIONS.map(op => {
@@ -126,11 +148,19 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
         + (s.remoteId ? `<p class="t-cap muted set-why">Google ID · <span class="t-mono">${esc(s.remoteId)}</span></p>` : "")
         + (read !== "preview" && connected() && s.phase !== "blocked" ? inputs(op) : "") + "</fieldset>";
     }).join("") : "";
+    const active = document.activeElement;
+    if (host.contains(active) && !(parked && active?.id === "c-set-ws-h")) focusKey = keyOf(active) ?? focusKey;
+    // restore only focus this repaint took away; never steal it from somewhere the student moved to
+    const restore = focusKey !== null && (host.contains(active) || !active || active === document.body);
     host.innerHTML = `<section class="pane set-pane set-ws" aria-labelledby="c-set-ws-h">`
-      + `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h">Google Workspace</h3>${conn}</div>`
+      + `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace 연결</h3>${conn}</div>`
       + (notice ? `<p class="t-cap set-why ws-notice" role="status">${esc(notice)}</p>` : "")
       + `<p class="t-cap muted set-why">${esc(why)}</p>${act}${rows}`
       + `<p class="t-cap muted set-why">Gmail은 초안까지만 만들어요 · 이 앱은 메일을 보내지 않아요.</p></section>`;
+    if (!restore) return;
+    const target = host.querySelector<HTMLElement>(focusKey!);
+    parked = !target || (target as HTMLButtonElement).disabled;
+    (parked ? host.querySelector<HTMLElement>("#c-set-ws-h") : target)?.focus();
   }
 
   async function refresh() {
@@ -153,6 +183,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const form = e.target instanceof HTMLFormElement ? e.target : null, op = form?.dataset.wsForm as WorkspaceOperation | undefined;
     if (!form || !op || !OPERATIONS.includes(op)) return;
     e.preventDefault();
+    focusKey = keyOf((e as SubmitEvent).submitter) ?? focusKey;
     const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
     Object.assign(values, data);
     const body = op === "driveUpload" ? { revisionId: data.revisionId, folderId: data.folderId }
@@ -164,7 +195,11 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
-      if (result.status === "failed") { ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render(); return; }
+      if (result.status === "failed") {
+        ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
+        if (result.unknown) void refresh(); // the server's record decides whether it happened after all
+        return;
+      }
       if (op === "gmailRead") {
         const messages = (result.value.messages as Source[] | undefined) ?? [];
         thread = { threadId: String(result.value.threadId), messages };
@@ -182,11 +217,25 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   host.addEventListener("click", e => {
     const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("[data-ws-act]") : null;
     if (!b) return;
+    focusKey = keyOf(b);
     b.disabled = true;
-    if (b.dataset.wsAct === "reload-threads") { threads = undefined; render(); void pickThreads(o.fetcher).then(r => { threads = r; render(); }); return; }
-    if (b.dataset.wsAct === "create-folder") { void pickFolders(true, o.fetcher).then(r => { folders = r; render(); }); return; }
-    thread = null;
-    void disconnectWorkspace(o.fetcher).then(() => refresh());
+    const act = b.dataset.wsAct;
+    if (act === "reload-threads") { threads = undefined; render(); void pickThreads(o.fetcher).then(r => { threads = r; render(); }); return; }
+    if (act === "create-folder") { void pickFolders(true, o.fetcher).then(r => { folders = r; render(); }); return; }
+    if (act === "reload-drive") {
+      folders = recordings = undefined; render();
+      void pickFolders(false, o.fetcher).then(r => { folders = r; render(); });
+      void pickRecordings(o.fetcher).then(r => { recordings = r; render(); });
+      return;
+    }
+    if (act === "reload-events") { events = undefined; render(); void listCollectedEvents(o.fetcher).then(list => { events = list; render(); }); return; }
+    if (act === "recheck") { read = "checking"; render(); void refresh(); return; }
+    void disconnectWorkspace(o.fetcher).then(ok => {
+      // a disconnect that was not confirmed keeps what the server still reports; the student can try again
+      notice = ok ? "" : "연결 해제를 확인하지 못했어요. 다시 시도해 주세요.";
+      if (ok) thread = null;
+      return refresh();
+    });
   });
   render();
   return { refresh };
