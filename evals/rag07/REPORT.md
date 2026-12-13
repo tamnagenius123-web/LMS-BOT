@@ -40,6 +40,8 @@ These queries expect support that the design rules out of retrieval. Their label
 | sidecar-plan-rerank | 0.946 | 0.852 | 0.928 | 0.952 | 0.220 | 0.694 | 0.218 |
 | sidecar-plan-rerank-pack | 0.946 | 0.852 | 0.928 | 0.677 | 0.220 | 0.694 | 0.218 |
 
+- **W08** stays an unnecessary abstention by design for now: the superseded entry w8 is no longer eligible, and its confirmed successor w7 shares no words with the query. Resolving it needs supersedes resolution (current eligible head only, bounded depth and cycle guard, no resurrection, provenance without the superseded text) in the first production learner-context retrieval caller; no such caller exists yet, so it is a board follow-up, not a helper here.
+
 ## surface-fts: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |

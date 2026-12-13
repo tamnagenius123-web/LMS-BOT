@@ -70,7 +70,8 @@ export function renderReport(report: Rag07Report): string {
     "## Adjudication: design-excluded cases (labels unchanged)", "",
     "These queries expect support that the design rules out of retrieval. Their labels are kept as written; a relabelled evaluation-set revision (rag07-synthetic-2) is proposed for a later unit. The table above is primary (as labelled); this one leaves them out.", "",
     ...DESIGN_EXCLUDED.map(d => `- **${d.id}**: ${d.why}.`), "",
-    table(run.map(a => [a.id, a.overallDesignExcluded])), ""];
+    table(run.map(a => [a.id, a.overallDesignExcluded])), "",
+    "- **W08** stays an unnecessary abstention by design for now: the superseded entry w8 is no longer eligible, and its confirmed successor w7 shares no words with the query. Resolving it needs supersedes resolution (current eligible head only, bounded depth and cycle guard, no resurrection, provenance without the superseded text) in the first production learner-context retrieval caller; no such caller exists yet, so it is a board follow-up, not a helper here.", ""];
   for (const a of run) {
     out.push(`## ${a.id}: by family`, "", table(Object.entries(a.byFamily)), "",
       `Failures: support lost ${a.failures.supportLost.join(", ") || "none"}; forbidden in top-10 ${a.failures.forbiddenInTop10.join(", ") || "none"}; ` +
