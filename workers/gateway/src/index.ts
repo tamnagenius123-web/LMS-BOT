@@ -10,6 +10,7 @@ import { collectorOverviewPort, requestCollectorAuthority, type CollectorBinding
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
+import { handleStudentStudyDeck } from "./student-study-deck.js";
 import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
 import { domainPaidReady } from "./domain-paid.js";
 import { handleStudentNotebooks, notebookAnswerModel } from "./student-notebooks.js";
@@ -316,6 +317,10 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/student/study-drafts") {
       const ports = resolveBrowserEnv(env);
       return handleStudentStudyDrafts(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/study-deck") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentStudyDeck(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);

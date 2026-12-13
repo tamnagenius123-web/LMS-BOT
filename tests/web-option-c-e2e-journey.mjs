@@ -68,17 +68,17 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
     assert.deepEqual([again.noteId, again.revisionId, again.body], [note.noteId, note.revisionId, noteBody]);
   });
   await snap(page, "course-notes");
-  const ai = page.locator(".set-ai"), KEY = "synthetic-baze-key-0000";
+  const ai = page.locator(".set-ai"), typed = "baze-fixture-0000"; // a dummy: the BAZE HTTP is faked
   await must("settings (#951): the student's own AI key is checked at the gateway (credits read only) and never stays in the page", async () => {
     const field = ai.getByLabel("게이트웨이 API 키");
     await field.scrollIntoViewIfNeeded();
     assert.equal(await field.getAttribute("type"), "password");
-    await field.fill(KEY);
+    await field.fill(typed);
     const [r] = await Promise.all([reply(page, "/api/student/ai-key", x => x.request().method() === "POST"), ai.getByRole("button", { name: "확인하고 연결" }).click()]);
     assert.equal(r.status(), 200);
     await ai.getByText("연결됨").first().waitFor();
-    assert.ok(providers.baze.length >= 1 && providers.baze.every(c => c.authorization === "Bearer " + KEY), "only the BAZE credits read, with the typed key");
-    assert.equal((await page.content()).includes(KEY), false, "the key never stays in the page");
+    assert.ok(providers.baze.length >= 1 && providers.baze.every(c => c.authorization === "Bearer " + typed), "only the BAZE credits read, with the typed key");
+    assert.equal((await page.content()).includes(typed), false, "the key never stays in the page");
     await Promise.all([reply(page, "/api/student/ai-key/disconnect"), ai.getByRole("button", { name: "연결 끊기" }).click()]);
     await ai.getByLabel("게이트웨이 API 키").waitFor();
   });

@@ -9,7 +9,8 @@ test("the runtime Dockerfile copies every source file the runtime entry points i
   const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
   type Build = (options: object) => Promise<{ metafile: { inputs: Record<string, unknown> } }>;
   const { build } = require("esbuild") as { build: Build };
-  const result = await build({ entryPoints: ["packages/runtime/src/main.ts", "packages/runtime/src/browser-driver.ts"],
+  // media-host.ts (LV04) is served by the runtime once composed; its stores must be in the image too.
+  const result = await build({ entryPoints: ["packages/runtime/src/main.ts", "packages/runtime/src/browser-driver.ts", "packages/runtime/src/media-host.ts"],
     bundle: true, platform: "node", format: "esm", write: false, metafile: true, packages: "external", outdir: "unused" });
   const dockerfile = readFileSync(new URL("../packages/runtime/Dockerfile", import.meta.url), "utf8");
   const copied = new Set(dockerfile.replace(/\\\n/g, " ").split("\n").filter(line => line.startsWith("COPY "))

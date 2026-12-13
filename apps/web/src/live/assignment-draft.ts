@@ -2,6 +2,9 @@ import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } fr
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
 
+/** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
+class DraftRequestError extends Error { constructor(readonly status: number) { super("draft unavailable"); } }
+
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
 
@@ -51,8 +54,10 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) });
     if (!response.ok) {
-      if ([401, 403, 404, 409].includes(response.status)) dispose();
-      throw new Error("draft unavailable");
+      // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
+      // draft, so only the refinement stops (DP04.9). Lost authority or a changed draft still withdraws the dialog.
+      if ([401, 403, 404].includes(response.status) || (response.status === 409 && suffix !== "/refine")) dispose();
+      throw new DraftRequestError(response.status);
     }
     return response.json();
   }
@@ -166,8 +171,14 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       refinedPreview.replaceChildren(mark, ...draftNodes(next)); saveRefined.hidden = false; refine.hidden = true;
       mountRating(refinedRating, next.runId);
       status.textContent = "두 초안과 원문 근거를 비교한 뒤 원하는 초안을 노트로 저장할 수 있어요.";
-    } catch {
+    } catch (error) {
       if (!current()) return;
+      if (error instanceof DraftRequestError && error.status === 409) {
+        // The same request would conflict again: no retry, and the first draft stays savable.
+        status.textContent = "이 초안은 더 다듬을 수 없어요. 첫 초안은 그대로 있고 저장할 수 있어요.";
+        refine.hidden = true;
+        return;
+      }
       status.textContent = "초안을 다듬을 수 없어요. 모델 연결과 사용 한도를 확인한 뒤 같은 요청으로 다시 시도해 주세요.";
       refine.disabled = false;
     }

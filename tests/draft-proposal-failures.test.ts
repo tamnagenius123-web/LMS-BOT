@@ -12,6 +12,7 @@ import { authorityName } from "../workers/gateway/src/durable/authority-scope.js
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import { sourceDetailFixture, DETAIL_BODY } from "./student-source-detail-fixture.js";
+import { asRpc } from "./secret-rpc.js";
 
 // TF01 failure runs for assignment drafts and agent proposals: a generation that fails after admission and after
 // reaching the model records exactly one failed run with its reason class (no prompt or student text); a request
@@ -38,7 +39,7 @@ async function draftFixture(t: test.TestContext) {
 test("a draft whose model call fails records exactly one failed run without text, and its replay records nothing", async t => {
   const { f, secret, intent, history, dump, route } = await draftFixture(t);
   t.mock.method(secret, "assignmentDraftReady", async () => true);
-  const remote = t.mock.method(secret, "generateAssignmentDraft", async () => { throw new ModelFault("provider_failed", "upstream 500"); });
+  const remote = t.mock.method(secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault("provider_failed", "upstream 500"); }));
   assert.equal((await f.request(route, { ...intent, requestId: "fails-1" })).status, 503);
   const runs = history();
   assert.equal(runs.length, 1);
@@ -53,7 +54,7 @@ test("a draft whose model call fails records exactly one failed run without text
 test("a draft whose model output is unusable records a parse_error run with the settled cost", async t => {
   const { f, secret, intent, history, route } = await draftFixture(t);
   t.mock.method(secret, "assignmentDraftReady", async () => true);
-  t.mock.method(secret, "generateAssignmentDraft", async (_t: string, _u: string, req: ModelRequest) => reply(req, "not json"));
+  t.mock.method(secret, "generateAssignmentDraft", asRpc(async (_t: string, _u: string, req: ModelRequest) => reply(req, "not json")));
   assert.equal((await f.request(route, { ...intent, requestId: "bad-output" })).status, 503);
   assert.deepEqual(history().map(r => [r.outcome, r.failureCause, r.settledUSD]), [["failure", "parse_error", 0.004]]);
 });
@@ -62,7 +63,7 @@ test("a refusal before any model call records nothing", async t => {
   const { f, secret, intent, history, route } = await draftFixture(t);
   assert.equal((await f.request(route, { ...intent, requestId: "no-funding" })).status, 503);
   t.mock.method(secret, "assignmentDraftReady", async () => true);
-  t.mock.method(secret, "generateAssignmentDraft", async () => { throw new ModelFault("budget_wait", "daily cap reached"); });
+  t.mock.method(secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault("budget_wait", "daily cap reached"); }));
   assert.equal((await f.request(route, { ...intent, requestId: "budget" })).status, 503);
   assert.deepEqual(history(), []);
 });
@@ -83,10 +84,10 @@ test("a proposal whose model call fails records one failed run; the replay is re
       updatedAt: null, courses: [{ id: courseKey, name: "fixture", schedule: null, room: null }] }; } } };
   const secret = f.env.USER_SECRET.get(f.env.USER_SECRET.idFromName(await authorityName("secret", tenant)));
   t.mock.method(secret, "studentProposalReady", async () => true);
-  const remote = t.mock.method(secret, "generateStudentProposal", async (_s: string, _u: string, req: ModelRequest) => {
+  const remote = t.mock.method(secret, "generateStudentProposal", asRpc(async (_s: string, _u: string, req: ModelRequest) => {
     if (req.task === "exam-prep") throw new ModelFault("provider_failed", "upstream");
     return reply(req, JSON.stringify([{ text: "grounded point", sources: [0] }]));
-  });
+  }));
   const send = () => gateway.fetch(new Request(origin + "/api/student/agent/proposals", { method: "POST", headers: { origin, cookie },
     body: JSON.stringify({ requestId: "proposal-fails", kind: "board-quiz", courseKey, sourceId: "note:" + note.noteId + ":" + note.revisionId }) }), env);
   assert.notEqual((await send()).status, 200);

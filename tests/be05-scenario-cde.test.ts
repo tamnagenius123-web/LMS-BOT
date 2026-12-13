@@ -25,6 +25,7 @@ import { UserRuntimeDO } from "../workers/gateway/src/durable/user-runtime-do.js
 import { bindStudy } from "./fixtures/be05/harness.js";
 import { studentCollectionFixture } from "./student-collection-fixture.js";
 import { DETAIL_BODY, sourceDetailFixture } from "./student-source-detail-fixture.js";
+import { asRpc } from "./secret-rpc.js";
 
 // BE05 — Scenario integration acceptance, Scenarios C, D and E (Astra Round 4 delta §5.4–§5.6, §8).
 // Real code: gateway/collector/digest/study fetch handlers, UserRuntimeDO (OR02), AR04 verification, PD01 delivery,
@@ -129,10 +130,10 @@ test("BE05 Scenario D: a first usable assignment draft is delivered from the bod
   const route = "/api/student/assignment-drafts";
   t.mock.method(f.secret, "assignmentDraftReady", async () => true);
   const quote = "기말고사 안내", start = DETAIL_BODY.indexOf(quote);
-  const generate = t.mock.method(f.secret, "generateAssignmentDraft", async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
+  const generate = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
     provider: "openai", model: "be05-fixture", effort: req.effort,
     text: JSON.stringify({ body: "Synthetic first draft.", evidence: [{ start, end: start + quote.length, text: quote }] }),
-    receipt: { providerRequestId: "be05-d", inputTokens: 4, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } }));
+    receipt: { providerRequestId: "be05-d", inputTokens: 4, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } })));
   const response = await f.request(route, { ...f.intent, requestId: "be05-d-1" });
   assert.equal(response.status, 200);
   const draft = await response.json();
@@ -167,10 +168,10 @@ test("BE05 Scenario D: the assignment route serves an asynchronous refinement be
   t.mock.method(f.secret, "assignmentDraftReady", async () => true);
   const quote = "기말고사 안내", start = DETAIL_BODY.indexOf(quote);
   const bodies = ["Synthetic first draft.", "Synthetic refined draft."];
-  const generate = t.mock.method(f.secret, "generateAssignmentDraft", async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
+  const generate = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
     provider: "openai", model: "be05-fixture", effort: req.effort,
     text: JSON.stringify({ body: bodies[generate.mock.callCount()]!, evidence: [{ start, end: start + quote.length, text: quote }] }),
-    receipt: { providerRequestId: "be05-d", inputTokens: 4, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } }));
+    receipt: { providerRequestId: "be05-d", inputTokens: 4, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } })));
   const first = await (await f.request(route, { ...f.intent, requestId: "be05-d-first" })).json();
   assert.equal(first.body, bodies[0]);
 
