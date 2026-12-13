@@ -2,7 +2,7 @@
 
 The owner's main goal is one real-service journey. **Test:** `tests/web-option-c-e2e-chromium.mjs` (DP04.6), with the steps added in `tests/web-option-c-e2e-journey.mjs`.
 
-`node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs` runs the built option C app through `withStudentWeb(gateway)`: the real gateway Worker fetch, collector and digest services, and the authority DOs, all in process. Fakes sit only at the external boundaries: school verification, timetable capture and course pages (`studentCollectionFixture`), and the generation model on the student's secret DO. Every non-origin browser request is aborted, and the server's own `fetch` throws.
+`node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs` runs the built option C app through `withStudentWeb(gateway)`: the real gateway Worker fetch, collector and digest services, and the authority DOs, all in process. Fakes sit only at the external boundaries: school verification, timetable capture and course pages (`studentCollectionFixture`), and the generation model on the student's secret DO. The 복습 노트 draft goes one level further: the study Worker runs on the production `DOMAIN_MODEL` binding and the student's own key, and only the SSU gateway's HTTP (credits and chat completions) is faked (DP04.43). Every non-origin browser request is aborted, and the server's own `fetch` throws.
 
 **Status values:**
 - **works:** a `must` passes through the real routes.
@@ -29,7 +29,7 @@ U48.1's F4 checks (교재 p.4, 매핑 검토) and DP04.39's re-auth checks are n
 | 8 | Assignment draft: refine beside the first draft, never submitted | `/api/student/assignment-drafts/refine` (#1003) | works | #1037 fixed by DP04.5 (its must is in the journey file) |
 | 9 | Calendar: week and month, event applied from the notice body | `/api/student/calendar` | works | — |
 | 10 | Study draft: TF02 rating (아쉬워요 + reasons + purpose) | `/api/student/feedback` (rate) | works (new) | — |
-| 11 | Study draft: hold-to-confirm | `/api/student/study-drafts` (confirm) | works | — |
+| 11 | Study draft: built by the first collection round, reviewed and confirmed on a held key (each course's draft) | `/api/student/collect` → study Worker (`study-page-builder.build`, production `DOMAIN_MODEL`) on the student's own key; `/api/student/study-drafts` (list, confirm) | works (DP04.43: no seeded draft; only the SSU gateway HTTP behind the secret DO is faked) | — |
 | 12 | Course notes: create and read back | `/api/student/course-notes` | works (new) | — |
 | 13 | 과목: stored lectures | `/api/student/lectures` | works | Materials come from *collected* course materials by design (U46: U30 attachments through SK08.2 blocks), and in production they wait on the live school login (BA07.2/BA08). The F4 mapping runs in step 16 (U48.1) |
 | 14 | Recording: WAV upload with consent, transcription after cost consent (with the #972 final stitch), U40 attribution to the timetable meeting | `/api/student/recordings`, `/transcribe`, attribution | works (new) | Speech provider HTTP is the only fake; the student's own key, route, grant and meter are real |

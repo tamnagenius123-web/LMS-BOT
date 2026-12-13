@@ -33,6 +33,10 @@ import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
   classTimesHonestStep, classTimesTargets, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
+import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
+import { domainSessionCurrent } from "../workers/gateway/src/durable/domain-session.ts";
+import { BAZE_CHAT_URL } from "../packages/providers/src/baze.ts";
+import { BAZE_CREDITS_URL } from "../packages/providers/src/baze-credits.ts";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -61,7 +65,7 @@ const ITEMS = {
 /** The browser clock: Mon 2099-01-05 10:00 KST, the week of the synthetic notice's 1월 7일 (the school pages are dated 2099). */
 const NOW = new Date("2099-01-05T01:00:00Z");
 const COURSE_101 = courseKeyOf(COLLECTION_TERM, "SYN-101", "01");
-const STUDY_TITLE = "합성 자료구조 1주차 복습 초안";
+const STUDY_TITLE = "합성 자료구조 1주차 복습 초안", OTHER_STUDY_TITLE = "합성 운영체제 1주차 복습 초안";
 const LATER = { itemId: "notice-2", kind: "notice", title: "합성 공지: 다음 주 실습 자료", body: "합성 공지 본문입니다. 다음 주 실습 자료를 올렸어요.", modifiedAt: "2099-01-02T00:00:00Z" };
 
 // ---------- result bookkeeping ----------
@@ -84,7 +88,10 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   const fixture = studentCollectionFixture(), auditDb = nodeSqlitePort();
   fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
   // U48.1: the gateway runs the offline mapping through the real study worker over the same object store.
-  fixture.env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: fixture.objects, AUDIT: new ObjectAudit(fixture.objects) }) };
+  // DP04.43: its model is the production DOMAIN_MODEL binding (the gateway's domain-paid entry → the student's Secret DO),
+  // so a collection round builds the 복습 노트 draft for real; only the provider HTTP behind the Secret DO is faked.
+  fixture.env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: fixture.objects, AUDIT: new ObjectAudit(fixture.objects),
+    DOMAIN_MODEL: domainPaidGateway(fixture.env) }) };
   // DP04.39: the school refuses one known-wrong password, so a refused sign-in can be walked through the gate.
   const verify = fixture.env.LMS_VERIFY;
   fixture.env.LMS_VERIFY = { verify: (tenant, user, material) => material.password === "wrong-password"
@@ -153,18 +160,36 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     });
     return owner;
   };
-  /** One study-page draft for the owner, as the study builder stores it (the student confirms it; nothing publishes alone). */
-  const seedStudy = async owner => {
-    const ref = { tenantId: owner.tenantId, artifactId: `study-page/${COURSE_101}/2099-W02`, revisionId: "synthetic-study-1" };
-    await fixture.vault.putArtifact({ schemaVersion: "1", ...ref, courseKey: COURSE_101, weekKey: "2099-W02", kind: "StudyPageDraft", state: "draft",
-      observedAt: "2099-01-04T00:00:00Z", contentHash: ref.revisionId, inputRefs: [], evidenceRefs: [], provenance: { state: "derived", method: "fixture" },
-      producer: { pluginId: "study-page-builder", version: "1", runId: "fixture", release: "fixture" },
-      data: { courseKey: COURSE_101, weekKey: "2099-W02", title: STUDY_TITLE, overview: "합성 개요", units: [{ unitId: "u1", header: "합성 단원", cue: "",
-        body: [], summary: "합성 복습할 내용", readCheck: { prompt: "확인" }, selfTest: [], checkpoints: [], markers: [], sourceRefs: [] }],
-        sourceMap: [], integrity: { violations: [] } } });
-    await fixture.vault.commitHead(ref, null);
+  /** DP04.43: the student's own gateway key pays for the round's study build. The key is connected through the real
+   *  /api/student/ai-key route; the SSU gateway itself (credits and chat completions) is the only fake, answering each
+   *  study stage from the evidence it was sent. Returns the chat calls it served. */
+  const armStudy = async owner => {
+    const secret = fixture.env.USER_SECRET.get(fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
+    const chats = [];
+    // as the production Secret DO is built (user-secret-object.ts): the action's app session must still be current
+    secret.domainPorts = { sessionCurrent: domainSessionCurrent(fixture.env.USER_IDENTITY) };
+    secret.proposalTransport = async (url, init) => {
+      if (String(url) === BAZE_CREDITS_URL) return Response.json({ object: "credit_balance",
+        monthly_allocated: { quota: 10000, used: 0, remaining: 10000, renewal_date: "2099-02-01T00:00:00+09:00" }, total: { quota: 10000, used: 0, remaining: 10000 } });
+      assert.equal(String(url), BAZE_CHAT_URL, "the study build reaches only the gateway's chat completions");
+      const body = JSON.parse(String(init?.body)), payload = JSON.parse(body.messages[1].content);
+      chats.push(payload.stage);
+      const value = payload.stage === "outline" ? { units: [{ unitId: "u1", header: "합성 단원",
+          memberArtifactIds: payload.members.map(m => m.artifactId), expectedSelfTest: 0, expectedCheckpoints: 0 }] }
+        : payload.stage === "unit" ? { cue: "합성 단서", blocks: payload.sources.map(src => ({ kind: "body", text: "합성 복습 본문", locator: src.locator,
+            evidence: { artifactId: src.artifactId, revisionId: src.revisionId, anchor: { kind: "body" } } })),
+          summary: "합성 복습할 내용", readCheck: "확인", selfTest: [], checkpoints: [], markers: [] }
+        : { title: payload.courseKey === COURSE_101 ? STUDY_TITLE : OTHER_STUDY_TITLE, overview: "합성 개요" };
+      return Response.json({ id: "synthetic-study-" + chats.length, object: "chat.completion", model: body.model,
+        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(value) } }],
+        usage: { prompt_tokens: 120, completion_tokens: 60 } });
+    };
+    const sent = await page.evaluate(async key => (await fetch("/api/student/ai-key", { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) })).status, "baze-study-0000");
+    assert.equal(sent, 200, "the student's own key is connected through the gateway");
+    return chats;
   };
-  return { fixture, context, page, state, net, count, counts, blocked, errors, armDrafts, seedStudy, forward,
+  return { fixture, context, page, state, net, count, counts, blocked, errors, armDrafts, armStudy, forward,
     async close() { await context.close(); fixture.close(); auditDb.close(); } };
 }
 
@@ -208,8 +233,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     await snap(page, "verified");
     const owner = await s.armDrafts();
-    await s.seedStudy(owner);
-    const runtime = recordStudyRun(s.fixture, owner, "fixture");
+    const runtime = s.fixture.env.USER_RUNTIME.get(s.fixture.env.USER_RUNTIME.idFromName("gateway"));
+    const studyChats = await s.armStudy(owner);
 
     // first collection: only on the student's click
     await must("first collection: nothing collects until 수집 시작, then one collect request", async () => {
@@ -218,6 +243,20 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal((await r.json()).collection.result.status, "collected");
       assert.equal(s.count("POST /api/student/collect"), 1);
     });
+    // DP04.43: the 복습 노트 draft comes from this round (gateway → study Worker → the student's own key → provider), not a seed
+    const built = await must("first collection: the round builds each course's 복습 노트 draft through the study Worker", async () => {
+      const list = await page.evaluate(async () => (await fetch("/api/student/study-drafts", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "list", requestId: crypto.randomUUID() }) })).json());
+      const mine = list.drafts.find(d => d.courseKey === COURSE_101);
+      assert.ok(mine, "a draft for 합성 자료구조 exists after the round: " + JSON.stringify(list.drafts.map(d => d.courseKey)));
+      assert.equal(mine.state, "draft");
+      assert.match(mine.runId, /^study-round:/, "built by the collection round's study run");
+      assert.deepEqual([...new Set(studyChats)].sort(), ["final", "outline", "unit"], "outline, unit and final stages went to the provider");
+      assert.equal(s.blocked.length, 0, "nothing left the machine");
+      return mine;
+    });
+    // the settings steps start from a student without a connected key, as before
+    assert.equal(await page.evaluate(async () => (await fetch("/api/student/ai-key/disconnect", { method: "POST" })).status), 200);
 
     // 오늘
     await go(page, "today");
@@ -326,16 +365,29 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     // 복습 노트 draft
     await go(page, "notes");
     const study = page.locator(".lms-study-drafts");
-    await rateStudyDraft({ s, page, must, reply, snap, owner, runtime, title: STUDY_TITLE, runId: "fixture" });
-    await must("study draft: the stored draft is listed and confirms only on a held key", async () => {
-      await study.getByRole("heading", { name: STUDY_TITLE }).waitFor();
-      const hold = study.getByRole("button", { name: "길게 눌러 확정" });
+    await rateStudyDraft({ s, page, must, reply, snap, owner, runtime, title: STUDY_TITLE, runId: built?.runId ?? "missing" });
+    // DP04.43: each course's draft the round built is reviewed (its generated unit is on the card) and confirmed on a held key
+    const draftCard = title => study.locator("section").filter({ has: page.locator(":scope > h2", { hasText: title }) });
+    await must("study draft: the round's draft shows its generated unit and confirms only on a held key", async () => {
+      const mine = draftCard(STUDY_TITLE);
+      await mine.getByRole("heading", { name: STUDY_TITLE }).waitFor();
+      await mine.getByRole("heading", { name: "합성 단원" }).waitFor();
+      await mine.getByText("합성 복습할 내용", { exact: true }).waitFor();
+      const hold = mine.getByRole("button", { name: "길게 눌러 확정" });
       await hold.focus(); await page.keyboard.press("Space");
       assert.equal(s.count("POST /api/student/study-drafts") >= 1, true);
       const before = s.count("POST /api/student/study-drafts");
       await page.waitForTimeout(300); assert.equal(s.count("POST /api/student/study-drafts"), before, "a tap does not confirm");
       await page.keyboard.down("Space");
-      await study.getByText("확정됨 · 이 초안의 복습 노트를 저장했어요.").waitFor();
+      await mine.getByText("확정됨 · 이 초안의 복습 노트를 저장했어요.").waitFor();
+      await page.keyboard.up("Space");
+    });
+    await must("study draft: the other course's draft from the same round confirms the same way", async () => {
+      const other = draftCard(OTHER_STUDY_TITLE);
+      await other.getByRole("heading", { name: "합성 단원" }).waitFor();
+      await other.getByRole("button", { name: "길게 눌러 확정" }).focus();
+      await page.keyboard.down("Space");
+      await other.getByText("확정됨 · 이 초안의 복습 노트를 저장했어요.").waitFor();
       await page.keyboard.up("Space");
     });
     await snap(page, "notes");
