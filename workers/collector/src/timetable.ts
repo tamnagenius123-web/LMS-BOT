@@ -3,7 +3,7 @@ import { artifactRef, refKey } from "../../../packages/contracts/src/artifacts.j
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
-import { courseKeyOf, escapeTimetableKeyPart as escapeSeparator, normalizeCoursePart as clean } from "../../../packages/contracts/src/timetable.js";
+import { courseKeyOf, normalizeCoursePart as clean, timetableArtifactId } from "../../../packages/contracts/src/timetable.js";
 import type {
   CourseBinding, CourseBindingSet, CourseMappingRecord, Timetable, TimetableCourse, TimetableMeeting,
   TimetableReadInput, TimetableReadOutput, TimetableRecord, TimetableSyncInput, TimetableSyncOutput, Weekday,
@@ -98,9 +98,7 @@ export function bindCourses(tenantId: string, rawTerm: string, courses: readonly
       reason: "source is bound to more than one section", source, conflict: "shared-source" } : b);
 }
 
-// The user ID is an identity, not captured text: it is escaped, never trimmed.
-const artifactIdOf = (kind: "timetable" | "bindings", userId: string, term: string): string =>
-  `${kind}/${escapeSeparator(userId)}/${escapeSeparator(clean(term))}`;
+const artifactIdOf = timetableArtifactId;
 
 export class TimetableStore {
   constructor(private readonly vault: VaultStore, private readonly ports: TimetablePorts) {}

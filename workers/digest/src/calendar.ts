@@ -9,7 +9,7 @@ import type {
 } from "../../../packages/contracts/src/digest.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
-import type { Timetable, Weekday } from "../../../packages/contracts/src/timetable.js";
+import { meetingOccurrence, type Timetable } from "../../../packages/contracts/src/timetable.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
@@ -58,27 +58,12 @@ export interface CalendarDeps {
   now(): string; release: string;
 }
 
-const WEEKDAY_NAMES: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-// The Asia/Seoul weekday of a resolved calendar date (YYYY-MM-DD).
-function weekdayOf(date: string): Weekday {
-  const [y, m, d] = date.split("-").map(Number);
-  return WEEKDAY_NAMES[(new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay() + 6) % 7]!;
-}
-
 const ownerPrefix = (namespace: string) => `calendar-events/date-candidates/${namespace}/`;
 const eventKeyOf = (data: NoticeDateDigestData, candidateIndex: number): string =>
   `${data.courseKey}#${data.itemId}#${candidateIndex}`;
 
-function occurrenceFor(timetable: Timetable | null, courseKey: string,
-  date: string | null): CalendarOccurrence | null {
-  if (!timetable || date === null) return null;
-  const course = timetable.courses.find(c => c.courseKey === courseKey);
-  if (!course) return null;
-  const dayOfWeek = weekdayOf(date);
-  const meetings = course.meetings.filter(m => m.dayOfWeek === dayOfWeek)
-    .map(m => ({ periodText: m.periodText, room: m.room }));
-  return meetings.length ? { courseKey, date, dayOfWeek, meetings } : null;
-}
+const occurrenceFor = (timetable: Timetable | null, courseKey: string, date: string | null): CalendarOccurrence | null =>
+  timetable && date !== null ? meetingOccurrence(timetable, courseKey, date) : null;
 
 // Where a candidate's event sits. A period's deadline is its end, and
 // the candidate's time belongs to that end; an unresolved candidate
