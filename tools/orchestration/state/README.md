@@ -117,7 +117,9 @@ and MY04 move to new `claude / <lane> / generation 1 / ...` holders: a
 `transfer` event from the exact old owner string plus a claim-time
 `progress` heartbeat under the exact new owner string. FM04.1 and FM04.2
 get `release` events because their predecessors are not merged.
-DP04.1-DP04.6 are registered with claim-time heartbeats. Appended only;
+DP04.1-DP04.6 are registered with claim-time heartbeats, and SK03.3,
+RAG-05 and AR02 (made ready by this revision) are claimed with
+claim-time heartbeats. Appended only;
 `asOf` moves to the claim time.
 
 Known blind spots, stated plainly:
