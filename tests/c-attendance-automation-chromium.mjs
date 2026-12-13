@@ -12,7 +12,8 @@ const origin = "https://c-attendance.invalid";
 const A = "2026-2/TST1001/01", B = "2026-2/TST1002/01", OPAQUE = "test-opaque-course";
 const COURSES = [{ id: A, name: "테스트 과목 A", schedule: "월 1-2", room: null }, { id: B, name: "테스트 과목 B", schedule: null, room: null },
   { id: OPAQUE, name: "테스트 과목 C", schedule: null, room: null }];
-const NOW = new Date("2026-12-05T01:00:00Z"), END = "2026-12-31T23:59:59+09:00";
+// U87: the server writes UTC instants (toISOString); these cross KST midnight, so a UTC slice would show the day before
+const NOW = new Date("2026-12-05T01:00:00Z"), END = "2026-12-30T15:30:00Z"; // 12/31 00:30 KST
 const RUNTIME = "브라우저 런타임이 연결된 뒤에만";
 
 function api() {
@@ -23,7 +24,7 @@ function api() {
       optIn: optIns.get(c.id) ?? null, attempts: [] })) }];
     sent.push({ action: body.action, requestId: body.requestId });
     if (expireNext) { expireNext = false; return [401, { status: "sign_in_required" }]; }
-    const current = optIns.get(body.courseId) ?? null, at = "2026-12-05T10:00:00+09:00";
+    const current = optIns.get(body.courseId) ?? null, at = "2026-12-04T15:30:00Z"; // 12/05 00:30 KST
     if (body.action === "grant") {
       if (current && current.revokedAt === null) return [200, { optIn: current, changed: false }];
       const next = { courseKey: body.courseId, term: "2026-2", action: "online-attendance", version: (current?.version ?? 0) + 1,

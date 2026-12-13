@@ -3,6 +3,7 @@
 // 완료 (with the Google id the gateway recorded) · 실패 (with the reason). State is pane-local (live/workspace.ts is
 // the thin client); the pane sits in its own persistent host, so a settings repaint never wipes what is being typed.
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
+import { kstDate } from "../../core/kst.js";
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
   DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
@@ -105,7 +106,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
         : !list.items.length ? `<p class="t-cap muted set-why">${esc(empty)}</p>` : ok(list.items);
     const select = (name: string, label: string, options: [string, string][]) => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
       + `<select id="ws-${name}" name="${name}" required>${options.map(([v, l]) => `<option value="${esc(v)}"${values[name] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
-    const day = (iso: string | null) => iso ? iso.slice(0, 10) : "날짜 모름";
+    // U87: the KST calendar day of a mail or recording instant, not its UTC day
+    const day = (iso: string | null) => iso ? kstDate(iso) : "날짜 모름";
     switch (op) {
       case "driveUpload": {
         if (folders?.status === "ok" && !folders.items.length)
