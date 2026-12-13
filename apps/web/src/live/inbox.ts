@@ -46,10 +46,14 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${originalCount ? `${originalCount}건 확인 · ` : ""}전체 모름`
     : value.baseline ? `첫 수집 · ${originalCount}건` : `새 소식 ${originalCount}건`);
   const unknown = value.courses.filter(course => course.state === "unknown").length;
+  // DP04.8: a list read to the end with nothing in it says so, and never asks to open bodies that are not there.
+  const none = !originalCount && !incomplete;
   const notes = [retained ? "최근 수집 시도는 완료되지 않았어요. 이전에 저장된 회차의 목록이에요." : "",
-    value.baseline ? "첫 수집에 저장된 목록이에요. 이전 수집과의 비교는 아직 없어요."
+    none ? (value.baseline ? "첫 수집에 저장된 공지·과제가 없어요."
+      : retained ? "그 저장 회차에서 추가되거나 바뀐 공지·과제가 없어요." : "마지막 수집에서 추가되거나 바뀐 공지·과제가 없어요.")
+    : value.baseline ? "첫 수집에 저장된 목록이에요. 이전 수집과의 비교는 아직 없어요."
       : retained ? "그 저장 회차에서 추가되거나 바뀐 원문이에요." : "마지막 수집에서 추가되거나 바뀐 원문이에요.",
-    "제목으로 휴강·마감을 판정하지 않아요. 본문을 열어 확인해 주세요.",
+    none ? "" : "제목으로 휴강·마감을 판정하지 않아요. 본문을 열어 확인해 주세요.",
     unknown ? `${unknown}개 과목의 새 항목은 아직 모름이에요.` : "",
     value.cursor ? "아직 읽지 않은 목록이 남아 있어 전체 개수는 모름이에요." : "",
     read.moreError ? "다음 목록을 읽지 못했어요. 다시 더 보기를 눌러 주세요." : "",
