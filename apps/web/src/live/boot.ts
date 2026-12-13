@@ -13,7 +13,7 @@ import type { AppContext, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
-import { bindLiveVisibility, createLiveSource } from "./source.js";
+import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
 const FIRST_READ_WAIT_MS = 800;
@@ -33,6 +33,8 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).
   source.attach(connection, refresh);
   bindLiveVisibility(doc, source);
+  // DP04.5: offline keeps what was read and says so in every network-backed area; reconnecting reads once.
+  if (doc.defaultView) bindLiveConnectivity(doc.defaultView, source);
 
   const app = doc.querySelector<HTMLElement>("#app");
   if (app) app.textContent = "학생 계정 상태를 확인하고 있어요…";
