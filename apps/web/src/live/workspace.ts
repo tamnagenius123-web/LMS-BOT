@@ -8,6 +8,7 @@
 import {
   OPERATIONS, type WorkspaceOperationStatus, type WorkspaceProofStatusResponse,
 } from "../../../../packages/contracts/src/workspace-proof-status.js";
+import type { DriveFolderChoice, GmailThreadSummary, RecordingChoice } from "../../../../packages/contracts/src/workspace-pickers.js";
 
 export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse } | { status: "signed-out" | "unreadable" };
 export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "calendar-event";
@@ -103,3 +104,25 @@ export function workspaceNotice(hash: string): string {
   const result = /^#settings\/workspace-([a-z_]+)$/.exec(hash)?.[1];
   return result ? NOTICES[result] ?? "" : "";
 }
+
+// ---------- pickers (GET/POST /api/student/workspace/pick/*): the inputs a student chooses, never typed ids ----------
+export type { DriveFolderChoice, GmailThreadSummary, RecordingChoice };
+export type Picked<T> = { status: "ok"; items: T[] } | { status: "failed"; reason: string };
+
+async function pick<T>(path: string, key: string, method: "GET" | "POST", fetcher: typeof fetch): Promise<Picked<T>> {
+  try {
+    const response = await fetcher(`/api/student/workspace/pick/${path}`, { ...base, method,
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.ok && data.status === "ok" && Array.isArray(data[key])) return { status: "ok", items: data[key] as T[] };
+    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요." };
+    if (response.status === 502) return { status: "failed", reason: `Google이 목록 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
+    return { status: "failed", reason: "지금은 목록을 불러올 수 없어요." };
+  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+}
+/** Recent inbox threads: subject, date and sender name or domain only. */
+export const pickThreads = (fetcher: typeof fetch = fetch) => pick<GmailThreadSummary>("threads", "threads", "GET", fetcher);
+/** Folders this app created; `create` makes the app folder first when it does not exist yet. */
+export const pickFolders = (create = false, fetcher: typeof fetch = fetch) => pick<DriveFolderChoice>("folders", "folders", create ? "POST" : "GET", fetcher);
+/** The student's own stored recordings. */
+export const pickRecordings = (fetcher: typeof fetch = fetch) => pick<RecordingChoice>("recordings", "recordings", "GET", fetcher);

@@ -1,0 +1,1 @@
+2026-12-13 23:59 KST	Board revision 249 records LV01 (#1033) and GW06.2 (#924, #1007) merged and claims LV02 for the OR05 lane.	LV01 and GW06.2 merged with ci and policy green and their lanes reported the merge shas; LV02 became ready when LV01 merged (U39, U39.1 and OR05 already merged).	claude (orchestrator)	PRs #1033, #924, #1007; F3 design section 5 (#1021)

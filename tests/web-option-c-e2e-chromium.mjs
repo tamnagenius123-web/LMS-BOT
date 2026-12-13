@@ -26,6 +26,7 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
+import { rateStudyDraft, recordStudyRun, refineTarget, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -102,7 +103,7 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     if (net.offline) return route.abort("internetdisconnected");
     const key = request.method() + " " + url.pathname;
     counts.set(key, count(key) + 1);
-    const response = await app.fetch(new Request(url, { method: request.method(), headers: await request.allHeaders(), body: request.postData() }), fixture.env);
+    const response = await app.fetch(new Request(url, { method: request.method(), headers: await request.allHeaders(), body: request.postDataBuffer() ?? undefined }), fixture.env);
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
   });
   const page = await context.newPage();
@@ -180,7 +181,9 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(await panel.getByLabel("비밀번호").inputValue().catch(() => ""), "", "the password never stays in the form");
     });
     await snap(page, "verified");
-    await s.seedStudy(await s.armDrafts());
+    const owner = await s.armDrafts();
+    await s.seedStudy(owner);
+    const runtime = recordStudyRun(s.fixture, owner, "fixture");
 
     // first collection: only on the student's click
     await must("first collection: nothing collects until 수집 시작, then one collect request", async () => {
@@ -256,6 +259,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.doesNotMatch(await section.innerText(), /제출했|제출 완료/);
     });
     await snap(page, "draft");
+    await refineTarget({ target, dialog });
     await must("overlay: Esc closes 원문 보기", async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
@@ -283,6 +287,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     // 복습 노트 draft
     await go(page, "notes");
     const study = page.locator(".lms-study-drafts");
+    await rateStudyDraft({ s, page, must, reply, snap, owner, runtime, title: STUDY_TITLE, runId: "fixture" });
     await must("study draft: the stored draft is listed and confirms only on a held key", async () => {
       await study.getByRole("heading", { name: STUDY_TITLE }).waitFor();
       const hold = study.getByRole("button", { name: "길게 눌러 확정" });
@@ -320,6 +325,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.match(await visibleText(page), /사용량/);
     });
     await snap(page, "settings");
+    await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101 });
+    await textbookTarget({ target, page });
 
     // a later round: the school login expired
     s.state.expired = true;

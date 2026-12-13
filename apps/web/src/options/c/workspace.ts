@@ -5,8 +5,8 @@
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
-  disconnectWorkspace, listCollectedEvents, readWorkspace, runProof, workspaceNotice,
-  type CollectedEvent, type ProofKind, type WorkspaceRead,
+  disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
+  type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
 import { esc, statusTag } from "./kit.js";
 
@@ -40,33 +40,64 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   let ops = blank(), thread: { threadId: string; messages: Source[] } | null = null;
   let events: CollectedEvent[] | null | undefined, notice = o.live ? workspaceNotice(location.hash) : "";
   const values: Record<string, string> = {};
+  // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
+  let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
+  let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
+  const loadPickers = () => {
+    threads = folders = recordings = undefined;
+    void pickThreads(o.fetcher).then(r => { threads = r; render(); });
+    void pickFolders(false, o.fetcher).then(r => { folders = r; render(); });
+    void pickRecordings(o.fetcher).then(r => { recordings = r; render(); });
+  };
   const connected = () => typeof read === "object" && read.status === "ready"
     && read.value.operations.some(s => ["receipt", "no_receipt", "scope_not_granted", "reauth_required"].includes(s.reason));
   const configured = () => typeof read === "object" && read.status === "ready"
     && read.value.operations.some(s => s.reason !== "oauth_app_not_configured");
   const revoked = () => typeof read === "object" && read.status === "ready" && read.value.operations.every(s => s.status === "revoked");
 
-  const field = (name: string, label: string, attrs = "") => `<label class="ws-f"><span>${esc(label)}</span>`
-    + `<input name="${name}" value="${esc(values[name] ?? "")}" autocomplete="off" spellcheck="false" ${attrs}></label>`;
+  // labels name their control by id (not by wrapping), so a select's accessible name is its label, not its option text
+  const field = (name: string, label: string, attrs = "") => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
+    + `<input id="ws-${name}" name="${name}" value="${esc(values[name] ?? "")}" autocomplete="off" spellcheck="false" ${attrs}></div>`;
   function inputs(op: WorkspaceOperation): string {
     const run = (label: string) => `<button class="btn btn-xs" type="submit"${ops[op].phase === "running" ? " disabled" : ""}>${esc(label)}</button>`;
     const form = (body: string) => `<form class="ws-form" data-ws-form="${op}">${body}</form>`;
+    const listed = <T,>(list: Picked<T> | undefined, empty: string, ok: (items: T[]) => string) =>
+      list === undefined ? '<p class="t-cap muted set-why">목록을 불러오는 중이에요.</p>'
+        : list.status === "failed" ? `<p class="t-cap muted set-why">${esc(list.reason)}</p>`
+        : !list.items.length ? `<p class="t-cap muted set-why">${esc(empty)}</p>` : ok(list.items);
+    const select = (name: string, label: string, options: [string, string][]) => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
+      + `<select id="ws-${name}" name="${name}" required>${options.map(([v, l]) => `<option value="${esc(v)}"${values[name] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
+    const day = (iso: string | null) => iso ? iso.slice(0, 10) : "날짜 모름";
     switch (op) {
-      case "driveUpload": return form(field("folderId", "Drive 폴더 ID", 'required pattern="[A-Za-z0-9_-]{1,128}"')
-        + field("revisionId", "녹음 리비전 (64자)", 'required pattern="[0-9a-f]{64}"') + run("Drive에 올리기"));
-      case "gmailRead": return form(field("threadId", "Gmail 스레드 ID", 'required pattern="[A-Za-z0-9_-]{1,128}"') + run("이 스레드 읽기"));
+      case "driveUpload": {
+        if (folders?.status === "ok" && !folders.items.length)
+          return '<p class="t-cap muted set-why">이 앱이 만든 Drive 폴더가 아직 없어요.</p><button class="btn btn-ghost btn-xs" type="button" data-ws-act="create-folder">앱 폴더 만들기</button>';
+        if (folders?.status !== "ok") return listed(folders, "", () => "");
+        const folderList = folders.items;
+        return listed(recordings, "저장된 녹음이 아직 없어요.", items => form(
+          select("folderId", "Drive 폴더 (이 앱이 만든 폴더만)", folderList.map(f => [f.folderId, f.name]))
+          + select("revisionId", "녹음", items.map(r => [r.revisionId, `${day(r.recordedAt)}${r.seconds ? ` · ${Math.round(r.seconds)}초` : ""} · ${r.revisionId.slice(0, 8)}`]))
+          + run("Drive에 올리기")));
+      }
+      case "gmailRead": return listed(threads, "받은편지함에 스레드가 없어요.", items => form(select("threadId", "Gmail 스레드 (제목 · 날짜 · 보낸 사람만 보여요)",
+        items.map(t => [t.threadId, `${day(t.date)} · ${t.sender || "보낸 사람 모름"} · ${t.subject || "(제목 없음)"}`])) + run("이 스레드 읽기")))
+        + '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="reload-threads">목록 새로고침</button>';
       case "professorDraft":
         if (!thread) return '<p class="t-cap muted set-why">먼저 스레드를 읽으면 그 메일을 근거로 초안을 만들 수 있어요.</p>';
         return form(field("to", "받는 사람", 'type="email" required') + field("subject", "제목", 'required maxlength="200"')
-          + `<label class="ws-f"><span>본문</span><textarea name="body" rows="4" required maxlength="20000">${esc(values.body ?? "")}</textarea></label>`
+          + `<div class="ws-f"><label for="ws-body">본문</label><textarea id="ws-body" name="body" rows="4" required maxlength="20000">${esc(values.body ?? "")}</textarea></div>`
           + `<p class="t-cap muted set-why">근거: 읽은 메일 ${thread.messages.length}통 · 초안만 만들고 보내지 않아요.</p>` + run("초안 만들기"));
-      case "calendarCreate":
+      case "calendarCreate": {
         if (events === undefined) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오는 중이에요.</p>';
         if (events === null) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오지 못했어요.</p>';
         if (!events.length) return '<p class="t-cap muted set-why">아직 수집된 일정이 없어요.</p>';
-        return form(`<label class="ws-f"><span>일정</span><select name="eventKey">${events.map(e =>
-          `<option value="${esc(e.eventKey)}"${values.eventKey === e.eventKey ? " selected" : ""}>${esc(e.label)}</option>`).join("")}</select></label>`
-          + run("Google 캘린더에 넣기"));
+        const chosen = events.find(e => e.eventKey === values.eventKey) ?? events[0]!;
+        // the exact event is shown before the write, and the student confirms it explicitly
+        return form(select("eventKey", "수집된 일정", events.map(e => [e.eventKey, e.label]))
+          + `<p class="t-cap set-why ws-preview">넣을 일정 · ${esc(chosen.label)}</p>`
+          + `<label class="ws-check"><input type="checkbox" name="confirm" value="yes" required${confirmed ? " checked" : ""}> 이 일정을 내 Google 캘린더에 넣는 것을 확인했어요</label>`
+          + run("확인하고 캘린더에 넣기"));
+      }
     }
   }
   const tag = (p: Phase) => p === "done" ? statusTag("ok", "완료") : p === "running" ? statusTag("run", "실행 중")
@@ -113,6 +144,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       return [s.operation, prev.phase === "failed" && server.phase !== "done" ? prev : server];
     })) as Record<WorkspaceOperation, Op> : blank();
     if (connected() && events === undefined) void listCollectedEvents(o.fetcher).then(list => { events = list; render(); });
+    if (connected() && threads === undefined && folders === undefined && recordings === undefined) loadPickers();
+    if (!connected()) threads = folders = recordings = undefined;
     render();
   }
 
@@ -127,6 +160,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       : op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
         citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) }
       : { eventKey: data.eventKey };
+    if (op === "calendarCreate") confirmed = false;
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
@@ -140,10 +174,18 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       void refresh();
     });
   });
+  host.addEventListener("change", e => {
+    const t = e.target;
+    if (t instanceof HTMLSelectElement && t.name) { values[t.name] = t.value; if (t.name === "eventKey") { confirmed = false; render(); } }
+    if (t instanceof HTMLInputElement && t.name === "confirm") confirmed = t.checked;
+  });
   host.addEventListener("click", e => {
-    const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("[data-ws-act=disconnect]") : null;
+    const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("[data-ws-act]") : null;
     if (!b) return;
-    b.disabled = true; thread = null;
+    b.disabled = true;
+    if (b.dataset.wsAct === "reload-threads") { threads = undefined; render(); void pickThreads(o.fetcher).then(r => { threads = r; render(); }); return; }
+    if (b.dataset.wsAct === "create-folder") { void pickFolders(true, o.fetcher).then(r => { folders = r; render(); }); return; }
+    thread = null;
     void disconnectWorkspace(o.fetcher).then(() => refresh());
   });
   render();

@@ -208,5 +208,14 @@ export class BrowserDriver {
     return done.success ? { ok: true, op } : refuse("backend_failed", `agent-browser ${op} failed`);
   }
 
+  /** Trusted runtime work (BA06 auth-state export/import), never a model operation: it runs in the same one-effect-at-a-time
+   *  queue and consumes the current observation, because state load or save may navigate. The next action needs a fresh observe. */
+  exclusive<T>(work: (run: AgentBrowserRunner) => Promise<T>): Promise<T> {
+    const next = this.queue.then(() => { this.current = null; return work(this.run); },
+      () => { this.current = null; return work(this.run); });
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
   async close(): Promise<void> { this.current = null; await this.run(["close"]).catch(() => undefined); }
 }

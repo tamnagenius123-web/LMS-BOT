@@ -68,6 +68,7 @@ export class UserSecretAuthority {
   workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
   workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
+  workspacePick(...args: Parameters<WorkspaceAuthority["workspacePick"]>) { return this.workspace.workspacePick(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -225,7 +226,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
   | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
-  | "workspaceUploadRecording" | "workspaceCreateEvent">;
+  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };
