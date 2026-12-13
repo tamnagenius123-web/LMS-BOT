@@ -132,7 +132,7 @@ async function handleStudentWorkspaceProof(request: Request, env: StudentWorkspa
 type Navigation = "connected" | "denied" | "refused" | "failed" | "unavailable" | "sign_in_required" | "forbidden";
 const navigate = (url: URL, location: string) => new Response(null, { status: 303,
   headers: { location: new URL(location, url).toString(), "cache-control": "no-store", "referrer-policy": "no-referrer" } });
-const back = (url: URL, result: Navigation) => navigate(url, "/#workspace-" + result);
+const back = (url: URL, result: Navigation) => navigate(url, "/#settings/workspace-" + result);
 
 async function owner(request: Request, env: StudentWorkspaceEnv) {
   const token = sessionCookie(request), sessions = authorityBrowserEnv(env).APP_SESSIONS;
