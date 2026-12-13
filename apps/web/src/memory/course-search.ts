@@ -51,6 +51,21 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   panel.append(savedPanel, form, status, list, pages);
   const detail = mountSourceDetail(panel, fetcher, invalidateSelection);
   section.append(panel);
+  type SavedCitation = { evidence: z.infer<typeof ref>; quote: string; stale: boolean };
+  /** Each saved quote opens its pinned original at the exact cited span; a stale one keeps its marker. */
+  function appendCitations(target: HTMLElement, citations: readonly SavedCitation[], pin: z.infer<typeof selection>) {
+    for (const line of citations) {
+      const go = el("button", "인용 원문 열기");
+      go.type = "button";
+      go.addEventListener("click", () => {
+        if (selected !== pin || doc.hidden) return;
+        void detail.open({ ...pin, source: { artifactId: line.evidence.artifactId, revisionId: line.evidence.revisionId } }, go,
+          { start: line.evidence.anchor.start, end: line.evidence.anchor.end, quote: line.quote });
+      });
+      target.append(el("blockquote", line.quote), go);
+      if (line.stale) target.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
+    }
+  }
 
   let selected: z.infer<typeof selection> | null = null;
   let pending: AbortController | null = null;
@@ -153,10 +168,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
                 line.quote.length !== line.evidence.anchor.end - line.evidence.anchor.start)) {
               invalidateSelection(409); return;
             }
-            for (const line of result.note.citations) {
-              quote.append(el("blockquote", line.quote));
-              if (line.stale) quote.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
-            }
+            appendCitations(quote, result.note.citations, pin);
           } catch { if (current()) quote.textContent = "저장한 인용을 읽을 수 없어요."; }
           finally { if (current()) open.disabled = false; }
         });
@@ -225,10 +237,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
             cited.evidence.anchor.end !== anchor.end || cited.quote.length !== anchor.end - anchor.start) {
           invalidateSelection(409); return;
         }
-        for (const line of result.note.citations) {
-          excerpt.append(el("blockquote", line.quote));
-          if (line.stale) excerpt.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
-        }
+        appendCitations(excerpt, result.note.citations, pin);
       } catch { if (current()) message.textContent = "저장한 인용을 읽을 수 없어요."; }
       finally { if (current()) open.disabled = false; }
     });
