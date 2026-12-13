@@ -6,6 +6,7 @@
 import { courseDateDays } from "../../live/course-dates.js";
 import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
+import { afterOverlayPops, overlayClosed, overlayOpened } from "./back.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
@@ -338,10 +339,11 @@ export function initCalendar(app: AppC): ViewMod {
       anim($("#c-cal-body"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { dur: 280 });
     });
   }
-  function goMode(k: Mode) { saveMode(k); ctx.go("calendar", k); }
+  function goMode(k: Mode) { saveMode(k); closePop(false); afterOverlayPops(() => ctx.go("calendar", k)); }
   function bindBody() { if (mode === "plan") bindPlan(); if (mode === "month") syncAgenda(); }
-  let popFrom: HTMLElement | null = null;
-  function closePop(refocus: boolean) {
+  let popFrom: HTMLElement | null = null, popEntry = 0; // the popover's history entry (back.ts): Back closes it
+  function closePop(refocus: boolean, fromHistory = false) {
+    const entry = popEntry; popEntry = 0; if (entry && !fromHistory) overlayClosed(entry);
     const had = $$(".ev-pop").length > 0, from = popFrom; popFrom = null;
     $$(".ev-pop").forEach(p => p.remove());
     if (!had || !refocus || !from) return;
@@ -362,6 +364,7 @@ export function initCalendar(app: AppC): ViewMod {
       <div class="acts">${e.state === "unknown" ? '<button class="btn btn-sm" type="button" data-tk>로그인 이어받기</button>' : ""}${item && !item.placed ? `<button class="btn btn-ghost btn-sm" type="button" data-toboard="${esc(item.item.id)}">보드에 올리기</button>` : ""}${e.state === "study" ? '<button class="btn btn-ghost btn-sm" type="button" data-mode-go="plan">플랜에서 보기</button>' : ""}</div>`;
     p.style.left = Math.min(r.right - hr.left + 8, hr.width - 340) + "px"; p.style.top = r.top - hr.top + "px";
     host.style.position = "relative"; host.append(p);
+    if (!popEntry) popEntry = overlayOpened(() => closePop(true, true)); // one entry however many events are opened in turn
     // a dialog the keyboard opened takes focus; Esc hands it back to the event (popFrom)
     popFrom = ev; p.tabIndex = -1; p.focus({ preventScroll: true });
     anim(p, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { dur: 200, ease: E.sheet });
@@ -380,7 +383,7 @@ export function initCalendar(app: AppC): ViewMod {
     const dop = closest(e, "[data-day-open]"); if (dop) { dayPick = Number(dop.dataset.dayOpen); if (mode === "day") render(); else goMode("day"); return; }
     const dst = closest(e, "[data-day-step]"); if (dst) { dayPick = Math.max(0, Math.min(6, dayIdx(m()) + Number(dst.dataset.dayStep))); render(); ($<HTMLElement>(`[data-day-step="${dst.dataset.dayStep}"]:not([disabled])`) ?? $<HTMLElement>("[data-day-step]:not([disabled])"))?.focus(); return; }
     const mc = closest(e, "#c-mo .mo-c"); if (mc) { pickMonth(mc.dataset.iso ?? "", true); return; }
-    const mg = closest(e, "[data-mode-go]"); if (mg) { ctx.go("calendar", "plan"); return; }
+    const mg = closest(e, "[data-mode-go]"); if (mg) { closePop(false); afterOverlayPops(() => ctx.go("calendar", "plan")); return; }
     const f = closest(e, "[data-f]");
     if (f) { const id = f.dataset.f ?? ""; if (filters.has(id)) filters.delete(id); else filters.add(id); if (!filters.size) filters.add(id); render(); return; }
     const pk = closest(e, "[data-pick]"); if (pk) { confirmCand(pk.dataset.pick ?? "", pk.dataset.day ? Number(pk.dataset.day) : null, pk.dataset.label ?? ""); return; }
@@ -397,12 +400,12 @@ export function initCalendar(app: AppC): ViewMod {
     if (tb) {
       const t = m().board.tray.find(x => x.item.id === tb.dataset.toboard); if (!t) return;
       const x = t.item, inv = ctx.actions.board.apply({ op: "add-item", item: { id: "c-" + x.id, type: "card", x: 64, y: Math.max(0, ...m().board.items.map(i => i.y)) + 240, kind: x.kind, courseId: x.courseId, title: x.title, body: x.summary, sourceId: x.source.id, sourceLabel: "원문 · " + x.source.label, timecode: x.source.timecode, from: x.id, by: "student" } });
-      $$(".ev-pop").forEach(p => p.remove());
+      closePop(false);
       app.toast(`보드 ‘${m().board.title}’에 올렸어요 · 원문 유지`, { undo: inv ? () => ctx.actions.board.apply(inv) : undefined });
       return;
     }
     const ev = closest(e, ".event[data-ev]"); if (ev) { pop(ev); return; }
-    if (!closest(e, ".ev-pop")) $$(".ev-pop").forEach(p => p.remove());
+    if (!closest(e, ".ev-pop")) closePop(false);
   });
   sec.addEventListener("keydown", e => {
     const tab = closest(e, '#c-cal-seg [role="tab"]');
@@ -458,7 +461,7 @@ export function initCalendar(app: AppC): ViewMod {
     };
     addEventListener("pointermove", mv); addEventListener("pointerup", up);
   });
-  life.on(document, "pointerdown", e => { if (!(e.target as Element).closest?.(".ev-pop, .event")) $$(".ev-pop").forEach(p => p.remove()); });
+  life.on(document, "pointerdown", e => { if (!(e.target as Element).closest?.(".ev-pop, .event")) closePop(false); });
   let lastW = innerWidth;
   life.on(window, "resize", () => { if (app.view === "calendar" && (innerWidth <= 760) !== (lastW <= 760)) render(); lastW = innerWidth; });
 
