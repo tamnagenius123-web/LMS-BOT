@@ -113,7 +113,7 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
 
 /** The recording → textbook mapping waits on the owner decision about student-uploaded materials. */
 export async function textbookTarget({ target, page }) {
-  await target("U46–U48", "recording: a lecture transcript maps 1:1 to its textbook pages (F4). Gaps: no student route supplies textbook material (mapping runs come from workers/study offline-mapping over vault material anchors); the live 복습 노트 has no 매핑 검토 entry (notes.ts renders it only on the preview study model)", async () => {
+  await target("U48.1", "recording: a lecture transcript maps 1:1 to its textbook pages (F4). Gaps: nothing invokes the study worker's offlineMappingAction when an attributed recording's transcript lands; the live 복습 노트 (live/study-view.ts) has no 교재 위치 · 오프라인 매핑 block, so 매핑 검토 is unreachable", async () => {
     assert.match(await page.locator("body").innerText(), /교재 (쪽|페이지)/, "no transcript ↔ textbook mapping is shown");
   });
 }
