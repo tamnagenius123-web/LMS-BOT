@@ -6,7 +6,8 @@
 // headers it sends. Behind it, a synthetic gateway answers with check-scenarios.mjs's "full" live state (verified
 // account, collected round, inbox, calendar, study draft, lecture), plus recording availability and a study deck.
 // At 1440 and 390 the page walks every option C view, the command palette, the connections dialog, the onboarding
-// stage, a live microphone recording start (Chromium's fake device), the sandboxed slide preview and an option switch.
+// stage, a live microphone recording start (Chromium's fake device), the sandboxed slide preview, and a switch to options
+// a, b and d (each runs from its inert payload on first choice) and back.
 // Every securitypolicyviolation event and every CSP console report is counted, and the walk must produce none.
 // Then two attacks must be blocked and reported: an inserted inline script (it must not run) and a fetch to another
 // origin (it must never reach the network). Without the policy both attacks succeed, so this script fails.
@@ -131,7 +132,12 @@ try {
       await page.locator(`.lms-switcher__opt[data-option='${option}']`).click(); await settle();
       await page.waitForFunction(o => document.documentElement.dataset.option === o, option);
     };
-    await choose("b"); await shot("option-b"); await choose("c");
+    // options a, b and d ship as inert payloads that run on first choice (DP04.18 2a): each must run under the policy
+    for (const option of ["a", "b", "d"]) {
+      await choose(option); await shot("option-" + option);
+      check(`${width}: option ${option} ran from its payload`, await page.evaluate(o => !!document.querySelector(`script[data-lms-option-loaded="${o}"]`), option));
+    }
+    await choose("c");
 
     const walked = await violations();
     check(`${width}: the whole walk raised no securitypolicyviolation`, walked.length === 0, JSON.stringify(walked.slice(0, 3)));
