@@ -27,14 +27,17 @@ const FAILED: Record<"server" | "timeout" | "offline" | "invalid", string> = {
   offline: "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요.",
 };
 
+const PICK: PaletteSearchRow = { kind: "pick-notebook", lb: "노트북 고르기", sub: "설정 · 내 기억 · 노트북 자료 선택", disabled: false };
+
 export function paletteSearchView(state: PaletteSearchState): PaletteSearchView {
   const search: PaletteSearchRow = { kind: "search", lb: `${quoted(state.query)} 공지·과제에서 찾기`, disabled: false };
-  if (state.phase === "no-notebook") return { status: "노트북을 먼저 고르면 내 공지·과제에서 찾을 수 있어요.",
-    rows: [{ kind: "pick-notebook", lb: "노트북 고르기", sub: "설정 · 내 기억 · 노트북 자료 선택", disabled: false }] };
+  if (state.phase === "no-notebook") return { status: "노트북을 먼저 고르면 내 공지·과제에서 찾을 수 있어요.", rows: [PICK] };
   if (state.phase === "idle") return { status: "", rows: [search] };
   if (state.phase === "searching") return { status: "내 공지·과제에서 찾는 중…", rows: [{ ...search, disabled: true }] };
   const o = state.outcome;
-  if (o.kind === "denied") return { status: REFUSED[o.status], rows: [] };
+  // 404/409: the pinned selection is gone or moved on, so the way back to 설정 is offered; 401/403 are account matters.
+  if (o.kind === "denied") return { status: REFUSED[o.status], rows: o.status === 404 || o.status === 409
+    ? [{ ...PICK, lb: "노트북 다시 고르기" }] : [] };
   if (o.kind === "failed") return { status: FAILED[o.cause], rows: [search] };
   // The mode is the one the server says it used; the palette never asks for dense, so this is normally 단어 검색.
   const method = o.mode === "dense" ? "의미 검색" : "단어 검색";

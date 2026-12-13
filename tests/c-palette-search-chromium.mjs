@@ -30,7 +30,11 @@ const TITLES = { n1: "[공지] 중간고사 범위 안내", a2: "[과제] 과제
 const lexicalReply = () => [200, { mode: "lexical", matches: ["n1", "a2"].map(id => ({ ref: ref(id), title: TITLES[id], excerpt: BODIES[id] })),
   pagination: { page: 0, pageCount: 1 } }];
 let searchReply = lexicalReply;
-let askReply = () => [200, { status: "passages_only", reason: "no_route", passages: [{ evidence: ref("n1"), quote: BODIES.n1.slice(0, 14) }] }];
+const cited = id => ({ evidence: ref(id), quote: BODIES[id].slice(0, 14), stale: false });
+const fallbackReply = () => [200, { status: "passages_only", reason: "no_route", passages: [cited("n1")] }];
+const generatedReply = () => [200, { status: "generated", passages: [cited("n1"), cited("a2")], answer: { dropped: 0, model: "test-model",
+  sentences: [{ text: "중간고사는 3주차부터 7주차까지예요.", citations: [cited("n1")] }, { text: "과제 2는 10주차 일요일까지예요.", citations: [cited("a2")] }] } }];
+let askReply = fallbackReply;
 
 function answer(method, path, body) {
   if (path === "/api/student/notebooks") {
@@ -67,7 +71,9 @@ const palette = async (p, q) => {
   await p.locator("#c-cmdk-q").fill(q);
   await p.waitForTimeout(150);
 };
-const listText = p => p.locator("#c-cmdk-list").innerText();
+// The status line is the palette's one persistent live region, outside the listbox (a listbox owns options only).
+const listText = p => p.evaluate(() => ["#c-cmdk-status", "#c-cmdk-list"].map(s => document.querySelector(s)?.innerText ?? "").join("\n"));
+const outText = p => p.evaluate(() => document.querySelector("#c-cmdk-out")?.innerText ?? "");
 // The palette's own loading sentences, on top of DP04.8's: each must clear once the request answers or times out.
 const BUSY = new RegExp(LOADING.source + "|찾는 중");
 const settle = async p => { for (let i = 0; i < 80 && BUSY.test(await p.locator("#c-cmdk").innerText()); i++) await p.waitForTimeout(200); };
@@ -110,17 +116,31 @@ for (const width of [1440, 390]) {
     await p.keyboard.press("Escape"); await p.waitForTimeout(300);
     check(`esc-from-source-${width}`, await p.locator("#c-cmdk").isHidden());
 
-    await palette(p, "범위");
-    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
-    await p.getByRole("option", { name: /인용 답변/ }).click(); await settle(p);
-    const asked = await p.locator("#c-cmdk").innerText();
-    check(`ask-fallback-${width}`, /AI 경로|답변을 만들 수 없|원문/.test(asked) && asked.includes(BODIES.n1.slice(0, 14)), asked);
-
+    for (const [kind, reply] of [["fallback", fallbackReply], ["generated", generatedReply]]) {
+      askReply = reply;
+      await palette(p, "범위");
+      await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+      await p.getByRole("option", { name: /인용 답변/ }).click(); await settle(p);
+      const asked = await outText(p);
+      if (kind === "fallback") check(`ask-fallback-${width}`, asked.includes("답변을 생성할 모델 연결이 없어요.") && asked.includes(BODIES.n1.slice(0, 14)), asked);
+      else check(`ask-generated-${width}`, asked.includes("중간고사는 3주차부터 7주차까지예요.") && !/가져오지 못했어요/.test(asked), asked);
+      const opener = kind === "fallback" ? p.getByRole("button", { name: "인용 원문 열기" }) : p.getByRole("button", { name: "근거 2 원문 열기" });
+      if (await opener.count() < 1) { check(`ask-${kind}-source-${width}`, false, "no citation button: " + asked); await p.keyboard.press("Escape"); continue; }
+      await opener.first().click(); await p.waitForTimeout(400);
+      const want = kind === "fallback" ? BODIES.n1 : BODIES.a2;
+      check(`ask-${kind}-source-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(want));
+      await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+    }
+    askReply = fallbackReply;
     searchReply = () => [200, { mode: "lexical", matches: [{ ref: ref("n1"), title: TITLES.n1, excerpt: BODIES.n1 }],
       pagination: { page: 0, pageCount: 3, requiresSelectionNarrowing: true } }];
     await p.keyboard.press("Escape"); await palette(p, "범위");
     await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
     check(`narrow-${width}`, /노트북 선택 자료를 나눠/.test(await listText(p)));
+    check(`status-outside-listbox-${width}`, await p.evaluate(() => {
+      const s = document.querySelector("#c-cmdk-status"), l = document.querySelector("#c-cmdk-list");
+      return !!s && s.getAttribute("role") === "status" && !l?.contains(s) && /나눠/.test(s.textContent ?? "");
+    }));
 
     for (const mode of ["401", "403", "409", "503", "timeout", "offline"]) {
       net.fail(["/api/student/course-search"], mode);
@@ -130,6 +150,7 @@ for (const width of [1440, 390]) {
       await row.click(); await settle(p);
       const body = await p.evaluate(() => document.body.innerText), list = await listText(p);
       check(`fail-${mode}-${width}`, /로그인|권한|선택이 바뀌었어요|가져오지 못했어요|응답이 늦어|오프라인/.test(list) && !BUSY.test(list) && !leaked(body), list);
+      if (mode === "409") check(`repick-409-${width}`, await p.getByRole("option", { name: /노트북 다시 고르기/ }).count() === 1, list);
       net.heal();
     }
   } finally { await context.close(); }

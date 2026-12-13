@@ -162,6 +162,7 @@ export function initOverlays(app: AppC) {
     const scrim = must("#c-cmdk"); scrim.hidden = false; scrim.inert = false;
     scrim.innerHTML = `<div class="cmdk" role="dialog" aria-modal="true" aria-label="찾기 · 실행 · 묻기">
       <div class="cmdk-in">${I.search}<input id="c-cmdk-q" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="찾기 · 실행 · 묻기" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
+      <p class="cmdk-status" id="c-cmdk-status" role="status"></p>
       <div class="cmdk-list" id="c-cmdk-list" role="listbox" aria-label="결과"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
       <div class="cmdk-out" id="c-cmdk-out" aria-live="polite"></div><div class="cmdk-detail" id="c-cmdk-detail"></div>
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
@@ -184,9 +185,8 @@ export function initOverlays(app: AppC) {
   }
   function renderRows(animate: boolean) {
     const list = $("#c-cmdk-list"), inp = $<HTMLInputElement>("#c-cmdk-q"); if (!list || !inp) return;
-    const q = inp.value.trim(), live0 = m().source === "live", all = [...(live0 && q ? searchRows(q) : []), ...rows()];
+    const q = inp.value.trim(), live = m().source === "live", all = [...(live && q ? searchRows(q) : []), ...rows()];
     const before = new Map($$(".cmdk-row", list).map(r => [r.dataset.lb ?? "", r.getBoundingClientRect()]));
-    const live = m().source === "live";
     filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || r.keep || (r.agent && !live) || (r.lb + (r.sub ?? "")).includes(q));
     // preview: a free question becomes the first agent row; the tidy row only shows without a query. Live has no
     // free-question path, so its ask rows filter like any other row and keep their own labels.
@@ -197,8 +197,10 @@ export function initOverlays(app: AppC) {
       out += `<button class="cmdk-row${r.disabled ? " off" : ""}" role="option" id="c-cmdk-o${k}" tabindex="-1" data-k="${k}" data-lb="${esc(r.lb)}" type="button"${r.disabled ? ' aria-disabled="true"' : ""}><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k && !r.disabled ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
       if (r.agent && k === filtered.findIndex(x => x.agent) && m().source !== "live") out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
     });
-    const said = live && q ? paletteSearchView(searchState(q)).status : "";
-    list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + (said ? `<p class="cmdk-status" role="status">${esc(said)}</p>` : "") + out;
+    // one persistent live region outside the listbox (a listbox owns options only); text set only when it changes
+    const said = live && q ? paletteSearchView(searchState(q)).status : "", line = $("#c-cmdk-status");
+    if (line && line.textContent !== said) line.textContent = said;
+    list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
     $$(".cmdk-row", list).forEach(b => {
       b.addEventListener("pointermove", () => setSel(Number(b.dataset.k)));
       b.addEventListener("mousedown", e => e.preventDefault()); // combobox: pressing an option keeps focus on the input

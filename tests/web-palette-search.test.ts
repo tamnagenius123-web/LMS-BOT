@@ -78,4 +78,8 @@ test("the palette states are honest Korean, name the mode actually used and neve
     assert.doesNotMatch(JSON.stringify(view), /LEAK-|sk_test|tenant-/);
     assert.ok(view.rows.every(r => r.kind !== "hit"), "no results row for a refusal or failure");
   }
+  // A notebook selection the server no longer accepts (404/409) offers the way back to 설정, not a dead end.
+  for (const status of [404, 409] as const)
+    assert.deepEqual(paletteSearchView({ phase: "done", query: "범위", outcome: { kind: "denied", status } }).rows.map(r => [r.kind, r.lb]),
+      [["pick-notebook", "노트북 다시 고르기"]]);
 });
