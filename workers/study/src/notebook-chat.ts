@@ -4,7 +4,7 @@ import type { NotebookOwner, NotebookSourceSetRepository } from "../../../packag
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 
-type NotebookSources = Pick<NotebookSourceSetRepository, "readSourceSetRevision" | "retrieveSelected">;
+export type NotebookSources = Pick<NotebookSourceSetRepository, "readSourceSetRevision" | "retrieveSelected">;
 type Citation = { evidence: EvidenceRef; quote: string };
 export interface NotebookAnswerInput {
   tenantId: string;
@@ -12,7 +12,7 @@ export interface NotebookAnswerInput {
   sourceSetRevisionId: string;
   citations: readonly Citation[];
 }
-type GroundedCitation = Citation & { stale: boolean };
+export type GroundedCitation = Citation & { stale: boolean };
 type Unavailable = { status: "unavailable" };
 type GroundedAnswer = { status: "grounded"; citations: readonly GroundedCitation[] };
 type PreparedNote = {
@@ -66,7 +66,7 @@ function canonicalEvidence(ref: EvidenceRef): EvidenceRef {
   return { ...artifactRef(ref), anchor };
 }
 
-type NotebookPin = Omit<NotebookAnswerInput, "citations">;
+export type NotebookPin = Omit<NotebookAnswerInput, "citations">;
 type Candidate = { evidence: EvidenceRef; quote?: string };
 
 async function resolveCitations(repo: NotebookSources, pin: NotebookPin, candidates: readonly Candidate[]):
@@ -96,6 +96,14 @@ async function resolveCitations(repo: NotebookSources, pin: NotebookPin, candida
   } catch {
     return unavailable(); // includes withdrawal during repository readback
   }
+}
+
+// Ground selected span pins without a proposed quote: the pinned body supplies it.
+// The repository must already be bound to the verified owner.
+export async function groundNotebookPins(repo: NotebookSources, pin: NotebookPin, evidence: readonly EvidenceRef[]):
+  Promise<GroundedAnswer | Unavailable> {
+  const input = structuredClone({ pin, evidence });
+  return resolveCitations(repo, input.pin, input.evidence.map(e => ({ evidence: e })));
 }
 
 // The repository must already be bound to the verified owner.
