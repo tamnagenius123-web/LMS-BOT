@@ -41,17 +41,29 @@ test("on the matched development inputs the rule recovers support with zero regr
 });
 
 test("the grounded answer path uses the same admission rule when the active preset turns it on", async () => {
+  // W22's own passages (synthetic corpus): the goal entry tops at 0.25; the lecture line scores 0.161, about 0.64 of it.
   const shortlist = [
     { corpus: "course" as const, id: "goal", text: "목표: 자료구조 기말고사 A 이상." },
-    { corpus: "course" as const, id: "exam", text: "대신 시간 복잡도는 꼭 물어봅니다." },
+    { corpus: "course" as const, id: "exam", text: "힙은 완전 이진 트리고요 삽입은 O(log n)입니다. 시험에 힙 정렬 코드 전체를 쓰라고는 안 할 거예요. 대신 시간 복잡도는 꼭 물어봅니다." },
     { corpus: "course" as const, id: "other", text: "강의 공지는 매주 월요일에 올라옵니다." },
   ];
   const budget = { tokenizerRevision: "chars-1", maxTokens: 400, countInput: (s: string) => s.length };
-  const question = "자료구조 기말고사 A 목표 기준으로 시험에 꼭 나오는 거";
+  const question = "자료구조 A 목표 기준으로 시험에 꼭 나오는 거 뭐야?";
   const off = await answerFromEvidence({ tenantId: "t", requestId: "r", question, shortlist }, { model: null, budget });
   const on = await answerFromEvidence({ tenantId: "t", requestId: "r", question, shortlist },
-    { model: null, budget, limits: { ...defaultStageLimits(), "pack.relativeAdmitPermille": 400 } });
+    { model: null, budget, limits: { ...defaultStageLimits(), "pack.relativeAdmitPermille": 600 } });
   const ids = (a: typeof off) => a.status === "evidence-only" ? a.evidence.map(e => e.id) : [];
-  assert.ok(!ids(off).includes("exam") && ids(on).includes("exam"), `${ids(off)} → ${ids(on)}`);
-  assert.ok(!ids(on).includes("other"));
+  assert.deepEqual([ids(off), ids(on)], [["goal"], ["goal", "exam"]]);
+});
+
+test("the committed activation record is what the code produces: chosen on development, activated, protected run once", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { buildActivation, renderActivation } = await import("../evals/rag09/activation.js");
+  const record = await buildActivation(loadEvalCorpus());
+  assert.equal(readFileSync(new URL("../evals/rag09/ACTIVATION.md", import.meta.url), "utf8"), renderActivation(record));
+  assert.equal(record.chosen?.value, 600);
+  assert.ok(record.sweep.every(r => r.sample.split === "development" && r.sample.significance === "not-tested"));
+  assert.equal(record.activation?.status, "activated");
+  assert.deepEqual(record.activation?.entries, [["seed", "rag05@r1"], ["activate", "rag05@r2"]]);
+  assert.equal(record.protectedRun?.active?.queries, 90);
 });
