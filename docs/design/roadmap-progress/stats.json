@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 287 + GitHub PR merged_at timeline",
-  "units_revision": 287,
+  "generated_from": "units.json revision 288 + GitHub PR merged_at timeline",
+  "units_revision": 288,
   "total_units": 307,
   "states": {
-    "merged": 251,
+    "merged": 254,
     "blocked_source": 7,
     "unclaimed": 41,
-    "claimed": 7,
+    "claimed": 4,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 251,
+  "merged_units_on_curve": 254,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T03:32:58+09:00",
-  "merged_prs_total": 1202,
+  "last_unit_merge_kst": "2026-12-14T03:43:02+09:00",
+  "merged_prs_total": 1211,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T03:38:41+09:00",
+  "last_pr_merge_kst": "2026-12-14T03:47:31+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -66,7 +66,7 @@
     "12-14 00:00": 100,
     "12-14 01:00": 78,
     "12-14 02:00": 85,
-    "12-14 03:00": 49
+    "12-14 03:00": 58
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -81,12 +81,12 @@
     "BA02": {
       "state": "merged",
       "descendants_total": 211,
-      "descendants_not_merged": 54
+      "descendants_not_merged": 52
     },
     "MY01": {
       "state": "merged",
       "descendants_total": 189,
-      "descendants_not_merged": 39
+      "descendants_not_merged": 37
     }
   },
   "ready_to_start": [],
@@ -138,15 +138,13 @@
     "0.4.0": {
       "total": 17,
       "states": {
-        "merged": 16,
-        "claimed": 1
+        "merged": 17
       }
     },
     "0.6.0": {
       "total": 18,
       "states": {
-        "merged": 16,
-        "claimed": 1,
+        "merged": 17,
         "unclaimed": 1
       }
     },
@@ -239,9 +237,9 @@
       "total": 78,
       "states": {
         "blocked_authorization": 1,
-        "merged": 71,
+        "merged": 72,
         "unclaimed": 2,
-        "claimed": 4
+        "claimed": 3
       }
     }
   },
