@@ -88,7 +88,7 @@ test("the board quiz offers only validated items and states how many were reject
   assert.deepEqual(p.steps.map(s => s.title), ["어떤 도구?"]);
   assert.deepEqual((p as { validation?: unknown }).validation, { offered: 1, rejected: 2,
     reasons: [{ reason: "answer_in_prompt", count: 1 }, { reason: "answer_unsupported", count: 1 }] });
-  assert.ok(p.steps[0]!.text.includes("정답: 2. 현미경"), "today's 정답 line is unchanged");
+  assert.equal(p.steps[0]!.text, "1. 망원경\n2. 현미경", "SK05.3: the card lists the choices; the answer waits for the attempt");
 });
 
 test("a board quiz with no validated item is refused as unusable output", async () => {
