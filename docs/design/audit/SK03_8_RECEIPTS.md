@@ -14,9 +14,11 @@ bold-title is the first template migrated onto the SK03 template contract. It is
   - There is no media or chart slot in this template, so admission is not exercised here (SK03.9 data-focus is where it starts).
   - Export claims are conditional `NOT_RUN` claims until SK03.7's readback runs for that target.
 - **Deviations from the TEMPLATES.md draft** are recorded in the module's `deviations` list, each with its reason. The main ones:
-  - The accent maps to `primary`, not vermilion.
+  - The vermilion accent becomes the ink hierarchy, not `primary`: index numerals use `ink` and `ink-muted`. Memo §1.2 reserves `primary` for actions, focus, source links and chart-data marks; using it for content emphasis is an owner decision not yet taken. bold-title uses `primary` only for citation marks, and a test enforces this.
   - Opaque `on-inverse` replaces opacity.
   - The cover kicker uses `on-inverse` because `primary` on `inverse` is only about 2.7:1. The lint refuses that pair, and a unit test plants it.
+
+**Known follow-up (not changed here):** minimal-report (SK03.5 geometry, `minimal-report@h1.2`) still paints its kicker and cover/content rule in `primary`. Moving them to ink roles is a revision bump of that template (h1.3) with fresh receipts, so it is left as a separate change. Here minimal-report stays byte-identical so the SK03.5/6 evidence stays valid.
 
 ## Evidence (four classes, kept apart)
 

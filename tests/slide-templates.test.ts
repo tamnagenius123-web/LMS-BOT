@@ -36,6 +36,11 @@ test("the lint refuses a non-canonical role, an off-grid box, a box off the canv
   assert.ok(contrast("#000000", "#FFFFFF") > 20.9);
 });
 
+test("bold-title keeps primary for source links only: no text slot or fill uses it for content emphasis", () => {
+  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  assert.ok(!roles.includes("primary"), roles.join(","));
+});
+
 test("export claims are conditional NOT_RUN claims, and every deviation from the draft is written down", () => {
   for (const t of Object.values(SLIDE_TEMPLATES)) {
     assert.ok(t.exportClaims.length > 0 && t.exportClaims.every(c => c.status === "NOT_RUN" && c.condition.length > 0), t.id);

@@ -147,7 +147,7 @@
      }
     ],
     "screenshot": "02-section-1.png",
-    "screenshotSha256": "a65edb1366edff4f44292d8acecee9e2d6103e58f466f80f9c5e302549770bd0"
+    "screenshotSha256": "f7ef932e4be1f9746e71e02347a6684f94c7f27769086a4adecb5dce2073e485"
    },
    {
     "id": "content-1",
@@ -185,7 +185,7 @@
      }
     ],
     "screenshot": "03-content-1.png",
-    "screenshotSha256": "ee54bc6b5f614db20c1cb7fa20e816832df0e9d85773596a7ee29cde4c1ef651"
+    "screenshotSha256": "ac2bb0a67b9a099d0efa96868d3812d5bcc16b419019f80eba3c6086c7d95415"
    },
    {
     "id": "content-2",
@@ -223,7 +223,7 @@
      }
     ],
     "screenshot": "04-content-2.png",
-    "screenshotSha256": "c9807b72ecee33fc0e1b008a0f31fd56e207f9b5c2763530d734d42e6cd8d2a8"
+    "screenshotSha256": "1e9d6c7703cc1459b908b10429d7123f2a519785b0f9f248faaaa904cfa29191"
    },
    {
     "id": "closing-1",
