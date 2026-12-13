@@ -109,3 +109,20 @@ section[aria-label="저장된 강의 자료"] [role="status"]:not(:empty) { padd
 #c-wb-tray lms-course-dates > div > button:hover { border-color: var(--ink-soft); }
 #c-wb-tray lms-course-dates > div > div:not(:empty) { margin-top: 4px; padding: 6px 10px; border-left: 2px solid var(--ink); font-size: 13px; }
 #c-wb-tray lms-course-dates mark { background: var(--acc); color: var(--acc-ink); border-radius: 2px; padding: 0 2px; }
+
+/* U51.2 · 복습 노트 markers (F5-R4: one kind, one meaning). Highlighters keep dark text on a light fill in both themes,
+   so each marked span reads at 4.5:1 or better; the words for each kind sit beside it (.lms-sr) and in the legend. */
+.lms-study-drafts .lms-mk { padding: 0 2px; border-radius: 3px; }
+.lms-study-drafts .lms-mk--core-sentence { background: #fde68a; color: #1c1917; }
+.lms-study-drafts .lms-mk--memorization { background: #fbcfe8; color: #1c1917; }
+.lms-study-drafts .lms-mk--evidence { background: #bfdbfe; color: #1c1917; }
+.lms-study-drafts .lms-mk--emphasis { background: none; text-decoration: underline wavy #dc2626; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.lms-study-drafts .lms-mk--keyword { background: none; box-shadow: inset 0 0 0 1.5px #dc2626; border-radius: 999px; padding: 0 5px; }
+.lms-study-drafts .lms-mk--exam-point { background: none; font-weight: 750; }
+.lms-study-drafts .lms-mk-margin { margin: 2px 0 0; padding-left: 10px; border-left: 2px solid #dc2626; font-size: 12px; font-weight: 700; color: #991b1b; }
+:root[data-theme="dark"] .lms-study-drafts .lms-mk-margin { color: #fca5a5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lms-study-drafts .lms-mk-margin { color: #fca5a5; } }
+.lms-study-drafts [data-study-legend] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.lms-study-drafts [data-study-marker-unplaced] { padding: 8px 12px; border-radius: var(--r-md); background: var(--field); font-size: 13px; }
+.lms-study-drafts [data-study-marker-unplaced] ul, .lms-study-drafts [data-study-marker-list] ul { margin: 4px 0 0; padding-left: 18px; }
+.lms-study-drafts .lms-mk--exam-point::before { content: "★"; margin-right: 2px; color: #dc2626; }

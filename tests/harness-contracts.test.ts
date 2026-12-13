@@ -71,7 +71,7 @@ test("executor assignment carries only the effective grant and refuses a capabil
 });
 
 const usage = (spentUSD: number, heldUSD: number): StudentUsage =>
-  ({ day: "2026-12-13", metered: true, spentUSD, heldUSD, capUSD: 5, byRoute: {} });
+  ({ day: "2026-12-13", metered: true, spentUSD, heldUSD, capUSD: 5, capSource: "default", capReached: false, byRoute: {} });
 const estimate = (boundUSD: number) => ({ boundUSD, route: null, sourceRef: "bk04:estimate" });
 
 test("budget admission refuses over budget", () => {
