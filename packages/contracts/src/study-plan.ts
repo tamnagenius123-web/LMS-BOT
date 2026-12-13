@@ -8,7 +8,9 @@ import type { Decision } from "./model.js";
 // into it. With no SK05 results yet the plan runs on deadlines and syllabus
 // order and says so on its face.
 
-export interface StudyCandidate { id: string; topic: string; courseKey: string; syllabusOrder: number }
+/** The source a study action stands on (SK06.1): the student's own study page, by its exact revision. */
+export interface StudyEvidence { artifactId: string; revisionId: string; title: string; weekKey: string }
+export interface StudyCandidate { id: string; topic: string; courseKey: string; syllabusOrder: number; evidence?: StudyEvidence }
 export type StudyDeadline = Pick<CalendarEventData, "courseKey" | "eventKey" | "status" | "date">;
 export type StudyMemoryEntry = Pick<LearnerEntryData, "statement" | "lifecycle" | "scope">;
 
@@ -17,6 +19,11 @@ export interface TopicMastery {
   accuracy: number | null; // correct / (correct + incorrect); null when nothing was answered
   lastAnsweredAt: string;
 }
+
+/** The deadline shown with an action: the nearest upcoming confirmed one, else the nearest upcoming candidate
+ *  (a proposed event the student has not confirmed), labelled as such. A past deadline is never attached. */
+export interface StudyActionDeadline { date: string; eventKey: string; status: "confirmed" | "candidate" }
+export interface StudyPlanEntry extends StudyCandidate { deadline: StudyActionDeadline | null }
 
 export interface StudyPlanStep {
   candidateId: string; topic: string; courseKey: string;
@@ -29,5 +36,9 @@ export interface StudyPlan {
   basis: "mastery+deadlines+memory" | "deadlines+syllabus-order";
   notice: string | null;
   order: readonly StudyPlanStep[];
-  remaining: readonly StudyCandidate[]; // left for the user when the Decider fell closed
+  remaining: readonly StudyPlanEntry[]; // left for the user when the Decider fell closed
+  /** "unknown" when the calendar read was stale or incomplete: no deadline is shown or used for ordering (SK06.1). */
+  deadlines: "known" | "unknown";
+  /** Always null from planStudy: no availability is assumed; the student picks a time box (SK06.1). */
+  timeBox: { minutes: number } | null;
 }

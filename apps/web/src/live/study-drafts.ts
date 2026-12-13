@@ -1,3 +1,4 @@
+import { isSessionExpired } from "./session-expired.js";
 import { z } from "zod";
 
 const pin = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1) });
@@ -23,9 +24,11 @@ export async function readDraftPage(fetcher: typeof fetch, cursor?: string): Pro
   } catch { return null; }
 }
 
-export async function publishStudentDraft(fetcher: typeof fetch, draft: DraftPin): Promise<DraftPin | null> {
+/** "session_expired": the app session ended before the confirm (DP04.27); nothing was confirmed. */
+export async function publishStudentDraft(fetcher: typeof fetch, draft: DraftPin): Promise<DraftPin | null | "session_expired"> {
   try {
     const r = await send(fetcher, { action: "confirm", draft });
+    if (isSessionExpired(r)) return "session_expired";
     return r.ok ? z.object({ publication: pin }).parse(await r.json()).publication : null;
   } catch { return null; }
 }

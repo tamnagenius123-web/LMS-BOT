@@ -27,7 +27,7 @@ const model: ModelPort = { async generate(request: ModelRequest): Promise<ModelR
 } };
 const generated = () => generateExamPrep(summary, { model, runId: "run-1", language: "ko" });
 const validated = (item: ExamItem): ExamItem => ({ ...item, validity: { status: "validated", reason: null } });
-const rejected = (item: ExamItem): ExamItem => ({ ...item, validity: { status: "rejected", reason: "two choices are correct" } });
+const rejected = (item: ExamItem): ExamItem => ({ ...item, validity: { status: "rejected", reason: "ambiguous" } });
 const withItems = (set: ExamPrepSet, items: ExamItem[]): ExamPrepSet => ({ ...set, items });
 const answer = (item: ExamItem, patch: Partial<ResponseInput> = {}): ResponseInput => ({ itemId: item.id, itemRevision: item.revision,
   sourceRevision: item.sourceRevision, outcome: "incorrect", answeredAt: "2026-11-30T10:00:00+09:00", hintShown: false, attemptKey: "attempt-1", ...patch });

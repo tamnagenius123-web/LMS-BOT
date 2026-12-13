@@ -232,6 +232,10 @@ export class UserRuntimeDO {
     this.sessionFences.grant(digest, session);
   }
 
+  async revokeSessionFence(digest: string): Promise<void> {
+    this.sessionFences.revokeDigest(digest);
+  }
+
   async revokeSessionFences(tenantId: string, userId: string): Promise<void> {
     this.sessionFences.revoke(tenantId, userId);
   }
@@ -384,6 +388,7 @@ export interface UserRuntimeStubLike {
   taskRunHistory?: UserRuntimeDO["taskRunHistory"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
+  revokeSessionFence(digest: string): Promise<void>;
   revokeOwnerSessions(tenantId: string, userId: string): Promise<void>;
   beginStudentConnection(tenantId: string, userId: string, sourceDigest: string): Promise<number>;
   readSession(digest: string): Promise<unknown>;

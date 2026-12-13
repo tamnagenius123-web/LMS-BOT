@@ -1,7 +1,7 @@
 import { scorableResponses, type ExamItem, type ResponseLogEntry } from "../../contracts/src/exam-prep.js";
 import type { DecisionPort, Json } from "../../contracts/src/model.js";
 import type {
-  StudyCandidate, StudyDeadline, StudyMemoryEntry, StudyPlan, StudyPlanStep, TopicMastery,
+  StudyActionDeadline, StudyCandidate, StudyDeadline, StudyMemoryEntry, StudyPlan, StudyPlanStep, TopicMastery,
 } from "../../contracts/src/study-plan.js";
 import { decide } from "./decider.js";
 
@@ -33,18 +33,30 @@ export interface PlanStudyInput {
   items: readonly ExamItem[];
   deadlines: readonly StudyDeadline[];
   memory: readonly StudyMemoryEntry[];
+  /** SK06.1: false when the calendar read is stale or incomplete; deadlines are then unknown, not absent. Default true. */
+  deadlinesFresh?: boolean;
 }
 
 export async function planStudy(input: PlanStudyInput, opts: { port: DecisionPort | null }): Promise<StudyPlan> {
   const mastery = new Map(topicMastery(input.logs, input.items).map(m => [m.topic, m]));
-  const next = (courseKey: string) => input.deadlines
+  const fresh = input.deadlinesFresh !== false;
+  const deadlines = fresh ? input.deadlines : [];
+  const next = (courseKey: string) => deadlines
     .filter(d => d.courseKey === courseKey && d.status === "confirmed" && d.date !== null && d.date >= input.today)
     .sort((a, b) => a.date!.localeCompare(b.date!))[0] ?? null;
+  // Shown with an action: the nearest upcoming confirmed deadline, else the nearest upcoming candidate, labelled.
+  const shown = (courseKey: string): StudyActionDeadline | null => {
+    const d = next(courseKey);
+    if (d) return { date: d.date!, eventKey: d.eventKey, status: "confirmed" };
+    const c = deadlines.filter(x => x.courseKey === courseKey && x.status === "proposed" && x.date !== null && x.date >= input.today)
+      .sort((a, b) => a.date!.localeCompare(b.date!))[0];
+    return c ? { date: c.date!, eventKey: c.eventKey, status: "candidate" } : null;
+  };
   const signals = input.candidates.map(c => {
     const d = next(c.courseKey);
     const m = mastery.get(c.topic);
     return { ...c, mastery: m ? { attempts: m.attempts, correct: m.correct, incorrect: m.incorrect, skipped: m.skipped, accuracy: m.accuracy, lastAnsweredAt: m.lastAnsweredAt } : null,
-      nextDeadline: d ? { date: d.date!, eventKey: d.eventKey } : null };
+      nextDeadline: d ? { date: d.date!, eventKey: d.eventKey } : null, shownDeadline: shown(c.courseKey) };
   }).sort((a, b) => (a.nextDeadline?.date ?? "9999").localeCompare(b.nextDeadline?.date ?? "9999")
     || a.syllabusOrder - b.syllabusOrder || a.id.localeCompare(b.id));
   const confirmedMemory = input.memory.filter(e => e.lifecycle === "confirmed").map(e => ({ statement: e.statement, scope: e.scope }));
@@ -54,11 +66,13 @@ export async function planStudy(input: PlanStudyInput, opts: { port: DecisionPor
   const order: StudyPlanStep[] = [];
   let remaining = signals;
   const done = (status: StudyPlan["status"], reason: StudyPlan["reason"]): StudyPlan => ({ status, reason, basis, notice, order,
-    remaining: remaining.map(({ id, topic, courseKey, syllabusOrder }) => ({ id, topic, courseKey, syllabusOrder })) });
+    remaining: remaining.map(({ id, topic, courseKey, syllabusOrder, evidence, shownDeadline }) =>
+      ({ id, topic, courseKey, syllabusOrder, ...evidence ? { evidence } : {}, deadline: shownDeadline })),
+    deadlines: fresh ? "known" : "unknown", timeBox: null });
   for (let step = 0; remaining.length > 1; step++) {
     const outcome = await decide({
       tenantId: input.tenantId, requestId: `${input.runId}/plan-${step}`,
-      state: { today: input.today, basis, candidates: remaining, confirmedMemory, alreadyPlanned: order.map(o => o.candidateId) } as unknown as Json,
+      state: { today: input.today, basis, candidates: remaining.map(({ shownDeadline: _shown, ...c }) => c), confirmedMemory, alreadyPlanned: order.map(o => o.candidateId) } as unknown as Json,
       question: "Which topic should the learner study next?",
       choices: remaining.map(c => ({ id: c.id, description: `${c.topic} (${c.courseKey})` })),
     }, { port: opts.port, allowedChoiceIds: remaining.map(c => c.id) });
@@ -70,4 +84,22 @@ export async function planStudy(input: PlanStudyInput, opts: { port: DecisionPor
   for (const last of remaining) order.push({ candidateId: last.id, topic: last.topic, courseKey: last.courseKey, decision: null });
   remaining = [];
   return done("decided", null);
+}
+
+/** FeasiblePlanGate (memo SK06): a plan may only cite evidence it has, obey known deadlines and disclose unknowns.
+ *  Returns the violations; an empty list means the plan may be shown as is. */
+export function feasiblePlanGate(plan: StudyPlan, input: PlanStudyInput): string[] {
+  const problems: string[] = [];
+  const responses = topicMastery(input.logs, input.items).length;
+  if (plan.basis === "mastery+deadlines+memory" && responses === 0)
+    problems.push("a personal weakness or mastery basis is claimed with no responses");
+  const entries = [...plan.remaining];
+  for (const e of entries) {
+    if (e.deadline && e.deadline.date < input.today) problems.push(`${e.id} is planned after its deadline ${e.deadline.date}`);
+    if (!e.evidence) problems.push(`${e.id} cites no study page`);
+  }
+  if (plan.timeBox !== null) problems.push("a time box was set without any stated availability");
+  if (input.deadlinesFresh === false && (plan.deadlines !== "unknown" || entries.some(e => e.deadline)))
+    problems.push("stale deadlines are presented as known");
+  return problems;
 }

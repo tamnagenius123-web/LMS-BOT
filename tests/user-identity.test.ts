@@ -20,6 +20,7 @@ function fixture(t: TestContext) {
     async revokeSessionFences(tenantId: string, userId: string) {
       assert.equal(tenantId, owner); assert.equal(userId, owner); fences.clear();
     },
+    async revokeSessionFence(key: string) { fences.delete(key); },
   };
   const open = () => new UserIdentityAuthority(database.sql, async tenantId => tenantId === owner, runtime);
   return { open, runtime, fences, sql: database.sql };
@@ -29,7 +30,7 @@ test("identity owner and session survive closing and reopening SQLite", async t 
   const directory = mkdtempSync(join(tmpdir(), "lms-identity-")), path = join(directory, "identity.sqlite");
   let database = nodeSqlitePort(path);
   t.after(() => { database.close(); rmSync(path); rmdirSync(directory); });
-  const runtime = { async setSessionFence() {}, async revokeSessionFences() {} };
+  const runtime = { async setSessionFence() {}, async revokeSessionFences() {}, async revokeSessionFence() {} };
   let identity = new UserIdentityAuthority(database.sql, async id => id === owner, runtime);
   assert.equal(await identity.bind(owner, owner), 0);
   await identity.putSession(owner, digest, session, 0);

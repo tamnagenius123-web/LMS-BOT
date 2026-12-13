@@ -1,0 +1,31 @@
+<!-- BA11 skeleton, observed 2026-12-13. Part 1 is the u-Saint portal (https://saint.ssu.ac.kr/irj/portal); part 2 is the WebDynpro app https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102;sap-ext-sid=<sap_ext_sid> (title 개인수업시간표조회 (학생용)). WDB* ids are generated per render. Cell text is a placeholder; no timetable values are filed. Rows 11-20 of the body were present with no cells and are omitted. -->
+<section data-document="usaint-portal">
+  <button id="s_btnLogin">로그인</button>
+  <ul><li data-leaf="true" data-level="3" data-stype="0"><a class="c_m_nodeA" href="javascript:;">개인수업시간표조회</a></li></ul>
+  <iframe id="contentAreaFrame"></iframe>
+  <!-- inside contentAreaFrame: form#isolatedWorkAreaForm (target isolatedWorkArea, POST to the ZCMW2102 URL above) and iframe#isolatedWorkArea -->
+</section>
+<section data-document="zcmw2102">
+  <span>학년도</span><input ct="CB" role="listbox"><span>학기</span><input ct="CB" role="listbox">
+  <div ct="B" role="button">이전학기</div><div ct="B" role="button">다음학기</div><div ct="B" role="button">인쇄 미리보기</div>
+  <table id="WDB5" ct="ST" role="grid" aria-colcount="7" aria-rowcount="11" class="urST urST3WhlBrd urST3WhlNoTit urST5SelColUiGeneric lsSapTable--backgroundColor"><tbody><tr>
+    <td id="WDB5-content" class="urSTSStd"><table class="urST3BdBrd urST3Bd"><tbody id="WDB5-contentTBody">
+      <tr>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>시간</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>월</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>화</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>수</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>목</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>금</td></tr></table></div></th>
+        <th class="urSTHC urBorderBox"><div class="urBorderBox lsSTBSHCDIV"><table class="urST5LbLightBrd urST3HTbl lsSTBSHCTBL"><tr><td>토</td></tr></table></div></th>
+      </tr>
+      <!-- Only the course cell's markup was recorded; the row class, the period-label cell class and the empty day cells' class were not. -->
+      <tr>
+        <td>1 교시 (08:00-08:50)</td>
+        <td class="urSTC urST3TD"><span class="lsTextView--root lsControl--valign"><span ct="TV" class="lsTextView lsTextView--usedInTable">&lt;course_name&gt;<br>&lt;text&gt;<br>&lt;HH:MM-HH:MM&gt;<br>&lt;room&gt;</span></span></td>
+        <td></td><td></td><td></td><td></td><td></td>
+      </tr>
+      <!-- period labels observed in column 1: 1 교시 (08:00-08:50), 2 교시 (09:00-10:15), 3 교시 (10:30-11:45), 4 교시 (12:00-13:15), 5 교시 (13:30-14:45), 6 교시 (15:00-16:15), 7 교시 (16:30-17:45), 8 교시 (18:00-19:15), 9 교시 (19:30-20:45), 10 교시 (21:00-22:15) -->
+    </tbody></table></td>
+  </tr></tbody></table>
+</section>

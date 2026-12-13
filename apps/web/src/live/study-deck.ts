@@ -6,12 +6,13 @@
 // the shape the surface needs is checked, and an unreadable answer is a failure, never a guessed deck.
 import type { ReportDeckSpec } from "../../../../packages/core/src/slide-deck.js";
 import type { DraftPin } from "./study-drafts.js";
+import { isSessionExpired } from "./session-expired.js";
 
-export type StudyDeckResult = { status: "ok"; deck: ReportDeckSpec; html: string } | { status: "failed"; reason: string };
+export type StudyDeckResult = { status: "ok"; deck: ReportDeckSpec; html: string } | { status: "failed"; reason: string }
+  | { status: "session_expired" }; // DP04.27: a 401 is the shared expired state (live/session-expired.ts)
 
 const REASONS: Record<number, string> = {
   400: "요청을 확인하지 못했어요. 새로고침 후 다시 시도해 주세요.",
-  401: "먼저 학생 계정으로 로그인해 주세요.",
   403: "이 복습 노트로는 슬라이드를 만들 수 없어요.",
   404: "이 복습 노트를 찾지 못했어요.",
   409: "학습 페이지가 바뀌었어요 · 새로고침 후 다시 만들어 주세요.",
@@ -35,6 +36,7 @@ export async function readStudyDeck(draft: DraftPin, fetcher: typeof fetch = fet
     const response = await fetcher("/api/student/study-deck", { method: "POST", credentials: "same-origin", cache: "no-store",
       redirect: "error", headers: { accept: "application/json", "content-type": "application/json" }, signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({ requestId: crypto.randomUUID(), draft: { artifactId: draft.artifactId, revisionId: draft.revisionId } }) });
+    if (isSessionExpired(response)) return { status: "session_expired" };
     if (response.ok) return parseStudyDeck(await response.json().catch(() => null), draft)
       ?? { status: "failed", reason: "슬라이드 결과를 읽지 못했어요. 다시 시도해 주세요." };
     return { status: "failed", reason: REASONS[response.status] ?? "지금은 슬라이드를 만들 수 없어요." };
