@@ -1,4 +1,4 @@
-import type { ResponseLogEntry } from "../../contracts/src/exam-prep.js";
+import { scorableResponses, type ExamItem, type ResponseLogEntry } from "../../contracts/src/exam-prep.js";
 import type { DecisionPort, Json } from "../../contracts/src/model.js";
 import type {
   StudyCandidate, StudyDeadline, StudyMemoryEntry, StudyPlan, StudyPlanStep, TopicMastery,
@@ -13,9 +13,10 @@ import { decide } from "./decider.js";
 // is sensible even without a decision. Only confirmed memory entries are
 // shown to the Decider; proposed or contested ones are not facts yet.
 
-export function topicMastery(logs: readonly ResponseLogEntry[]): TopicMastery[] {
+/** Mastery per topic from scorable responses only: an answer to a rejected or replaced item is not evidence (SK05.1). */
+export function topicMastery(logs: readonly ResponseLogEntry[], items: readonly ExamItem[]): TopicMastery[] {
   const by = new Map<string, TopicMastery>();
-  for (const l of logs) {
+  for (const l of scorableResponses(logs, items)) {
     const m = by.get(l.topic) ?? { topic: l.topic, attempts: 0, correct: 0, incorrect: 0, skipped: 0, accuracy: null, lastAnsweredAt: l.answeredAt };
     m.attempts++;
     m[l.outcome]++;
@@ -29,12 +30,13 @@ export interface PlanStudyInput {
   tenantId: string; runId: string; today: string; // YYYY-MM-DD, the learner's local date
   candidates: readonly StudyCandidate[];
   logs: readonly ResponseLogEntry[];
+  items: readonly ExamItem[];
   deadlines: readonly StudyDeadline[];
   memory: readonly StudyMemoryEntry[];
 }
 
 export async function planStudy(input: PlanStudyInput, opts: { port: DecisionPort | null }): Promise<StudyPlan> {
-  const mastery = new Map(topicMastery(input.logs).map(m => [m.topic, m]));
+  const mastery = new Map(topicMastery(input.logs, input.items).map(m => [m.topic, m]));
   const next = (courseKey: string) => input.deadlines
     .filter(d => d.courseKey === courseKey && d.status === "confirmed" && d.date !== null && d.date >= input.today)
     .sort((a, b) => a.date!.localeCompare(b.date!))[0] ?? null;
