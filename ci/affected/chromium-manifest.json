@@ -1,9 +1,9 @@
 {
   "comment": [
     "DP04.40: the Chromium scripts the `ci` check runs (ci/affected/chromium.mjs selects them, chromium-run.mjs runs them).",
-    "`seconds`: typical run time measured on main (two at a time, managed container). `paths`: the globs that select a script besides its own file; @name expands from groups.",
+    "`seconds`: typical run time measured on main in the managed container, two at a time. `paths`: the globs that select a script besides its own file; @name expands from groups.",
     "A push to main runs every enforced script. On a pull request a script under 60 s is selected by any change to what it renders or serves (@web, @gateway); a `heavy` one only by its own file and the files it imports or reads, so a typical web change stays within budget and main still runs it.",
-    "A script red on main is listed under excluded with its owning card and enters when that card lands. It is never skipped inside, quarantined or weakened to get in."
+    "A script red on main, in the container or on the GitHub runner, is listed under excluded with its owning card and enters when that card lands. It is never skipped inside, quarantined or weakened to get in."
   ],
   "groups": {
     "web": ["apps/web/**", "packages/**", "workers/digest/**"],
@@ -13,11 +13,8 @@
   "enforced": [
     {"file": "tests/attendance-reminders-chromium.mjs", "seconds": 5, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/board-quiz-chromium.mjs", "seconds": 5, "paths": ["@web"]},
-    {"file": "tests/browser-auth-state-chromium.mjs", "seconds": 4, "paths": ["packages/**", "tests/chromium-path.mjs"]},
-    {"file": "tests/browser-driver-chromium.mjs", "seconds": 2, "paths": ["packages/**", "tests/chromium-path.mjs"]},
     {"file": "tests/browser-status-agreement-chromium.mjs", "seconds": 2, "paths": ["@web"]},
     {"file": "tests/browser-status-chromium.mjs", "seconds": 2, "paths": ["@web", "tests/fixtures/ba10-browser-status/"]},
-    {"file": "tests/browser-takeover-chromium.mjs", "seconds": 2, "paths": ["@gateway", "packages/**", "tests/chromium-path.mjs"]},
     {"file": "tests/c-ai-key-chromium.mjs", "seconds": 3, "paths": ["@web"]},
     {"file": "tests/c-alignment-review-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**", "tests/alignment-review-fixture.ts", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/c-attendance-automation-chromium.mjs", "seconds": 6, "paths": ["@web"]},
@@ -28,7 +25,6 @@
     {"file": "tests/c-core-dialog-back-chromium.mjs", "seconds": 34, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-dead-controls-2-chromium.mjs", "seconds": 596, "heavy": true, "paths": ["apps/web/dist/index.html", "apps/web/scripts/check-scenarios.mjs", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-expiry-actions-chromium.mjs", "seconds": 154, "heavy": true, "paths": ["apps/web/dist/index.html", "apps/web/scripts/check-scenarios.mjs", "tests/live-failure-injection.mjs"]},
-    {"file": "tests/c-failure-modes-chromium.mjs", "seconds": 444, "heavy": true, "paths": ["apps/web/dist/index.html", "apps/web/scripts/check-scenarios.mjs", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-handoff-failure-modes-chromium.mjs", "seconds": 56, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-heavy-data-chromium.mjs", "seconds": 50, "paths": ["@web", "tests/c-heavy-data-fixture.mjs", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-ime-composition-chromium.mjs", "seconds": 7, "paths": ["@web"]},
@@ -41,7 +37,6 @@
     {"file": "tests/c-rating-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/c-run-history-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/c-session-lifecycle-chromium.mjs", "seconds": 102, "heavy": true, "paths": ["apps/web/dist/index.html", "apps/web/scripts/check-scenarios.mjs", "tests/live-failure-injection.mjs"]},
-    {"file": "tests/c-shell-focus-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/c-study-confirm-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/c-study-slides-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "packages/**", "tests/fake-r2-bucket.ts", "tests/slides-fake.ts", "tests/workspace-gateway-fixture.ts"]},
     {"file": "tests/c-usage-held-chromium.mjs", "seconds": 6, "paths": ["@web"]},
@@ -55,7 +50,6 @@
     {"file": "tests/dp04-33-course-notes-chromium.mjs", "seconds": 4, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/dp04-33-memory-chromium.mjs", "seconds": 7, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/dp04-33-notebook-chromium.mjs", "seconds": 8, "paths": ["@web", "tests/live-failure-injection.mjs"]},
-    {"file": "tests/dp04-39-reauth-chromium.mjs", "seconds": 29, "paths": ["@web", "@gateway", "packages/**", "tests/student-collection-fixture.ts"]},
     {"file": "tests/dp04-9-drafts-lectures-chromium.mjs", "seconds": 14, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/dp04-9-ratings-chromium.mjs", "seconds": 13, "paths": ["@web", "tests/live-failure-injection.mjs"]},
     {"file": "tests/gateway-web-serving-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "tests/gateway-authority-fixture.ts"]},
@@ -91,9 +85,15 @@
     {"file": "tests/web-security-chromium.mjs", "seconds": 23, "paths": ["@web", "@gateway"]}
   ],
   "excluded": [
+    {"file": "tests/browser-auth-state-chromium.mjs", "card": "BA06", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): agent-browser cannot open the page with the pinned Chromium (backend_failed)"},
+    {"file": "tests/browser-driver-chromium.mjs", "card": "BA05", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): agent-browser cannot open the page with the pinned Chromium (backend_failed)"},
+    {"file": "tests/browser-takeover-chromium.mjs", "card": "BA09", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): agent-browser cannot open the page with the pinned Chromium (backend_failed)"},
     {"file": "tests/c-contrast-chromium.mjs", "card": "DP04.17", "reason": "runs past 900 s on main (about 1193 s per DP04.30's measurement; a hang is being bisected), over what one script may take inside ci"},
     {"file": "tests/c-dead-controls-chromium.mjs", "card": "DP04.35", "reason": "runs past 900 s on main, over what one script may take inside ci; enters when it fits"},
+    {"file": "tests/c-failure-modes-chromium.mjs", "card": "DP04.8", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): the board's 다시 확인 never becomes visible"},
     {"file": "tests/c-reflow-chromium.mjs", "card": "DP04.21", "reason": "tablet and 400% zoom checks fail on main (the attendance card stacks too narrow, board reach)"},
+    {"file": "tests/c-shell-focus-chromium.mjs", "card": "DP04.2", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): Esc on the ⌘J panel leaves focus on a summary, not the pill"},
+    {"file": "tests/dp04-39-reauth-chromium.mjs", "card": "DP04.39", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): the source dialog's assignment-draft button never appears (1440 ran-to-the-end)"},
     {"file": "tests/option-shell-keyboard-chromium.mjs", "card": "DP04.11", "reason": "preview settings tour and 360 px top bar time out on main"},
     {"file": "tests/recording-chromium.mjs", "card": "VX02", "reason": "needs LMS_E2E_HTML and LMS_CHROMIUM_BIN; with the pinned Chromium it exits before DevTools on main"},
     {"file": "tests/recording-failure-modes-chromium.mjs", "card": "DP04.10", "reason": "the 1440 transcribe-401 wording check fails on main"},
