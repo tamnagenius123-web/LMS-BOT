@@ -5,7 +5,7 @@
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
-  DraftRequestKeys, disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
+  DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
   type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
 import { esc, statusTag } from "./kit.js";
@@ -45,6 +45,15 @@ function fromServer(s: WorkspaceOperationStatus): Op {
   return { phase: ready ? "ready" : "blocked", text: REASON[s.reason] ?? "", remoteId: null };
 }
 
+/** U80: what a status re-read shows for one operation. `held` is this pane's own answer for its last attempt (a failure,
+ *  an unknown outcome the attempt read confirmed, or U66's Calendar export answer). The latest receipt may be an
+ *  earlier attempt's, so `held` outranks it. A held failure keeps its reason until the next run; a held done gives way
+ *  to a lost connection (blocked). */
+export function mergeOp(server: Op, held: Op | null): Op {
+  return held && (held.phase === "failed" || server.phase !== "blocked") ? held : server;
+}
+const FOUND = "응답은 못 받았지만, 이번 요청이 Google에 반영된 것을 확인했어요.";
+
 export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: typeof fetch }) {
   let read: WorkspaceRead | "checking" | "preview" = o.live ? "checking" : "preview";
   let ops = blank(), thread: { threadId: string; messages: Source[] } | null = null;
@@ -54,7 +63,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
   let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
   let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
-  let exportSaid: Op | null = null; // this pane's last Calendar export answer; it outranks an older receipt
+  // U80 (was U66's exportSaid): this pane's answer for each operation's last attempt; it outranks an older receipt
+  let held: Partial<Record<WorkspaceOperation, Op>> = {};
   // U65: a list Google refused for a revoked grant marked the connection reauth_required; re-read it once so the pane
   // offers Google 다시 연결 (the read then says reauth_required, so this does not repeat).
   const seen = <T,>(r: Picked<T>): Picked<T> => { if (r.status === "failed" && r.reauth && !reauth()) void refresh(); return r; };
@@ -182,13 +192,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     if (!o.live) { render(); return; }
     const next = await readWorkspace(o.fetcher);
     read = next;
-    const local = ops;
-    ops = next.status === "ready" ? Object.fromEntries(next.value.operations.map(s => {
-      const prev = local[s.operation], server = fromServer(s);
-      if (s.operation === "calendarCreate" && exportSaid && server.phase !== "blocked") return [s.operation, exportSaid];
-      // a failure stays visible until the next run; the server's record wins otherwise
-      return [s.operation, prev.phase === "failed" && server.phase !== "done" ? prev : server];
-    })) as Record<WorkspaceOperation, Op> : blank();
+    ops = next.status === "ready" ? Object.fromEntries(next.value.operations.map(s =>
+      [s.operation, mergeOp(fromServer(s), held[s.operation] ?? null)])) as Record<WorkspaceOperation, Op> : blank();
     if (connected() && events === undefined) void listCollectedEvents(o.fetcher).then(list => { events = list; render(); });
     if (connected() && threads === undefined && folders === undefined && recordings === undefined) loadPickers();
     if (!connected()) threads = folders = recordings = undefined;
@@ -204,22 +209,33 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     Object.assign(values, data);
     const draft = op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
       citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) } : null;
+    const requestKey = draft ? draftKeys.keyFor(draft) : null;
     const body = op === "driveUpload" ? { revisionId: data.revisionId, folderId: data.folderId }
       : op === "gmailRead" ? { threadId: data.threadId }
-      : draft ? { ...draft, requestKey: draftKeys.keyFor(draft) }
+      : draft ? { ...draft, requestKey: requestKey! }
       : { eventKey: data.eventKey };
-    if (op === "calendarCreate") { confirmed = false; exportSaid = null; }
+    if (op === "calendarCreate") confirmed = false;
+    delete held[op];
+    const identity: AttemptIdentity | null = op === "professorDraft" ? { operation: op, requestKey: requestKey! }
+      : op === "driveUpload" ? { operation: op, revisionId: data.revisionId!, folderId: data.folderId! }
+      : op === "calendarCreate" ? { operation: op, eventKey: data.eventKey! } : null;
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
       if (draft) draftKeys.settle(result);
       if (result.status === "failed") {
-        ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
-        // the server's record decides whether it happened after all; U65: a revoked grant marked the connection, re-read it
-        if (result.unknown || result.reauth) void refresh();
+        const mine: Op = ops[op] = held[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
+        // U80: an unknown outcome is done only if the server holds THIS attempt's result, never on an older receipt
+        if (result.unknown && identity) void readAttempt(identity, o.fetcher).then(found => {
+          if (found.status === "found" && held[op] === mine) // still this attempt's answer (no newer run replaced it)
+            held[op] = { phase: "done", text: FOUND, remoteId: found.remoteId };
+          return refresh();
+        });
+        // U65: a revoked grant marked the connection, re-read it
+        else if (result.unknown || result.reauth) void refresh();
         return;
       }
-      if (op === "calendarCreate") exportSaid = exported(result.value);
+      if (op === "calendarCreate") held[op] = exported(result.value);
       if (op === "gmailRead") {
         const messages = (result.value.messages as Source[] | undefined) ?? [];
         thread = { threadId: String(result.value.threadId), messages };
@@ -253,7 +269,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     void disconnectWorkspace(o.fetcher).then(ok => {
       // a disconnect that was not confirmed keeps what the server still reports; the student can try again
       notice = ok ? "" : "연결 해제를 확인하지 못했어요. 다시 시도해 주세요.";
-      if (ok) thread = null;
+      if (ok) { thread = null; held = {}; }
       return refresh();
     });
   });

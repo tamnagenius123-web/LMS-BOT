@@ -45,6 +45,13 @@ export type WorkspaceOperationResult<T> =
   | { status: "failed"; googleStatus: number }
   | { status: "unavailable" };
 
+// U80: one attempt's own idempotency key, as the client sent it: a draft's request key, a recording+folder upload,
+// a calendar event key. The attempt read answers whether the server holds what that attempt asked for.
+export type WorkspaceAttempt =
+  | { operation: "professorDraft"; requestKey: string }
+  | { operation: "driveUpload"; revisionId: string; folderId: string }
+  | { operation: "calendarCreate"; eventKey: string };
+
 export interface WorkspaceDraftRequest {
   to: string[];
   subject: string;
@@ -193,6 +200,24 @@ export class WorkspaceAuthority {
       return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, draftStatus: draft.status },
         receipt: { operation: "professorDraft", remoteId: draft.remoteDraftId } };
     });
+  }
+
+  // U80: the Google id this attempt produced, read from the owner's own local records only (no lease, no Google call),
+  // or null when the server holds nothing for it. Readers: the option C Workspace pane, after an unknown answer.
+  async workspaceAttempt(tenantId: string, userId: string, attempt: WorkspaceAttempt): Promise<string | null> {
+    await this.authorize(tenantId, userId);
+    const workspace = this.service(tenantId, userId, offline);
+    if (attempt.operation === "professorDraft")
+      return new ProfessorDraftService(tenantId, userId, this.sql, { workspace, gmail: new GmailHttp(this.fetch) })
+        .requestedDraft(attempt.requestKey)?.remoteDraftId ?? null;
+    if (attempt.operation === "driveUpload") {
+      if (!this.objects) return null;
+      return new WorkspaceDriveService(tenantId, userId, this.sql, { workspace, drive: new GoogleDriveHttp(this.fetch),
+        objects: this.objects, vault: new VaultStore(this.objects) }).links()
+        .find(l => l.sha256 === attempt.revisionId && l.folderId === attempt.folderId)?.driveFileId ?? null;
+    }
+    return new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) })
+      .readback().links.find(l => l.eventKey === attempt.eventKey && l.state === "confirmed")?.remoteEventId ?? null;
   }
 
   // GW02 upload of one of the owner's own stored recordings. The object key

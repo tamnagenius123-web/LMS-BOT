@@ -24,7 +24,8 @@ export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습�
 /** Only school verification/capture/upstream responses are synthetic. No collected artifacts are preseeded. */
 // Optional course count (default two, as before). Scenario acceptance (BE05 Scenario B) needs a seven-course week.
 // Optional per-course notice bodies keyed by course code number ("101"); unspecified courses keep the defaults.
-export function studentCollectionFixture(options: { courses?: number; bodies?: Record<string, string> } = {}) {
+// videos: source suffixes (e.g. "101") whose listing also carries a lecture video item, "video-1" (U78).
+export function studentCollectionFixture(options: { courses?: number; bodies?: Record<string, string>; videos?: readonly string[] } = {}) {
   const count = options.courses ?? 2;
   if (!Number.isSafeInteger(count) || count < 1 || count > 9) throw new Error("fixture course count must be 1-9");
   // U53: the enrolled courses can change between rounds (수강정정, a new term); see enroll() below.
@@ -68,7 +69,9 @@ export function studentCollectionFixture(options: { courses?: number; bodies?: R
             calls.push({ kind: "list", target });
             const fault = faults.get(target.sourceId);
             if (fault === "auth-required" || fault === "unavailable") return rawOf({ status: fault });
-            return rawOf({ status: "ok", items: [{ itemId: "notice-1", modifiedAt: "2099-01-01T00:00:00Z", kind: "notice" }], nextCursor: null });
+            return rawOf({ status: "ok", items: [{ itemId: "notice-1", modifiedAt: "2099-01-01T00:00:00Z", kind: "notice" },
+              ...options.videos?.includes(target.sourceId.slice("synthetic-source-".length))
+                ? [{ itemId: "video-1", modifiedAt: "2099-01-01T00:00:00Z", kind: "video" as const }] : []], nextCursor: null });
           },
           async fetchBody(target, header) {
             calls.push({ kind: "body", target });
