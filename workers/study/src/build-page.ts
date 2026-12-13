@@ -283,7 +283,7 @@ export class StudyPageBuildStore {
       requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
       input: JSON.stringify(payload), maxOutputTokens });
     await this.checkCollection(input);
-    calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD });
+    calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD, ...(result.settled ? { settled: result.settled } : {}) });
     try { return { parsed: JSON.parse(result.text) as unknown, model: result.model }; }
     catch { throw new Error(`study generation returned invalid JSON for ${task}`); }
   }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { domainTasks, type DomainPaidAction, type DomainModelAction, type DomainReply } from "../../../../packages/contracts/src/domain-paid.js";
-import { ModelFault, PaidCallActive, type ModelRequest, type PaidMeter } from "../../../../packages/contracts/src/model.js";
+import { ModelFault, PaidCallActive, type ModelRequest, type ModelResult, type PaidMeter } from "../../../../packages/contracts/src/model.js";
 import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
 import { TenantProviderFactory } from "../../../../packages/providers/src/provider-factory.js";
@@ -11,6 +11,11 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { billingDay, studentPayerBinding } from "./student-payer-binding.js";
 import { isAppTenant } from "./authority-scope.js";
 import { studentBazeGeneration } from "./student-baze-generation.js";
+import { BAZE_CATALOG_REVISION } from "../../../../packages/contracts/src/model-routing.js";
+import { lastReceiptRow, withSettledCost } from "./settled-call-cost.js";
+
+// MR05 task classes of the domain model actions.
+const TASK_TYPE = { "notice-digest.classify": "notice-calendar-extraction", "study-page-builder.build": "study-page" } as const;
 
 const usd = z.number().positive().max(5);
 const route = { connectionId: z.string().min(1).max(256), credentialVersion: z.int().positive(),
@@ -93,8 +98,10 @@ export class DomainPaidFunding {
   async generate(action: DomainModelAction, request: ModelRequest) {
     if (request.tenantId !== this.owner || !Object.hasOwn(domainTasks, action)
       || !(domainTasks[action] as readonly string[]).includes(request.task)) throw new ModelFault("invalid_input", "invalid domain model scope");
-    const own = this.studentKey(action);
-    if (own) return own.generate(request, () => this.sessionOk());
+    const own = this.studentKey(action), before = lastReceiptRow(this.sql, this.owner);
+    const settle = (result: ModelResult, priceRevision: string) =>
+      withSettledCost(this.sql, this.owner, before, result, TASK_TYPE[action], priceRevision, request.requestId);
+    if (own) return settle(await own.generate(request, () => this.sessionOk()), BAZE_CATALOG_REVISION);
     const b = this.binding(action);
     if (!await b.authorized()) throw unavailable();
     const counter = new SqlitePaidCounter(this.sql, this.owner, () => billingDay.format(this.now()), {
@@ -105,7 +112,7 @@ export class DomainPaidFunding {
     const port = new TenantProviderFactory(this.owner, this.owner, { credentials: b.credentials, meter,
       audio: { async readChunkAudio() { throw unavailable(); } }, http: this.http,
       maySendOpenAiGeneration: b.current, generationSessionCurrent: b.authorized }).modelPort(b.connection);
-    return port.generate(request);
+    return settle(await port.generate(request), b.pin.priceRevision);
   }
 
   async transcribe(chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {

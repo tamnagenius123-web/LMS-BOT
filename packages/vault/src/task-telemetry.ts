@@ -28,7 +28,7 @@ export interface TaskRunInput {
   failureCause: FailureCause | null;
   route: string | null;
   model: string | null;
-  settledUSD: number;
+  settledUSD: number | null; // null = no settled receipt (모름), never reported as zero
   durationMs: number;
   day: string;
 }
@@ -42,6 +42,7 @@ export interface TaskRollup {
   runs: number;
   failures: number;
   settledUSD: number;
+  unknownCost: number; // runs whose cost is unknown, left out of settledUSD
   byCause: Partial<Record<FailureCause, number>>;
 }
 
@@ -50,7 +51,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function check(run: TaskRunInput): void {
   if (!run.attemptId.trim() || !run.taskType.trim()) throw new Error("task run is missing an attempt");
   if (!DAY.test(run.day)) throw new Error("task run day is invalid");
-  if (!Number.isFinite(run.settledUSD) || run.settledUSD < 0) throw new Error("settled cost is invalid");
+  if (run.settledUSD !== null && (!Number.isFinite(run.settledUSD) || run.settledUSD < 0)) throw new Error("settled cost is invalid");
   if (!Number.isSafeInteger(run.durationMs) || run.durationMs < 0) throw new Error("duration is invalid");
   if (run.outcome === "success") {
     if (run.failureCause !== null) throw new Error("a success has no failure cause");
@@ -71,6 +72,8 @@ export class TaskTelemetry {
       outcome TEXT NOT NULL, failure_cause TEXT, route TEXT, model TEXT,
       settled_usd REAL NOT NULL, duration_ms INTEGER NOT NULL, day TEXT NOT NULL,
       PRIMARY KEY (tenant, attempt_id))`);
+    try { sql.run("ALTER TABLE task_runs ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0"); }
+    catch (error) { if (!/duplicate column/i.test(String(error))) throw error; }
   }
 
   record(tenant: string, run: TaskRunInput): "recorded" | "already-recorded" {
@@ -79,15 +82,16 @@ export class TaskTelemetry {
     return this.sql.transaction(() => {
       const existing = this.sql.rows("SELECT * FROM task_runs WHERE tenant=? AND attempt_id=?", tenant, run.attemptId)[0];
       if (existing) {
-        if (Number(existing.settled_usd) !== run.settledUSD || String(existing.outcome) !== run.outcome
+        const stored = Number(existing.cost_unknown) ? null : Number(existing.settled_usd);
+        if (stored !== run.settledUSD || String(existing.outcome) !== run.outcome
           || (existing.failure_cause === null ? null : String(existing.failure_cause)) !== run.failureCause)
           throw new Error("conflicting task attempt");
         return "already-recorded";
       }
-      this.sql.run(`INSERT INTO task_runs(tenant,attempt_id,task_type,outcome,failure_cause,route,model,settled_usd,duration_ms,day)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      this.sql.run(`INSERT INTO task_runs(tenant,attempt_id,task_type,outcome,failure_cause,route,model,settled_usd,duration_ms,day,cost_unknown)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
         tenant, run.attemptId, run.taskType, run.outcome, run.failureCause, run.route, run.model,
-        run.settledUSD, run.durationMs, run.day);
+        run.settledUSD ?? 0, run.durationMs, run.day, run.settledUSD === null ? 1 : 0);
       return "recorded";
     });
   }
@@ -105,31 +109,32 @@ export class TaskTelemetry {
         outcome: String(row.outcome) as TaskRunInput["outcome"], failureCause: cause,
         route: row.route === null ? null : String(row.route),
         model: row.model === null ? null : String(row.model),
-        settledUSD: Number(row.settled_usd), durationMs: Number(row.duration_ms), day: String(row.day),
+        settledUSD: Number(row.cost_unknown) ? null : Number(row.settled_usd), durationMs: Number(row.duration_ms), day: String(row.day),
         reason: cause === null ? null : FAILURE_REASON_KO[cause],
       };
     });
   }
 
   dailyRollup(tenant: string, day: string): TaskRollup {
-    return rollup(day, this.sql.rows("SELECT outcome, failure_cause, settled_usd FROM task_runs WHERE tenant=? AND day=?", tenant, day));
+    return rollup(day, this.sql.rows("SELECT outcome, failure_cause, settled_usd, cost_unknown FROM task_runs WHERE tenant=? AND day=?", tenant, day));
   }
 
   operatorRollup(day: string): TaskRollup {
-    return rollup(day, this.sql.rows("SELECT outcome, failure_cause, settled_usd FROM task_runs WHERE day=?", day));
+    return rollup(day, this.sql.rows("SELECT outcome, failure_cause, settled_usd, cost_unknown FROM task_runs WHERE day=?", day));
   }
 }
 
 function rollup(day: string, rows: Record<string, unknown>[]): TaskRollup {
   const byCause: Partial<Record<FailureCause, number>> = {};
   let failures = 0;
-  let settledUSD = 0;
+  let settledUSD = 0, unknownCost = 0;
   for (const row of rows) {
-    settledUSD += Number(row.settled_usd);
+    if (Number(row.cost_unknown)) unknownCost += 1;
+    else settledUSD += Number(row.settled_usd);
     if (row.outcome !== "failure") continue;
     failures += 1;
     const cause = String(row.failure_cause) as FailureCause;
     byCause[cause] = (byCause[cause] ?? 0) + 1;
   }
-  return { day, runs: rows.length, failures, settledUSD, byCause };
+  return { day, runs: rows.length, failures, settledUSD, unknownCost, byCause };
 }
