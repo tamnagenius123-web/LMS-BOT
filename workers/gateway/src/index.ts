@@ -29,6 +29,7 @@ import { handleResearchSources, type ResearchSourcesEnv } from "./research-sourc
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentUsage } from "./student-usage.js";
+import { handleStudentWorkspaceProof } from "./student-workspace.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentRecordingAttribution } from "./student-recording-attribution.js";
 import { handleStudentRecordingSpeech } from "./student-recording-speech.js";
@@ -254,6 +255,7 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}, context?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/api/student/workspace-proof") return handleStudentWorkspaceProof(request, env);
     if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
       const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
       return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
