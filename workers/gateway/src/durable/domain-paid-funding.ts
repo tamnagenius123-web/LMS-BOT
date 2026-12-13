@@ -10,6 +10,7 @@ import { readPaidUsage, SqlitePaidCounter } from "../../../../packages/vault/src
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { billingDay, studentPayerBinding } from "./student-payer-binding.js";
 import { isAppTenant } from "./authority-scope.js";
+import { studentBazeGeneration } from "./student-baze-generation.js";
 
 const usd = z.number().positive().max(5);
 const route = { connectionId: z.string().min(1).max(256), credentialVersion: z.int().positive(),
@@ -59,8 +60,18 @@ export class DomainPaidFunding {
     return { ...payer, authorized: current, grant, route, pin };
   }
 
+  // BK11: a student whose generation route is their own gateway key pays
+  // for their own model actions; speech stays on its operator grant.
+  private studentKey(action: DomainPaidAction) {
+    return action === "media-transcribe.transcribe" ? null
+      : studentBazeGeneration(this.sql, this.env, this.owner, () => this.generationCurrent(), this.http, this.now);
+  }
+  private async sessionOk() { try { return await this.sessionCurrent(); } catch { return false; } }
+
   async ready(action: DomainPaidAction) {
     try {
+      const own = this.studentKey(action);
+      if (own) return own.current() && await this.sessionOk();
       const b = this.binding(action);
       if (action === "media-transcribe.transcribe" && !this.audio) return false;
       const day = billingDay.format(this.now()), usage = readPaidUsage(this.sql, this.owner, day);
@@ -82,6 +93,8 @@ export class DomainPaidFunding {
   async generate(action: DomainModelAction, request: ModelRequest) {
     if (request.tenantId !== this.owner || !Object.hasOwn(domainTasks, action)
       || !(domainTasks[action] as readonly string[]).includes(request.task)) throw new ModelFault("invalid_input", "invalid domain model scope");
+    const own = this.studentKey(action);
+    if (own) return own.generate(request, () => this.sessionOk());
     const b = this.binding(action);
     if (!await b.authorized()) throw unavailable();
     const counter = new SqlitePaidCounter(this.sql, this.owner, () => billingDay.format(this.now()), {
