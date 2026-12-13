@@ -7,7 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { studentInboxHtml } from "../../live/inbox.js";
+import { boardAgent, trayCaption, trayHtml } from "./live-state.js";
 import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts } from "./kit.js";
 
 type Pt = { x: number; y: number };
@@ -51,7 +51,7 @@ export function initBoard(app: AppC): ViewMod {
 
   // ---------- markup ----------
   function shell() {
-    const live = app.live(), why = esc(m().availability.agent.reason);
+    const live = app.live();
     if (live) life.add(bindBoardQuiz(must("#v-board"), ctx));
     must("#v-board").innerHTML = `
     <div class="wb" id="c-wb">
@@ -66,17 +66,18 @@ export function initBoard(app: AppC): ViewMod {
         <div class="wb-name"><span class="ic"></span><span class="t-section" id="c-wb-title"></span><span class="t-cap" id="c-wb-sub"></span></div>
         <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">${live ? "나" : "하"}</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
         <div class="r">
-          <button class="btn btn-acc" id="c-wb-tidy" type="button"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>
+          ${live ? '<button class="btn btn-acc" id="c-wb-tidy" type="button" aria-describedby="c-wb-agent-why"><span class="orb orb-ic"></span><span>노트로 퀴즈<span class="long"> 만들기</span></span></button><span class="sr" id="c-wb-agent-why"></span>'
+            : '<button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>'}
           <div class="zoom"><button class="zout" type="button" aria-label="축소" data-z="-1">−</button><button class="num" id="c-wb-zoom" type="button" title="1 = 화면에 맞추기">100%</button><button class="zin" type="button" aria-label="확대" data-z="1">+</button></div>
           <button class="btn btn-ghost" type="button" id="c-wb-export">내보내기</button>
         </div>
       </header>
-      <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-cap muted">오늘</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
-        <div class="tray-sub">끌어서 보드에 놓으면 원문 줄이 같이 와요</div>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="c-tray-list"></div></aside>
-      <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" hidden>수집함</button>
+      <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-cap muted" id="c-tray-cap">${live ? "" : "오늘"}</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
+        <div class="tray-sub">${live ? "최근 수집한 원문이에요 · 본문을 열어 확인해 주세요" : "끌어서 보드에 놓으면 원문 줄이 같이 와요"}</div>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="c-tray-list"></div></aside>
+      <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" aria-controls="c-wb-tray" aria-expanded="false" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${TOOLS.map(([k, l, p]) => `<button class="tb" type="button" data-tool="${k}" aria-pressed="${k === "v"}" title="${l} (${k.toUpperCase()})" aria-label="${l}"><svg viewBox="0 0 20 20">${p}</svg><kbd>${k.toUpperCase()}</kbd></button>`).join("")}
-        <span class="sep"></span>${live ? '<button class="btn" type="button" data-live-quiz>노트로 퀴즈 만들기</button>' : ""}<button class="btn btn-acc ag" type="button" id="c-wb-ask"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span>에이전트</button>
+        ${live ? "" : '<span class="sep"></span><button class="btn btn-acc ag" type="button" id="c-wb-ask"><span class="orb orb-ic"></span>에이전트</button>'}
       </div>
       ${live ? '<div class="wb-live-empty" id="c-wb-empty" hidden><p class="t-ui"></p><p class="t-cap muted">스티키 <kbd>S</kbd> · 텍스트 <kbd>T</kbd> · 프레임 <kbd>F</kbd>로 직접 붙여요</p><button class="btn btn-sm" type="button" data-wb-sticky>스티키 붙이기</button></div>' : ""}
       <div class="wb-think" id="c-wb-think" hidden><span class="think"><span class="orb working"></span><span id="c-wbt-l">보드 읽는 중</span><span class="t-mono" id="c-wbt-t">0:00</span></span></div>
@@ -148,6 +149,7 @@ export function initBoard(app: AppC): ViewMod {
     drawLinks();
     renderReview();
     renderTray();
+    syncAgent();
     // live: an empty board says so (core's reason), with the student's own tools as the way in
     const empty = $("#c-wb-empty");
     if (empty) { const av = m().availability.board; empty.hidden = av.state !== "empty"; must("p.t-ui", empty).textContent = av.reason; }
@@ -560,9 +562,28 @@ export function initBoard(app: AppC): ViewMod {
     }
     return out;
   }
+  /** Live: the header key is the note quiz (the board's one real proposal route) while vm.availability.agent is ok;
+   *  otherwise it stays in place, aria-disabled, and says the agent's own reason. */
+  function syncAgent() {
+    const b = $("#c-wb-tidy"); if (!b || !app.live()) return;
+    const ag = boardAgent(m());
+    b.toggleAttribute("data-live-quiz", ag.quiz);
+    if (ag.quiz) b.removeAttribute("aria-disabled"); else b.setAttribute("aria-disabled", "true");
+    must("#c-wb-agent-why").textContent = ag.quiz ? "저장된 강의 노트를 골라 퀴즈 카드 제안을 받아요" : ag.reason;
+  }
   function renderTray() {
     const l = $("#c-tray-list"); if (!l) return;
-    if (app.live()) { l.innerHTML = studentInboxHtml(m()); return; }
+    if (app.live()) {
+      const cap = $("#c-tray-cap"); if (cap) cap.textContent = trayCaption(m());
+      const html = trayHtml(m()); if (l.dataset.sig === html) return;
+      // keep the student's place: a focused filter tab or key is focused again after the re-render
+      const fe = document.activeElement instanceof HTMLElement && l.contains(document.activeElement) ? document.activeElement : null;
+      const key = fe ? ["data-student-inbox-filter", "data-student-inbox-source", "data-student-inbox-next"].find(a => fe.hasAttribute(a)) : undefined;
+      const val = key && fe ? fe.getAttribute(key) ?? "" : "";
+      l.innerHTML = html; l.dataset.sig = html;
+      if (key) $<HTMLElement>(`[${key}="${CSS.escape(val)}"]`, l)?.focus();
+      return;
+    }
     const tray = B().tray;
     l.innerHTML = tray.length ? tray.map(({ item: x, placed }) => {
       const c = m().courses.find(cc => cc.id === x.courseId);
@@ -745,10 +766,11 @@ export function initBoard(app: AppC): ViewMod {
     const fe = document.activeElement;
     if (app.view === "board" && (!fe || fe === document.body || fe.id === "c-wb-tidy" || fe.id === "c-wb-ask")) vp.focus({ preventScroll: true });
   }
-  /** Live: no agent is connected yet; say so instead of proposing (core's propose would only announce the same). */
+  /** Live has no board tidy route: say so in the agent's own terms (vm.availability.agent), never a scripted proposal. */
   function agentOff(): boolean {
     if (!app.live()) return false;
-    app.toast(m().availability.agent.reason, { mono: "연결 전" });
+    const ag = boardAgent(m());
+    app.toast(ag.tidy, { mono: ag.quiz ? "보드 정리" : "연결 전" });
     return true;
   }
   async function tidy() {
@@ -793,16 +815,30 @@ export function initBoard(app: AppC): ViewMod {
   function acceptOne(pid: string, step: string) { ctx.actions.agent.accept(pid, step); }
   function rejectOne(pid: string, step: string) { ctx.actions.agent.reject(pid, step); }
 
+  // ---------- phone: the 수집함 opens as a sheet over the canvas from its tab (the side tray has no room) ----------
+  const phone = () => innerWidth <= 760;
+  function phoneTray(open: boolean) {
+    const t = must("#c-wb-tray"), tab = must("#c-tray-open");
+    t.classList.toggle("sheet", open); tab.setAttribute("aria-expanded", String(open));
+    if (open) $<HTMLElement>("#c-tray-x", t)?.focus(); else if (t.contains(document.activeElement)) tab.focus();
+  }
+  function syncTrayTab() {
+    const tab = $("#c-tray-open"); if (!tab) return;
+    tab.hidden = phone() ? false : !trayClosed;
+    if (!phone()) { must("#c-wb-tray").classList.remove("sheet"); tab.setAttribute("aria-expanded", String(!trayClosed)); }
+  }
+
   // ---------- chrome + keys ----------
   function bindChrome() {
     $$(".wb-tools .tb").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool ?? "v")));
     must("#c-wb-tidy").addEventListener("click", () => void tidy());
-    must("#c-wb-ask").addEventListener("click", () => void tidy());
+    $("#c-wb-ask")?.addEventListener("click", () => void tidy());
     $$(".zoom [data-z]").forEach(b => b.addEventListener("click", () => zoomAt(view.z * (Number(b.dataset.z) > 0 ? 1.2 : 1 / 1.2))));
     must("#c-wb-zoom").addEventListener("click", () => fit(true));
     must("#c-wb-export").addEventListener("click", exportMd);
-    must("#c-tray-x").addEventListener("click", () => { trayClosed = true; must("#c-wb-tray").classList.add("closed"); must("#c-tray-open").hidden = false; });
-    must("#c-tray-open").addEventListener("click", () => { trayClosed = false; must("#c-wb-tray").classList.remove("closed"); must("#c-tray-open").hidden = true; });
+    must("#c-tray-x").addEventListener("click", () => { if (phone()) { phoneTray(false); return; } trayClosed = true; must("#c-wb-tray").classList.add("closed"); must("#c-tray-open").hidden = false; });
+    must("#c-tray-open").addEventListener("click", () => { if (phone()) { phoneTray(!must("#c-wb-tray").classList.contains("sheet")); return; } trayClosed = false; must("#c-wb-tray").classList.remove("closed"); must("#c-tray-open").hidden = true; });
+    syncTrayTab();
     must("#c-wb-review").addEventListener("click", e => {
       const b = closest(e, "[data-rv]"); if (!b) return;
       const k = b.dataset.rv, r = must("#c-wb-review");
@@ -829,6 +865,7 @@ export function initBoard(app: AppC): ViewMod {
     if (mod && e.key === "-") { e.preventDefault(); zoomAt(view.z / 1.2); return; }
     if (mod && e.key.toLowerCase() === "z" && !typing && !e.defaultPrevented) { const inv = undo.pop(); if (inv) { e.preventDefault(); ctx.actions.board.apply(inv); } return; }
     if (typing || mod || e.altKey) { if (e.key === "Escape" && typing) (e.target as HTMLElement).blur(); return; }
+    if (e.key === "Escape" && $("#c-wb-tray.sheet")) { e.preventDefault(); phoneTray(false); return; }
     // ↵ / Esc decide the whole proposal only from the canvas or the page: on a focused control (거절, a per-step ✕,
     // a card) the key belongs to that control, so Enter on 거절 can never accept everything.
     const p = boardProp(), onControl = !!closest(e, "button, a[href], summary, [role='button'], [tabindex]:not(#c-wb-vp)");
@@ -847,7 +884,7 @@ export function initBoard(app: AppC): ViewMod {
     }
   });
   life.on(window, "keyup", e => { if (e.code === "Space") { spaceDown = false; vp?.classList.remove("pan"); } });
-  life.on(window, "resize", () => { if (app.view === "board" && built) placeSelbar(); });
+  life.on(window, "resize", () => { if (app.view === "board" && built) { placeSelbar(); syncTrayTab(); } });
   app.cmds.addSticky = () => { if (!built) return; const r = vp.getBoundingClientRect(), p = toWorld(r.left + r.width / 2, r.top + r.height / 2); addSticky(p.x - 94, p.y - 75); };
   app.cmds.tidy = () => void tidy();
 

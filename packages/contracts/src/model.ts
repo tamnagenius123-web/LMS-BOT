@@ -10,7 +10,8 @@ export type TaskKind = "daily-chat" | "route-choice" | "notice-extract" | "study
   | "paper-translate" | "figure-explain" // SK10
   | "summary-notes" // SK04
   | "exam-prep" // SK05
-  | "form-draft"; // SK14
+  | "form-draft" // SK14
+  | "notebook-answer"; // MY07.3
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface ModelRequest {
   tenantId: string; requestId: string; task: TaskKind; effort: ReasoningEffort;
@@ -36,7 +37,7 @@ export const ROUTES: Readonly<Record<TaskKind, ReasoningEffort>> = {
   "daily-chat": "low", "route-choice": "low", "notice-extract": "medium",
   "study-outline": "high", "study-unit": "medium", "study-final": "high",
   "paper-translate": "medium", "figure-explain": "medium", "summary-notes": "medium",
-  "exam-prep": "medium", "form-draft": "medium",
+  "exam-prep": "medium", "form-draft": "medium", "notebook-answer": "medium",
 };
 export class ModelFault extends Error {
   constructor(public readonly code: "invalid_input" | "reauth_required" | "provider_failed" |
