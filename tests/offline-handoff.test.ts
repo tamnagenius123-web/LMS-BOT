@@ -8,7 +8,7 @@ import type { AudioChunkData, MediaBundleData, MediaProbePort } from "../package
 import { probeTools } from "../packages/runtime/src/dispatcher.js";
 import { ffprobeMediaProbe } from "../workers/media/src/download.js";
 import { MediaAudioStore, ffmpegAudioCommands, ffprobeAudioProbe } from "../workers/media/src/extract-audio.js";
-import { offlineItemId } from "../workers/media/src/offline-upload.js";
+import { OfflineHandoffStore, offlineItemId } from "../workers/media/src/offline-handoff.js";
 import { courseKey, fixture, monday, tenantId, wav } from "./offline-upload-fixture.js";
 
 const SCRATCH = mkdtempSync(join(tmpdir(), "lms-u40-"));
@@ -18,12 +18,13 @@ const REAL = present("ffmpeg") && present("ffprobe");
 const fakeProbe: MediaProbePort = { probeFile: async () => ({ status: "ok", durationSeconds: 1, formatName: "wav" }) };
 
 async function attributed(probe: MediaProbePort, seconds = 1) {
-  const f = await fixture({ probe, workdir: SCRATCH }), recording = await f.upload(wav(5, seconds));
+  const f = await fixture(), recording = await f.upload(wav(5, seconds));
+  const store = new OfflineHandoffStore({ vault: f.vault, objects: f.objects, now: f.now, release: "test", probe, workdir: SCRATCH });
   const result = await f.attribute(recording, { courseKey, date: monday });
   assert.equal(result.status, "attributed");
   if (result.status !== "attributed") throw new Error("unreachable");
   const handoff = (ref = result.attributed, runId = "handoff-1") =>
-    f.store.handoff({ tenantId, userId: tenantId, runId, attributed: ref });
+    store.handoff({ tenantId, userId: tenantId, runId, attributed: ref });
   return { ...f, recording, attributed: result.attributed, handoff };
 }
 

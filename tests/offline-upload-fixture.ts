@@ -3,7 +3,6 @@ import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.
 import type { AttributedRecordingData } from "../packages/contracts/src/offline-recording.js";
 import { courseKeyOf } from "../packages/contracts/src/timetable.js";
 import { hashValue } from "../packages/core/src/collection.js";
-import type { MediaProbePort } from "../packages/contracts/src/media.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { TimetableStore } from "../workers/collector/src/timetable.js";
@@ -25,7 +24,7 @@ export function wav(sample: number, seconds = 1): Uint8Array {
   return bytes;
 }
 
-export async function fixture(handoff?: { probe: MediaProbePort; workdir: string }) {
+export async function fixture() {
   const objects = new MemoryObjectStore(), vault = new VaultStore(objects), now = () => "2026-12-13T00:00:00.000Z";
   await new TimetableStore(vault, { now, release: "test" }).sync({ tenantId, userId, syncId: "sync-1", term,
     capture: { sourceLocator: "fixture:timetable", records: [{ courseCode: "CSE101", title: "자료구조", section: "01",
@@ -44,7 +43,7 @@ export async function fixture(handoff?: { probe: MediaProbePort; workdir: string
     await vault.commitHead(ref, null);
     return ref;
   };
-  const store = new OfflineUploadStore({ vault, objects, now, release: "test", ...handoff });
+  const store = new OfflineUploadStore({ vault, objects, now, release: "test" });
   const attribute = (recording: ArtifactRef, selection: { courseKey: string; date: string } | null, runId = "run-1") =>
     store.attribute({ tenantId, userId, runId, recording, selection });
   const artifacts = async (recording: ArtifactRef) => {
