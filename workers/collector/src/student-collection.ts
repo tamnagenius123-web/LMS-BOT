@@ -159,8 +159,9 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       return !!current && refKey(current.timetableRef) === refKey(scope.timetableRef)
         && refKey(current.bindingsRef) === refKey(scope.bindingsRef);
     };
-    if (previous && !sameTargets(previous.targets, scope.targets))
-      return json({ ok: false, reason: "이전 수집과 현재 과목 연결이 달라요. 이전 범위를 임의로 이어서 수집할 수 없어 확인이 필요해요." });
+    // U53: a changed course set (수강정정, a new term) starts a fresh round. The earlier round is read, or sealed when it
+    // was interrupted, under its own course set and is only this round's diff baseline: it is never continued.
+    const changed = !!previous && !sameTargets(previous.targets, scope.targets);
     await sourceCurrent();
     if (!await currentBindings()) throw new AuthorityChanged();
     const preparedState = await readRuns();
@@ -174,11 +175,12 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     };
     const current = async () => { await check(); return true; };
     const store = new PersistentCollectionStore(objects, owner, scope.targets, { requestLimit, current });
-    let earlier = previous ? await store.loadSnapshot(owner.tenantId, previous.roundId) : null;
-    if (previous?.recoverable && !earlier) earlier = await store.recoverSnapshot(previous.roundId, now, release);
+    const earlierStore = changed ? new PersistentCollectionStore(objects, owner, previous!.targets, { requestLimit, current }) : store;
+    let earlier = previous ? await earlierStore.loadSnapshot(owner.tenantId, previous.roundId) : null;
+    if (previous?.recoverable && !earlier) earlier = await earlierStore.recoverSnapshot(previous.roundId, now, release);
     if (previous && !earlier) throw new Error("stored round missing");
     const data: CollectionSnapshot | undefined = earlier?.data;
-    const awaiting = data?.results.filter(course => course.status === "awaiting-auth").map(course => course.target.courseKey) ?? [];
+    const awaiting = changed ? [] : data?.results.filter(course => course.status === "awaiting-auth").map(course => course.target.courseKey) ?? [];
     const failed = data?.results.some(course => course.status === "failed") ?? false;
     if (awaiting.length && previous!.generation >= authority.generation && !failed) {
       const state = await readRuns();
@@ -190,13 +192,13 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     }
     const round: FanoutInput = { ...owner, roundId, day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul",
       year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), targetCourses: scope.targets };
-    if (data && data.status !== "collected") {
+    if (data && data.status !== "collected" && !changed) {
       round.previousRoundId = data.roundId;
       if (awaiting.length && previous!.generation < authority.generation) {
         round.mode = "resume-auth"; round.resumeCourseKeys = awaiting;
       } else round.mode = "retry-failed";
     } else if (data) round.diffBaselineRoundId = data.roundId;
-    const action = fanoutAction({ store, now, release, artifactNamespace: namespace,
+    const action = fanoutAction({ store, baselineStore: earlierStore, now, release, artifactNamespace: namespace,
       policy: env.FANOUT_POLICY ?? DEFAULT_FANOUT_POLICY,
       authenticated: { originals: new ObservedNotebookOriginals(objects, vault), sources: { async open() {
         return { owner, current, source: {

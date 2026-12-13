@@ -15,7 +15,7 @@ test("usage authorizes the app owner and a read without a ledger creates no tabl
   const tables = () => sql.rows("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name");
   const before = tables();
   assert.deepEqual(await secret.usage(owner, owner, day),
-    { day, metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} });
+    { day, metered: false, spentUSD: 0, heldUSD: 0, capUSD: 5, capSource: "default", capReached: false, byRoute: {} });
   assert.deepEqual(tables(), before);
   await assert.rejects(secret.usage(owner, other, day), /scope/);
   await assert.rejects(secret.usage(other, other, day), /scope/);
@@ -24,7 +24,7 @@ test("usage authorizes the app owner and a read without a ledger creates no tabl
   assert.equal((await secret.usage(owner, owner, day)).metered, false);
 });
 
-test("usage separates settled receipt amounts from holds and only reports a writer-supplied cap", async t => {
+test("usage separates settled receipt amounts from holds and reports a writer-supplied cap as explicit", async t => {
   const { sql, close } = nodeSqlitePort(); t.after(close);
   const secret = new UserSecretAuthority(sql, {}, async id => id === owner);
   let admissionDay = day;
@@ -38,7 +38,7 @@ test("usage separates settled receipt amounts from holds and only reports a writ
     throw new Error("synthetic unresolved charge");
   }), /synthetic unresolved/);
   const usage = await secret.usage(owner, owner, day);
-  assert.deepEqual(usage, { day, metered: true, spentUSD: 0.3, heldUSD: 0.4, capUSD: 0.93, byRoute: { embedding: 0.3 } });
+  assert.deepEqual(usage, { day, metered: true, spentUSD: 0.3, heldUSD: 0.4, capUSD: 0.93, capSource: "explicit", capReached: false, byRoute: { embedding: 0.3 } });
   assert.deepEqual(parseStudentUsage(usage), usage);
   assert.equal(parseStudentUsage({ ...usage, connectionId: "synthetic" }), null);
   assert.equal(parseStudentUsage({ ...usage, metered: false }), null);
@@ -52,5 +52,5 @@ test("usage separates settled receipt amounts from holds and only reports a writ
   const next = new SqlitePaidCounter(sql, owner, () => admissionDay);
   await next.run(1, async () => ({ value: null, accountedUSD: 0.5 }));
   assert.deepEqual(await secret.usage(owner, owner, admissionDay),
-    { day: admissionDay, metered: true, spentUSD: 0.5, heldUSD: 0, capUSD: null, byRoute: {} });
+    { day: admissionDay, metered: true, spentUSD: 0.5, heldUSD: 0, capUSD: 5, capSource: "default", capReached: false, byRoute: {} });
 });

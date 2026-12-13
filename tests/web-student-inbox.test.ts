@@ -271,4 +271,8 @@ test("an item the school deleted is a 학교에서 삭제됨 row with its stored
   assert.match(html, /저장된 마지막 원문은 지우지 않고 남겨 두었어요/);
   assert.match(html, /data-student-inbox-source="[^"]*gone[^"]*">본문 열기</);
   assert.doesNotMatch(html.slice(html.indexOf("lms-inbox-removed")), /분류 모름|data-inbox-evidence/);
+  const assignment = model(page({ baseline: false, courses: [{ courseKey: COURSE, state: "known", removals: "known", items: [
+    { ...base, kind: "assignment", dueAt: "2026-12-05T14:59:59Z", removed: true }] }, { courseKey: OTHER, state: "known", items: [] }] }));
+  assert.equal(assignment.inbox[0]!.dday, null, "a deleted assignment's deadline is never counted down");
+  assert.doesNotMatch(studentInboxHtml(assignment), /LMS 마감|D-/);
 });

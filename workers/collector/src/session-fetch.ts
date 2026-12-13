@@ -156,6 +156,7 @@ function attachmentsOf(v: unknown): CanvasItemBody["attachments"] | null {
   }
   return out;
 }
+const DUE_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 function itemOf(stream: string, v: unknown): CanvasItemBody | null {
   const o = record(v), id = o && idOf(o.id), locator = o && canvasUrl(o.html_url);
   if (!o || !id || !locator) return null;
@@ -167,9 +168,11 @@ function itemOf(stream: string, v: unknown): CanvasItemBody | null {
   }
   const description = nullableText(o, "description");
   if (typeof o.name !== "string" || description === undefined) return null;
-  // The register lists no modification time for an assignment; due_at is not one.
+  // The register lists no modification time for an assignment; due_at is not one. It is the LMS deadline (U54), kept
+  // as served when it is a full timestamp with an offset; null, missing or anything else is no deadline, not a fault.
+  const dueAt = typeof o.due_at === "string" && DUE_AT.test(o.due_at) && !Number.isNaN(Date.parse(o.due_at)) ? o.due_at : undefined;
   return { itemId: `assignment:${id}`, modifiedAt: "", kind: "assignment", title: o.name,
-    body: description ?? "", sourceLocator: locator.href, attachments: [] };
+    body: description ?? "", sourceLocator: locator.href, attachments: [], ...(dueAt ? { dueAt } : {}) };
 }
 function nextLink(link: string | null | undefined, current: URL): URL | null | undefined {
   for (const part of (link ?? "").split(",")) {

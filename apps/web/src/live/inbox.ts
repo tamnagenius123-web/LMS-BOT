@@ -1,11 +1,23 @@
 import type { Availability, InboxItemView, Source, ViewModel } from "../core/types.js";
-import { kstStamp } from "../core/kst.js";
+import { kst, kstStamp } from "../core/kst.js";
 import type { InboxReadView, StudentInboxRead } from "../student-inbox.js";
 import { classificationLabels } from "./classification-labels.js";
 import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 /** One projection for the existing inbox and board tray; a title is never a classification or a body excerpt. */
-export function projectStudentInbox(read: StudentInboxRead | null, epoch: number, retained = false): {
+/** U54: an assignment's LMS deadline in KST, with D-n by KST calendar day until the instant passes, then 지난 마감. A row
+ *  without a stored deadline says so; a value that is not a timestamp is shown as it is, without a count. */
+function deadlineWords(dueAt: string | undefined, now: Date): { time: string; dday: string | null } {
+  if (dueAt === undefined) return { time: "LMS 마감 정보 없음", dday: null };
+  const at = Date.parse(dueAt), stamp = kstStamp(dueAt);
+  if (stamp === dueAt || Number.isNaN(at)) return { time: "마감 " + dueAt, dday: null };
+  if (at <= now.getTime()) return { time: "지난 마감 · " + stamp, dday: null };
+  const day = (d: Date) => { const t = kst(d); return Date.UTC(t.y, t.m - 1, t.d); };
+  const days = Math.round((day(new Date(at)) - day(now)) / 86_400_000), dday = days ? "D-" + days : "D-day";
+  return { time: `마감 ${stamp} · ${dday}`, dday };
+}
+
+export function projectStudentInbox(read: StudentInboxRead | null, epoch: number, retained = false, now = new Date()): {
   items: InboxItemView[]; sources: Record<string, Source>; availability: Availability; read: InboxReadView;
 } {
   const items: InboxItemView[] = [], sources: Record<string, Source> = {};
@@ -21,13 +33,16 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   for (const course of value.courses) for (const entry of course.items) {
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
     const summary = entry.removed ? REMOVED_NOTE : entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
+    // U57: a deleted assignment's LMS deadline is no longer proposed; the row shows when its original was last stored.
+    const due = entry.kind === "assignment" && !entry.removed ? deadlineWords(entry.dueAt, now) : null;
+    const time = due ? due.time : kstStamp(entry.modifiedAt), timeISO = due ? entry.dueAt ?? "" : entry.modifiedAt;
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
-      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${kstStamp(entry.modifiedAt)}`, chip: entry.removed ? REMOVED : "저장된 원문",
+      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${time}`, chip: entry.removed ? REMOVED : "저장된 원문",
       body: "", highlight: null, timecode: null, note: summary,
       readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
     sources[id] = source;
     items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
-      time: kstStamp(entry.modifiedAt), timeISO: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false,
+      time, timeISO, sourceId: id, source, why: null, dday: due?.dday ?? null, action: null, fresh: false, stale: false,
       classification: entry.removed ? null : entry.classification, ...entry.removed ? { removed: true as const } : {} });
   }
   const removedCount = items.filter(item => item.removed).length, originalCount = items.length - removedCount;
