@@ -14,14 +14,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { SCENARIOS, FULL_COURSES } from "../apps/web/scripts/check-scenarios.mjs";
+import { FULL_COURSES } from "../apps/web/scripts/check-scenarios.mjs";
+import { FAILURE_MODES, LOADING, leaked, mountLiveApp } from "./live-failure-injection.mjs";
 
 const args = process.argv.slice(2), flag = (n, d) => { const i = args.indexOf("--" + n); return i >= 0 ? args[i + 1] : d; };
 const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
 const origin = "https://failure-modes.invalid", NOW = new Date("2026-09-15T01:17:00Z");
-const SENTINEL = "LEAK-app:tenant-9f2 sk_test_DO_NOT_SHOW";
-const LOADING = /확인하고 있어요|읽고 있어요|불러오는 중|만들고 있어요|준비하고 있어요/;
 
 /** The surfaces each group feeds, what an empty-but-valid answer is, and what the surface must never claim. */
 const GROUPS = {
@@ -41,36 +40,17 @@ const GROUPS = {
   study: { paths: ["/api/student/study-drafts"], views: ["notes", "today"], empty: () => ({ drafts: [], cursor: null }),
     never: /복습 노트 0개/, honest: /./ },
 };
-const MODES = ["401", "403", "409", "503", "timeout", "offline", "empty"];
-const groups = flag("groups", Object.keys(GROUPS).join(",")).split(","), modes = flag("modes", MODES.join(",")).split(",");
-const failure = mode => ({ 401: [401, { status: "sign_in_required", detail: SENTINEL }], 403: [403, { status: "forbidden", detail: SENTINEL }],
-  409: [409, { status: "conflict", detail: SENTINEL }], 503: [503, { status: "unavailable", detail: SENTINEL, error: SENTINEL }] }[mode]);
+const groups = flag("groups", Object.keys(GROUPS).join(",")).split(","), modes = flag("modes", FAILURE_MODES.join(",")).split(",");
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const rows = [];
 const record = (name, label, ok, detail = "") => { rows.push({ name, label, ok }); if (!ok) console.log(`FAIL [${name}] ${label}${detail ? "  — " + detail : ""}`); };
 try {
   for (const g of groups) for (const mode of modes) for (const width of [1440, 390]) {
-    const group = GROUPS[g], scenario = SCENARIOS.full, state = scenario.make();
-    let failing = false;
+    const group = GROUPS[g];
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
-    await context.route("**/*", async route => {
-      const request = route.request(), url = new URL(request.url());
-      if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/") return route.fulfill({ status: 200, contentType: "text/html", body: html });
-      if (failing && group.paths.includes(url.pathname)) {
-        if (mode === "timeout") return route.abort("timedout");
-        if (mode === "offline") return route.abort("internetdisconnected");
-        if (mode === "empty") return route.fulfill({ json: group.empty() });
-        const [status, json] = failure(mode);
-        return route.fulfill({ status, json });
-      }
-      let body = null; try { body = request.postDataJSON(); } catch { /* not JSON */ }
-      const own = state.api(request.method(), url.pathname, body, url.searchParams);
-      const [status, json] = own ?? (url.pathname === "/api/student/connection" ? scenario.connection
-        : url.pathname === "/api/student/overview" ? scenario.overview : scenario.other);
-      return route.fulfill({ status, json });
-    });
+    const net = await mountLiveApp(context, { html, origin });
+    const setFailing = on => on ? net.fail(group.paths, mode, group.empty) : net.heal();
     const page = await context.newPage();
     await page.clock.setFixedTime(NOW);
     const errors = [];
@@ -79,11 +59,11 @@ try {
     for (const view of group.views) {
       const name = `${g}-${mode}-${view}-${width}`;
       // A good first read (kept), then the failure from the start of a fresh load (first read fails).
-      failing = false;
+      setFailing(false);
       await page.goto(`${origin}/?onboarding=0#${view}`);
       await page.waitForTimeout(1800);
       const good = await text();
-      failing = true;
+      setFailing(true);
       if (["503", "timeout", "offline"].includes(mode)) {
         // A transient failure on a re-read: 다시 확인 in the account panel re-reads everything (source.refresh).
         await page.evaluate(() => { location.hash = "#settings"; });
@@ -98,7 +78,7 @@ try {
       await page.goto(`${origin}/?onboarding=0#${view}`);
       await page.waitForTimeout(3500);
       const shown = await text();
-      record(name, "leak: no raw error body, key or tenant id on the page", !shown.includes("LEAK-") && !shown.includes("sk_test"));
+      record(name, "leak: no raw error body, key or tenant id on the page", !leaked(shown));
       const stuck = shown.split("\n").filter(l => LOADING.test(l));
       record(name, "settled: no loading sentence left once the requests answered", stuck.length === 0, stuck.slice(0, 2).join(" | "));
       const claims = shown.split("\n").filter(l => group.never.test(l));
