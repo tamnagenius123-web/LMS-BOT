@@ -8,7 +8,10 @@ import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignme
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 import { classificationLabels } from "../live/classification-labels.js";
-import { displayRange, htmlText, renderHtmlText } from "./html-text.js";
+import { displayRange, htmlText, renderHtmlText, unreadableBodyKind } from "./html-text.js";
+
+const UNREADABLE_BODY = { image: "본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요",
+  media: "본문이 영상이나 첨부 미디어로만 되어 있어요 · LMS에서 확인해 주세요", none: "본문이 비어 있어요" } as const;
 
 const PAGE = 20;
 export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
@@ -28,6 +31,35 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
   const found = root.querySelector<T>(sel);
   if (!found) throw new Error("Missing element " + sel);
   return found;
+}
+
+/** DP04.58: where a dialog's opener stood. A live update while the dialog is open (since #1562 a usage re-read after a
+ *  paid draft; also a new inbox page or calendar read) can re-render the view and replace the opener with a new element.
+ *  Its key is what it opens: its id, or its data-* attributes (data-student-inbox-source, data-src, ...), never its text. */
+interface OpenerPlace { tag: string; id: string; data: [string, string][]; regionId: string; viewId: string }
+const dataOf = (el: Element) => el.getAttributeNames().filter(name => name.startsWith("data-")).map(name => [name, el.getAttribute(name) ?? ""] as [string, string]);
+const shown = (el: Element) => el.getClientRects().length > 0;
+function openerPlace(el: HTMLElement): OpenerPlace {
+  return { tag: el.tagName, id: el.id, data: dataOf(el), regionId: el.parentElement?.closest<HTMLElement>("[id]")?.id ?? "",
+    viewId: el.closest<HTMLElement>(".view[id]")?.id ?? "" };
+}
+/** Where focus goes when a dialog closes and its opener was replaced: the element now standing in its place (the same key,
+ *  in its old region, then in its view), else the current view's heading, so focus is never left on <body>. */
+function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
+  const byId = place.id ? doc.getElementById(place.id) : null;
+  if (byId && !byId.closest("dialog")) return byId;
+  const same = (el: Element): el is HTMLElement => el instanceof HTMLElement && el.tagName === place.tag && !el.closest("dialog")
+    && dataOf(el).length === place.data.length && place.data.every(([name, value]) => el.getAttribute(name) === value);
+  const region = place.regionId ? doc.getElementById(place.regionId) : null, view = place.viewId ? doc.getElementById(place.viewId) : null;
+  if (place.data.length) for (const root of [region, view]) {
+    const found = root ? [...root.querySelectorAll(place.tag)].filter(same) : [];
+    const pick = found.find(shown) ?? found[0];
+    if (pick) return pick;
+  }
+  const root = view?.isConnected && shown(view) ? view : [...doc.querySelectorAll<HTMLElement>(".view")].find(shown);
+  const heading = root?.querySelector<HTMLElement>("h1, h2, h3, [role=heading]");
+  if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  return heading ?? null;
 }
 
 export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch,
@@ -50,12 +82,17 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
 
   // DP04.17: each dialog takes a history entry while an option takes part (core/back.ts): Back closes it
   const entries = new Map([add, source, material].map(d => [d, dialogHistory(d)] as const));
+  let returnPlace: OpenerPlace | null = null;
   const show = (d: HTMLDialogElement) => {
     returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    returnPlace = returnFocus && returnFocus !== doc.body ? openerPlace(returnFocus) : null;
     if (!d.open) { d.showModal(); entries.get(d)?.opened(); }
   };
   for (const d of [add, source, material]) {
-    d.addEventListener("close", () => { if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); });
+    d.addEventListener("close", () => {
+      const target = returnFocus?.isConnected ? returnFocus : returnPlace && standIn(doc, returnPlace);
+      target?.focus({ preventScroll: true });
+    });
     d.addEventListener("click", e => { if (e.target === d) d.close(); });
   }
   for (const closer of doc.querySelectorAll<HTMLElement>("[data-lms-close]")) closer.addEventListener("click", () => closer.closest("dialog")?.close());
@@ -100,7 +137,8 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
             // U59: the stored body may be HTML; the student reads its text projection. A body of markup alone is empty.
             const view = htmlText(read.body), empty = !view.text.trim(), files = read.attachmentCount;
             if (!empty) renderHtmlText(doc, text, view);
-            else text.textContent = files ? `본문 없이 첨부파일 ${files}개` : "본문이 비어 있어요";
+            // U91: an image or embed alone is not an empty notice; it is read in the LMS (link below).
+            else text.textContent = files ? `본문 없이 첨부파일 ${files}개` : UNREADABLE_BODY[unreadableBodyKind(read.body) ?? "none"];
             const lines = [files && !empty ? `첨부파일 ${files}개` : "",
               empty && s.kind === "assignment" ? "본문이 없는 과제라 초안을 만들 수 없어요 · LMS에서 과제 원문과 첨부파일을 확인해 주세요" : ""]
               .filter(Boolean);

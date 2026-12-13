@@ -25,5 +25,8 @@ test("the switch words say on with version and end, revoked, ended, or not eligi
   assert.equal(optInWords({ ...optIn, version: 2, revokedAt: "2026-12-06T09:00:00+09:00" }, true, NOW), "꺼짐 · 버전 2에서 철회했어요 (2026-12-06)");
   assert.equal(optInWords(optIn, true, Date.parse("2027-01-01T00:00:00+09:00")), "꺼짐 · 기간이 끝났어요 (2026-12-31)");
   assert.equal(optInWords(null, true, NOW), "꺼짐 · 아직 켠 적 없어요");
+  // U87: the server writes UTC instants; a day is the KST calendar day, also before 09:00 KST
+  assert.equal(optInWords({ ...optIn, expiresAt: "2026-12-30T15:30:00Z" }, true, NOW), "켜짐 · 버전 1 · 2026-12-31까지");
+  assert.equal(optInWords({ ...optIn, version: 2, revokedAt: "2026-12-05T15:30:00.000Z" }, true, NOW), "꺼짐 · 버전 2에서 철회했어요 (2026-12-06)");
   assert.equal(optInWords(null, false, NOW), "학기 끝을 알 수 없는 과목이라 켤 수 없어요");
 });

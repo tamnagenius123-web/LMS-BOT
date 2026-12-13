@@ -158,6 +158,16 @@ export interface CalendarEventData {
   // replaces (an update or a cancellation), or null when this revision
   // created the event.
   supersedesRevision: string | null;
+  // U82: present only on the effective event derived from the student's own decision (내가 확정) on a proposal: the
+  // date and time above are then the student's, and `school` is what the school's text said, kept for the student to see.
+  decidedBy?: CalendarStudentDecision;
+}
+
+export interface CalendarStudentDecision {
+  by: "student";
+  event: ArtifactRef; // the event revision the student decided on
+  open: readonly string[]; // what the school's text left open when the student decided
+  school: { status: CalendarEventStatus; reason: string | null; date: string | null; time: string | null };
 }
 
 export interface CalendarEventChange {

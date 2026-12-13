@@ -56,6 +56,8 @@ export interface Source {
   note: string | null;
   /** Stored original, fetched only on explicit open; no body is inferred from its listing. */
   readRef?: StudentInboxRef;
+  /** U91: the stored body is only an image or other embedded media, so nothing was judged from it. */
+  unreadable?: "image" | "media";
 }
 
 /** Where a button takes the student. `connect` (DP03.3, live account needs only): opens the connection gate in place

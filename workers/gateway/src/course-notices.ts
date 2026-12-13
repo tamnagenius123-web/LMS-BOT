@@ -14,7 +14,7 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import { TimetableStore } from "../../collector/src/timetable.js";
 import { readStoredNoticeClassification } from "../../digest/src/notice-classification.js";
 import type { NoticeBodyEvidence } from "../../../packages/contracts/src/notice-classification.js";
-import { extractDateCandidates } from "../../digest/src/notice-digest.js";
+import { readableDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory, type StudentConnectionEnv } from "./student-connection.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
@@ -269,7 +269,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
           dates: [], removed: true }]
         : [{ artifactId: source.artifactId, revisionId: source.revisionId,
         kind: source.data.kind, title: source.data.title,
-        dates: extractDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
+        dates: readableDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
           !!(source.sourceOccurredAt || source.data.modifiedAt)), ...lmsDeadline(source.data),
         cancellation: cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null }]);
       return reply({ sources, cursor: next }, 200);

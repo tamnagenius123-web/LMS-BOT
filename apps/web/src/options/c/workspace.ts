@@ -3,6 +3,7 @@
 // 완료 (with the Google id the gateway recorded) · 실패 (with the reason). State is pane-local (live/workspace.ts is
 // the thin client); the pane sits in its own persistent host, so a settings repaint never wipes what is being typed.
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
+import { kstDate } from "../../core/kst.js";
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
   DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
@@ -47,6 +48,9 @@ const blank = (): Record<WorkspaceOperation, Op> =>
 // student deletes it in Google that receipt is still there, so the pane words this run's answer instead.
 function exported(value: Record<string, unknown>): Op {
   const remoteId = typeof value.remoteEventId === "string" ? value.remoteEventId : null;
+  // U82: a date nobody confirmed is not written; retrying would not change that, confirming it in the calendar does
+  if (value.action === "proposal")
+    return { phase: "ready", text: "아직 확정하지 않은 일정이라 넣지 않았어요. 캘린더에서 확정하면 넣을 수 있어요.", remoteId: null };
   if (value.present !== true) return { phase: "failed", text: "Google 캘린더에 넣지 못했어요. 캘린더를 확인한 뒤 다시 시도해 주세요.", remoteId: null };
   const text = value.action === "unchanged" ? "이미 Google 캘린더에 있어요. 다시 넣지 않았어요."
     : value.action === "create" ? "Google 캘린더에 넣었어요." : "Google 캘린더에 다시 넣었어요.";
@@ -119,7 +123,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
         : !list.items.length ? `<p class="t-cap muted set-why">${esc(empty)}</p>` : ok(list.items);
     const select = (name: string, label: string, options: [string, string][]) => `<div class="ws-f"><label for="ws-${name}">${esc(label)}</label>`
       + `<select id="ws-${name}" name="${name}" required>${options.map(([v, l]) => `<option value="${esc(v)}"${values[name] === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
-    const day = (iso: string | null) => iso ? iso.slice(0, 10) : "날짜 모름";
+    // U87: the KST calendar day of a mail or recording instant, not its UTC day
+    const day = (iso: string | null) => iso ? kstDate(iso) : "날짜 모름";
     switch (op) {
       case "driveUpload": {
         if (folders?.status === "ok" && !folders.items.length)

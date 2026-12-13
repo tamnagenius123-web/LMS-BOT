@@ -7,7 +7,7 @@ import { NotebookSourceSetRepository } from "../../../packages/vault/src/learner
 import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
-import { extractDateCandidates } from "../../digest/src/notice-digest.js";
+import { readableDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
@@ -84,7 +84,7 @@ export async function handleStudentSourceDetail(request: Request, bucket: R2Buck
     const detail = studentSourceDetailSchema.parse({ notebookId: intent.notebookId,
       sourceSetRevisionId: intent.sourceSetRevisionId, source: intent.source, title: data.title, body: data.body,
       kind: data.kind, sourceUrl: sourceLink(data.sourceLocator), observedAt: original.observedAt,
-      dates: extractDateCandidates(data.body, original.sourceOccurredAt || data.modifiedAt || original.observedAt,
+      dates: readableDateCandidates(data.body, original.sourceOccurredAt || data.modifiedAt || original.observedAt,
         !!(original.sourceOccurredAt || data.modifiedAt)) });
     await authorize();
     // This repository checks every original grant, then the selection head's etag.

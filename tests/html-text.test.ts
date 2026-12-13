@@ -74,3 +74,26 @@ test("a quote after an emoji keeps every character, in a plain body and through 
     assert.equal(displayQuote(view, { start, end: start + quote.length, text: quote }), quote);
   }
 });
+
+test("U91: an image or embed with no text is unreadable, and a span in an attribute is never shown", async () => {
+  const { hasReadableText, unreadableBodyKind, readableSpan } = await import("../packages/core/src/html-text.js");
+  const poster = '<p><img src="https://x.invalid/p.png" alt="3월 10일 시험"></p>';
+  assert.equal(hasReadableText(poster), false);
+  assert.equal(unreadableBodyKind(poster), "image");
+  assert.equal(unreadableBodyKind('<p><iframe src="https://x.invalid/v"></iframe></p>'), "media");
+  assert.equal(unreadableBodyKind("<p> </p>"), null, "markup with nothing in it is simply empty");
+  assert.equal(unreadableBodyKind("<p>본문</p><img src=x>"), null, "a body with text is readable");
+  assert.equal(unreadableBodyKind("plain text"), null);
+  const alt = poster.indexOf("3월"), shown = readableSpan(poster);
+  assert.equal(shown(alt, alt + 6), false, "alt text is not shown");
+  const mixed = "<p>보강 3월&nbsp;12일 &amp; 실습</p>", inMixed = readableSpan(mixed), at = mixed.indexOf("3월");
+  assert.equal(inMixed(at, mixed.indexOf("일 ") + 1), true, "an entity inside visible text is shown");
+  assert.equal(inMixed(0, 3), false, "the tag itself is not shown");
+  assert.equal(readableSpan("plain 3월 12일")(6, 12), true);
+  // Only characters that come from body text count. A character the projection generates for a tag (a list bullet
+  // today, U108's [그림: alt] placeholder later) never makes an image-only body readable.
+  assert.equal(hasReadableText("<ul><li><img src=x alt=포스터></li></ul>"), false, "a bullet around an image is not text");
+  assert.equal(unreadableBodyKind("<ol><li><img src=x></li></ol>"), "image");
+  assert.equal(hasReadableText("<ul><li>과제 안내</li></ul>"), true);
+  assert.equal(hasReadableText("<p>a &lt; b</p>"), true);
+});

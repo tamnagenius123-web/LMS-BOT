@@ -3,6 +3,7 @@
 // attendance runs only once the browser runtime is connected, and the wording says so. A 401 on a switch the student
 // pressed is DP04.27's expired block; the pending change keeps its request id, so pressing it again after signing in is
 // the same request. Live only: the preview has no opt-ins.
+import { kstDate } from "../../core/kst.js";
 import type { AttendanceAttempt, AttendanceAutomationCourse, AttendanceOptIn } from "../../../../../packages/contracts/src/attendance.js";
 import { changeOptIn, loadAttendance, standing, type AttendanceRead } from "../../live/attendance-automation.js";
 import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
@@ -26,7 +27,8 @@ const STOP_NOTE = "'출석' 표시가 예상과 다르거나 확실하지 않으
 const MESSAGES = { "signed-out": "로그인하면 출석 자동화 설정을 볼 수 있어요.", forbidden: "이 계정은 출석 자동화를 설정할 수 없어요.",
   unavailable: "지금은 출석 자동화 설정을 확인할 수 없어요." };
 const STATES: Record<AttendanceAttempt["state"], string> = { planned: "준비됨", dispatched: "진행함 · 결과 확인 전", unknown: "결과 모름", reconciled: "확인됨" };
-const day = (iso: string) => esc(iso.slice(0, 10));
+// U87: the KST calendar day of the server's UTC instant
+const day = (iso: string) => esc(kstDate(iso));
 
 function style() {
   if (document.getElementById("c-at-style")) return;
