@@ -17,6 +17,9 @@ import { readStoredLectureComparisonWithFence } from "../../digest/src/lecture-n
 
 export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike }
 const query = z.strictObject({ courseId: timetableCourseKeySchema, cursor: z.string().min(1).max(4096).optional() });
+// One committed frame image, addressed by what the readback already returned: the transcript ref and candidate id.
+const imageQuery = z.strictObject({ courseId: timetableCourseKeySchema, frame: z.string().min(1).max(256),
+  transcript: z.string().min(1).max(2048), revision: z.string().min(1).max(256) });
 const ref = z.strictObject({ tenantId: z.string().min(1).max(256), artifactId: z.string().min(1).max(2048), revisionId: z.string().min(1).max(256) });
 const identity = z.object({ itemId: z.string().min(1).max(512), courseKey: timetableCourseKeySchema, contentId: z.string().min(1).max(512) });
 const range = z.object({ index: z.number().int().min(0), startSeconds: z.number().finite().min(0), endSeconds: z.number().finite().positive() })
@@ -35,7 +38,13 @@ const highlightFrame = z.object({ candidateId: z.string().min(1).max(256), playb
   selectionReason: z.string().max(1024), transcriptRef: z.object({ tenantId: z.string(), artifactId: z.string(), revisionId: z.string(), anchor: z.unknown() }) });
 const highlightSet = identity.extend({ bundle: ref, transcript: ref, selectionKey: z.string().regex(/^[a-f0-9]{64}$/),
   frames: z.array(z.unknown()).min(1).max(24) });
-const MAX_HIGHLIGHT_SETS = 8, MAX_HIGHLIGHT_PAGES = 3;
+const MAX_HIGHLIGHT_SETS = 8, MAX_HIGHLIGHT_PAGES = 3, MAX_FRAME_IMAGE_BYTES = 1_500_000;
+type FrameImage = { objectKey: string; sha256: string; byteSize: number };
+const frameImage = z.object({ objectKey: z.string().min(1).max(2048), sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  byteSize: z.number().int().positive() });
+const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+const hex = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
+  byte => byte.toString(16).padStart(2, "0")).join("");
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", vary: "Cookie", "x-content-type-options": "nosniff",
 } });
@@ -74,8 +83,12 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
   if (url.protocol !== "https:" || (origin !== null && origin !== url.origin)
     || (site !== null && site !== "same-origin" && site !== "none")) return failure(403);
   if (request.method !== "GET" || request.body !== null || [...url.searchParams.keys()].some(key => url.searchParams.getAll(key).length !== 1)) return failure(400);
-  const parsed = query.safeParse(Object.fromEntries(url.searchParams));
+  const params = Object.fromEntries(url.searchParams), wanted = imageQuery.safeParse(params);
+  const parsed = wanted.success ? { success: true as const, data: { courseId: wanted.data.courseId, cursor: undefined } } : query.safeParse(params);
   if (!parsed.success) return failure(400);
+  const imageItem = wanted.success && wanted.data.transcript.startsWith(`transcript/${wanted.data.courseId}/`)
+    ? wanted.data.transcript.slice(`transcript/${wanted.data.courseId}/`.length) : null;
+  if (wanted.success && (!imageItem || imageItem.includes("/"))) return failure(400);
   const token = sessionCookie(request);
   if (!token) return failure(401);
   const { APP_SESSIONS: sessions, STUDENT_OVERVIEW: overview, VAULT: bucket } = env;
@@ -158,7 +171,8 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
     // Frames are shown only from a committed set bound to this exact bundle and transcript revision.
     // Each frame must cite a time span of that revision which the transcript text covers and which contains its playback point.
     const committedHighlights = async (transcript: ArtifactRef, bundle: ArtifactRef, itemId: string, contentId: string,
-      spoken: (start: number, end: number) => boolean): Promise<StudentLectureHighlight[]> => {
+      spoken: (start: number, end: number) => boolean): Promise<{ frames: StudentLectureHighlight[]; images: Map<string, FrameImage> }> => {
+      const none = { frames: [], images: new Map<string, FrameImage>() };
       const refs: ArtifactRef[] = []; let next: string | undefined;
       for (let pages = 0; pages < MAX_HIGHLIGHT_PAGES; pages++) {
         const listed = await vault.listHeadRefsPage(owner.tenantId, `highlight-set/${courseId}/${itemId}/`, next, MAX_HIGHLIGHT_SETS);
@@ -166,8 +180,8 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
         if (!next) break;
       }
       // More sets than this bounded read can see: the newest one cannot be known, so none is shown.
-      if (next) return [];
-      const sets: { observedAt: string; artifactId: string; frames: StudentLectureHighlight[] }[] = [];
+      if (next) return none;
+      const sets: { observedAt: string; artifactId: string; frames: StudentLectureHighlight[]; images: Map<string, FrameImage> }[] = [];
       for (const candidate of refs) {
         const stored = await vault.readRevision(candidate);
         if (!valid(stored, candidate, "HighlightSet") || !stored || stored.state !== "complete" || stored.producer.pluginId !== "media-highlights"
@@ -177,7 +191,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
           || candidate.artifactId !== `highlight-set/${courseId}/${itemId}/${set.data.selectionKey}`
           || !same(set.data.transcript, transcript) || !same(set.data.bundle, bundle)
           || !stored.inputRefs.some(value => same(value, transcript)) || !stored.inputRefs.some(value => same(value, bundle))) continue;
-        const frames: StudentLectureHighlight[] = [];
+        const frames: StudentLectureHighlight[] = [], images = new Map<string, FrameImage>();
         for (const raw of set.data.frames) {
           const frame = highlightFrame.safeParse(raw), anchor = timeAnchor.safeParse(frame.data?.transcriptRef.anchor);
           if (!frame.success || !anchor.success || !same(frame.data.transcriptRef, transcript) || !frame.data.selectionReason.trim()
@@ -185,15 +199,21 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             || frame.data.playbackSeconds >= anchor.data.endSeconds) continue;
           frames.push({ candidateId: frame.data.candidateId, playbackSeconds: frame.data.playbackSeconds,
             selectionReason: frame.data.selectionReason, transcriptRef: { ...artifactRef(transcript), anchor: anchor.data } });
+          const bytes = frameImage.safeParse(raw);
+          if (bytes.success && bytes.data.objectKey === `media-bytes/${encodeURIComponent(owner.tenantId)}/${bytes.data.sha256}`)
+            images.set(frame.data.candidateId, bytes.data);
         }
-        if (frames.length && await fence(stored)) sets.push({ observedAt: stored.observedAt, artifactId: stored.artifactId, frames });
+        if (frames.length && await fence(stored)) sets.push({ observedAt: stored.observedAt, artifactId: stored.artifactId, frames, images });
       }
       // Several selections may exist for one revision; the most recently committed one is shown.
       sets.sort((a, b) => a.observedAt === b.observedAt ? (a.artifactId < b.artifactId ? 1 : -1) : a.observedAt < b.observedAt ? 1 : -1);
-      return sets[0]?.frames ?? [];
+      return sets[0] ?? none;
     };
     // A saved comparison may validate many written notices; carry one lecture per bounded request.
-    const page = await vault.listHeadRefsPage(owner.tenantId, `media-bundle/${courseId}/`, await openCursor(parsed.data.cursor, token, binding.key), 1);
+    const imageHead = imageItem ? await vault.headRevision(owner.tenantId, `media-bundle/${courseId}/${imageItem}`) : null;
+    const page = imageItem ? { refs: imageHead ? [{ tenantId: owner.tenantId, artifactId: `media-bundle/${courseId}/${imageItem}`, revisionId: imageHead }] : [], cursor: null }
+      : await vault.listHeadRefsPage(owner.tenantId, `media-bundle/${courseId}/`, await openCursor(parsed.data.cursor, token, binding.key), 1);
+    let image: FrameImage | undefined;
     const lectures: StudentLecture[] = [], sources: ArtifactRef[] = [], comparisonFences: (() => Promise<boolean>)[] = [];
     for (const candidate of page.refs) {
       await authorize();
@@ -259,17 +279,33 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             }
             const highlights = await committedHighlights(transcript, bundle, detail.itemId, detail.contentId,
               (start, end) => end <= covered && data.gaps.every(gap => gap.endSeconds <= start || gap.startSeconds >= end));
-            if (highlights.length) { result.highlights = highlights; result.highlightStatus = "ready"; }
+            if (highlights.frames.length) { result.highlights = highlights.frames; result.highlightStatus = "ready"; }
+            if (wanted.success) image = highlights.images.get(wanted.data.frame);
           }
         }
       }
       lectures.push(result);
+    }
+    let picture: Uint8Array | null = null;
+    if (wanted.success) {
+      const shown = lectures[0];
+      if (!shown) throw new ReadFailure(404);
+      if (shown.transcriptRef?.artifactId !== wanted.data.transcript || shown.transcriptRef.revisionId !== wanted.data.revision) throw new ReadFailure(409);
+      if (!image || !shown.highlights.some(frame => frame.candidateId === wanted.data.frame)) throw new ReadFailure(404);
+      if (image.byteSize > MAX_FRAME_IMAGE_BYTES) throw new ReadFailure(413);
+      const stored = await objects.get(image.objectKey);
+      if (!stored || stored.body.length !== image.byteSize || await hex(stored.body) !== image.sha256
+        || !PNG.every((byte, index) => stored.body[index] === byte)) throw new ReadFailure(503);
+      picture = stored.body;
     }
     if ((await currentBinding()).key !== binding.key) throw new ReadFailure(409);
     for (const source of sources) if (!await originals.readObserved(owner, source)) throw new ReadFailure(409);
     for (const value of headRefs.values()) if (!await fence(value)) throw new ReadFailure(409);
     for (const current of comparisonFences) if (!await current()) throw new ReadFailure(409);
     await authorize();
+    if (picture) return new Response(new Uint8Array(picture), { headers: { "content-type": "image/png", "content-length": String(picture.length),
+      "cache-control": "private, no-store", vary: "Cookie", "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin" } });
     const cursor = await sealCursor(page.cursor, token, binding.key);
     const body: StudentLecturesPage = { status: lectures.length === 0 ? cursor ? "in_progress" : "empty"
       : lectures.every(row => row.status === "complete") ? "ready" : "in_progress", lectures, cursor };

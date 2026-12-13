@@ -1,0 +1,155 @@
+import { refKey, sameTenantRef, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
+import type { RawItem } from "../../../packages/contracts/src/collection.js";
+import {
+  LECTURE_STEP_ACTION, LECTURE_STEP_HOST, LECTURE_STEP_IO, LECTURE_STEPS, type LectureStep,
+} from "../../../packages/contracts/src/lecture-pipeline.js";
+import type { SpeechProfile } from "../../../packages/contracts/src/speech.js";
+import type { StudentCollectionAuthority, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
+import { hashValue } from "../../../packages/core/src/collection.js";
+import type { ProductTaskState } from "../../../packages/core/src/harness/task-graph.js";
+import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
+import { CollectedSourceQueue } from "./collected-source-queue.js";
+import type { CollectorBindingLike } from "./collector-overview.js";
+
+// LV02 — the gateway driver of the F3 lecture pipeline (docs/design/F3_LECTURE_VIDEO_PIPELINE.md §3).
+// A committed video item gets one cursor per item revision. Each call advances one step by
+// dispatching that step's existing media action: Worker steps through the MEDIA binding, host
+// steps through a MediaHostPort when one is bound (LV04/LV05), otherwise the cursor stops as
+// blocked_source. The cursor is the only durable record; outputs stay in the media stores, whose
+// content keys make every replay idempotent. State uses the OR05 product vocabulary — the cursor
+// type stays here because packages/contracts does not import packages/core.
+export interface LecturePipelineCursor {
+  tenantId: string; userId: string; runId: string;
+  item: ArtifactRef;
+  step: LectureStep;
+  input: ArtifactRef;            // the previous step's output (the item itself for "resolve")
+  state: ProductTaskState;
+  reason: string | null;
+}
+
+/** The trusted route to the runtime host's media actions; same envelope as the MEDIA binding. */
+export type MediaHostPort = CollectorBindingLike;
+
+type Owner = { tenantId: string; userId: string };
+type Authorize = () => Promise<void>;
+const ADVANCE = new Set(["resolved", "prepared", "completed", "extracted", "complete"]);
+const OUTCOME: Readonly<Record<string, ProductTaskState>> = {
+  partial: "running", skipped: "completed", refused: "completed",
+  unresolved: "blocked_source", conflict: "blocked_source", timed_out: "blocked_source",
+  capability_absent: "blocked_source", speech_provider_required: "blocked_source",
+  waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed",
+};
+const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget"];
+const MAX_STEPS_PER_VISIT = LECTURE_STEPS.length;
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+export class LectureMediaPipeline {
+  private readonly vault: VaultStore;
+  private readonly queue: CollectedSourceQueue;
+  constructor(private readonly objects: ObjectStorePort, private readonly media: CollectorBindingLike,
+    latestReceipt: (owner: Owner) => Promise<StudentCollectionResult | null>,
+    private readonly options: { host?: MediaHostPort; speechProfile?: SpeechProfile } = {}) {
+    this.vault = new VaultStore(objects);
+    this.queue = new CollectedSourceQueue("student-lecture-media", objects, this.vault, latestReceipt);
+  }
+
+  private async cursorKey(owner: Owner, item: ArtifactRef): Promise<string> {
+    return `student-lecture-media/cursor/${await collectionNamespace(owner)}/${await hashValue(refKey(item))}`;
+  }
+
+  async read(owner: Owner, item: ArtifactRef): Promise<LecturePipelineCursor | null> {
+    const row = await this.objects.get(await this.cursorKey(owner, item));
+    return row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
+  }
+
+  /** Queue the receipt's new revisions, then advance each committed video item as far as it can go. */
+  async run(authority: StudentCollectionAuthority, authorize: Authorize, receipt?: StudentCollectionResult): Promise<void> {
+    const owner = { tenantId: authority.tenantId, userId: authority.userId };
+    if (receipt) await this.queue.enqueue(owner, receipt, authorize);
+    else await this.queue.recover(owner, authorize);
+    await this.queue.drain(owner, authorize, async (_courseKey, source) => {
+      const item = await this.vault.readRevision(source);
+      if (item?.kind !== "RawItem" || (item.data as RawItem).kind !== "video") return;
+      let cursor = await this.read(owner, source) ?? await this.start(owner, source);
+      for (let i = 0; i < MAX_STEPS_PER_VISIT && RESUMABLE.includes(cursor.state); i++) {
+        await authorize();
+        const next = await this.advance(authority, cursor);
+        if (next.step === cursor.step && next.state === cursor.state) break; // a partial pass retries on the next run
+        cursor = next;
+      }
+    });
+    await this.resume(authority, authorize);
+  }
+
+  /** Re-advance a bounded page of cursors left running (a partial pass) or waiting for budget. */
+  private async resume(authority: StudentCollectionAuthority, authorize: Authorize): Promise<void> {
+    const owner = { tenantId: authority.tenantId, userId: authority.userId };
+    const page = await this.objects.listPage!(`student-lecture-media/cursor/${await collectionNamespace(owner)}/`, undefined, 4);
+    for (const key of page.keys) {
+      const row = await this.objects.get(key);
+      const cursor = row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
+      if (!cursor || cursor.tenantId !== owner.tenantId || !RESUMABLE.includes(cursor.state)) continue;
+      await authorize();
+      await this.advance(authority, cursor);
+    }
+  }
+
+  private async start(owner: Owner, item: ArtifactRef): Promise<LecturePipelineCursor> {
+    if (!sameTenantRef(item, owner.tenantId)) throw new Error("item belongs to another tenant");
+    const cursor: LecturePipelineCursor = { ...owner, runId: await hashValue(["lecture-media", refKey(item)]),
+      item, step: "resolve", input: item, state: "running", reason: null };
+    await this.objects.putIfMatch(await this.cursorKey(owner, item), bytes(cursor), null);
+    return (await this.read(owner, item))!;
+  }
+
+  /** One step: dispatch the step's action, map its outcome, persist the cursor (compare-and-swap). */
+  async advance(authority: StudentCollectionAuthority, cursor: LecturePipelineCursor): Promise<LecturePipelineCursor> {
+    if (!RESUMABLE.includes(cursor.state)) return cursor;
+    const target = LECTURE_STEP_HOST[cursor.step] === "media-worker" ? this.media : this.options.host;
+    let next: LecturePipelineCursor;
+    if (!target) next = { ...cursor, state: "blocked_source", reason: "runtime host not bound" };
+    else if (cursor.step === "transcribe" && !this.options.speechProfile)
+      next = { ...cursor, state: "blocked_source", reason: "speech profile not configured" };
+    else next = this.outcome(cursor, await this.dispatch(target, authority, cursor));
+    const key = await this.cursorKey(cursor, cursor.item);
+    const stored = await this.objects.get(key);
+    if (!stored || JSON.stringify(JSON.parse(new TextDecoder().decode(stored.body))) !== JSON.stringify(cursor)) return cursor;
+    return await this.objects.putIfMatch(key, bytes(next), stored.etag) ? next : cursor;
+  }
+
+  private async dispatch(target: CollectorBindingLike, authority: StudentCollectionAuthority, cursor: LecturePipelineCursor) {
+    const { tenantId, userId, runId } = cursor;
+    const io = LECTURE_STEP_IO[cursor.step];
+    const input: Record<string, unknown> = { tenantId, userId, runId, [io.input]: cursor.input };
+    if (cursor.step === "transcribe") input.profile = this.options.speechProfile;
+    const response = await target.fetch(new Request("https://media.internal/actions", { method: "POST", body: JSON.stringify({
+      tenantId, userId, actionId: LECTURE_STEP_ACTION[cursor.step], authority, resourceRefs: [cursor.input],
+      requestId: await hashValue([runId, cursor.step, refKey(cursor.input)]), input,
+    }) }));
+    const body = await response.json().catch(() => null) as { ok?: boolean; code?: string; value?: Record<string, unknown> } | null;
+    return { status: response.status, body };
+  }
+
+  private outcome(cursor: LecturePipelineCursor, result: { status: number; body: { ok?: boolean; code?: string; value?: Record<string, unknown> } | null }):
+    LecturePipelineCursor {
+    if (!result.body?.ok || !result.body.value) {
+      const code = result.body?.code ?? `http_${result.status}`;
+      const unbound = code === "worker_unavailable" || code === "unknown_action";
+      return { ...cursor, state: unbound ? "blocked_source" : "failed", reason: `${LECTURE_STEP_ACTION[cursor.step]}: ${code}` };
+    }
+    const value = result.body.value, status = String(value.status);
+    if (ADVANCE.has(status)) {
+      const output = value[LECTURE_STEP_IO[cursor.step].output] as ArtifactRef | undefined;
+      if (!output || !sameTenantRef(output, cursor.tenantId)) return { ...cursor, state: "failed", reason: "step output reference missing" };
+      const index = LECTURE_STEPS.indexOf(cursor.step);
+      const step = LECTURE_STEPS[index + 1];
+      return step ? { ...cursor, step, input: output, state: "running", reason: null }
+        : { ...cursor, input: output, state: "completed", reason: null };
+    }
+    const state = OUTCOME[status] ?? "failed";
+    const detail = typeof value.reason === "string" ? `: ${value.reason}` : "";
+    return { ...cursor, state, reason: state === "running" ? `retry after ${status}` : `${status}${detail}` };
+  }
+}
