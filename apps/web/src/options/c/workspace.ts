@@ -5,7 +5,7 @@
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
-  disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
+  DraftRequestKeys, disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
   type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
 import { esc, statusTag } from "./kit.js";
@@ -29,6 +29,16 @@ const REASON: Record<string, string> = {
 const blank = (): Record<WorkspaceOperation, Op> =>
   Object.fromEntries(OPERATIONS.map(o => [o, { phase: "blocked", text: "", remoteId: null }])) as Record<WorkspaceOperation, Op>;
 
+// U66: what the last Calendar export found in Google. An older receipt only says an event was written once; after the
+// student deletes it in Google that receipt is still there, so the pane words this run's answer instead.
+function exported(value: Record<string, unknown>): Op {
+  const remoteId = typeof value.remoteEventId === "string" ? value.remoteEventId : null;
+  if (value.present !== true) return { phase: "failed", text: "Google 캘린더에 넣지 못했어요. 캘린더를 확인한 뒤 다시 시도해 주세요.", remoteId: null };
+  const text = value.action === "unchanged" ? "이미 Google 캘린더에 있어요. 다시 넣지 않았어요."
+    : value.action === "create" ? "Google 캘린더에 넣었어요." : "Google 캘린더에 다시 넣었어요.";
+  return { phase: "done", text, remoteId };
+}
+
 function fromServer(s: WorkspaceOperationStatus): Op {
   if (s.status === "verified") return { phase: "done", text: REASON.receipt!, remoteId: s.remoteId };
   const ready = s.reason === "no_receipt" || (s.status === "synthetic");
@@ -40,9 +50,11 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   let ops = blank(), thread: { threadId: string; messages: Source[] } | null = null;
   let events: CollectedEvent[] | null | undefined, notice = o.live ? workspaceNotice(location.hash) : "";
   const values: Record<string, string> = {};
+  const draftKeys = new DraftRequestKeys(); // U67: a retried draft keeps its request key, so Gmail holds one draft
   // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
   let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
   let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
+  let exportSaid: Op | null = null; // this pane's last Calendar export answer; it outranks an older receipt
   // U65: a list Google refused for a revoked grant marked the connection reauth_required; re-read it once so the pane
   // offers Google 다시 연결 (the read then says reauth_required, so this does not repeat).
   const seen = <T,>(r: Picked<T>): Picked<T> => { if (r.status === "failed" && r.reauth && !reauth()) void refresh(); return r; };
@@ -173,6 +185,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const local = ops;
     ops = next.status === "ready" ? Object.fromEntries(next.value.operations.map(s => {
       const prev = local[s.operation], server = fromServer(s);
+      if (s.operation === "calendarCreate" && exportSaid && server.phase !== "blocked") return [s.operation, exportSaid];
       // a failure stays visible until the next run; the server's record wins otherwise
       return [s.operation, prev.phase === "failed" && server.phase !== "done" ? prev : server];
     })) as Record<WorkspaceOperation, Op> : blank();
@@ -189,21 +202,24 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     focusKey = keyOf((e as SubmitEvent).submitter) ?? focusKey;
     const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
     Object.assign(values, data);
+    const draft = op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
+      citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) } : null;
     const body = op === "driveUpload" ? { revisionId: data.revisionId, folderId: data.folderId }
       : op === "gmailRead" ? { threadId: data.threadId }
-      : op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
-        citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) }
+      : draft ? { ...draft, requestKey: draftKeys.keyFor(draft) }
       : { eventKey: data.eventKey };
-    if (op === "calendarCreate") confirmed = false;
+    if (op === "calendarCreate") { confirmed = false; exportSaid = null; }
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
+      if (draft) draftKeys.settle(result);
       if (result.status === "failed") {
         ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
         // the server's record decides whether it happened after all; U65: a revoked grant marked the connection, re-read it
         if (result.unknown || result.reauth) void refresh();
         return;
       }
+      if (op === "calendarCreate") exportSaid = exported(result.value);
       if (op === "gmailRead") {
         const messages = (result.value.messages as Source[] | undefined) ?? [];
         thread = { threadId: String(result.value.threadId), messages };

@@ -1146,3 +1146,45 @@ test("a blocked collection prints the collector's own sentence, with and without
   assert.ok(first.lines.includes(told), first.lines.join(" | "));
   assert.doesNotMatch(first.lines.join(" "), /잠시 후 다시 시도해 주세요/);
 });
+
+// U55: the browser stops waiting for a collect answer after 30 s while the gateway keeps awaiting a long round. A
+// timeout is not a failure: the round may still be running. The section re-reads the connection a bounded number of
+// times until the round's outcome is recorded, and otherwise says the round may still be running.
+function collectTimesOut(reads: StudentConnectionView[]) {
+  const calls: string[] = [];
+  const fetcher = (async (path: string) => {
+    calls.push(String(path));
+    if (path === "/api/student/collect") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    return Response.json(reads[Math.min(calls.filter(c => c === "/api/student/connection").length - 1, reads.length - 1)]);
+  }) as typeof fetch;
+  return { fetcher, rereads: () => calls.filter(c => c === "/api/student/connection").length };
+}
+async function settle(t: import("node:test").TestContext, promise: Promise<unknown>) {
+  let done = false; void promise.finally(() => { done = true; });
+  for (let i = 0; i < 50 && !done; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(10_000); }
+}
+
+test("a collect that times out re-reads the connection until the round's outcome is recorded", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = collectedView({ ...roundResult("collected", [{ courseKey: "수학", status: "collected" }]), sequence: 1 });
+  before.updatedAt = "2026-12-13T21:00:00.000Z";
+  const after = collectedView({ ...roundResult("collected", [{ courseKey: "수학", status: "collected" }]), sequence: 2 });
+  after.updatedAt = "2026-12-13T21:01:10.000Z";
+  const { fetcher, rereads } = collectTimesOut([before, before, after]);
+  const pending = requestStudentCollection(fetcher, before);
+  await settle(t, pending);
+  assert.deepEqual(await pending, { kind: "view", view: after });
+  assert.equal(rereads(), 3);
+});
+
+test("a collect that times out and is still not recorded says the round may still be running, after a bounded wait", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = collectedView({ ...roundResult("collected", [{ courseKey: "수학", status: "collected" }]), sequence: 1 });
+  before.updatedAt = "2026-12-13T21:00:00.000Z";
+  const { fetcher, rereads } = collectTimesOut([before]);
+  const pending = requestStudentCollection(fetcher, before);
+  await settle(t, pending);
+  const read = await pending;
+  assert.equal(read.kind, "collect_pending");
+  assert.ok(rereads() >= 1 && rereads() <= 6, `bounded re-reads: ${rereads()}`);
+});
