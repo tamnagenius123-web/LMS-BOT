@@ -61,6 +61,10 @@ const AUTO_LAND_MS = 1400;
  *  the stage never jumps one way and then back (#857: 1366 768 218 → 166 → 174, 1280 720 289 → 166 → 244). An answer
  *  slower than this places the wait view first, as before. */
 const REDUCED_PLACE_WAIT_MS = 600;
+/** For this long after 04 places itself, the gate's cell growing or shrinking before the student touches the form places
+ *  it again: the borrowed connection section reads the connection on its own and may repaint its status after the gate
+ *  has already shown the form (1366 768: '확인 중' → two lines, +3px, left [연결하기] 8px above the dock). */
+const FOLLOW_MS = 1000;
 
 export function createStageMotion(clock: MotionClock = {
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id as ReturnType<typeof setTimeout>), reduced: isReduced,
@@ -246,6 +250,8 @@ export function createStage(d: StageDeps): Stage {
   let placeTo: number | null = null;
   /** A reduced-motion arrival's placement held for the view that follows (REDUCED_PLACE_WAIT_MS). */
   let placeWait: ReturnType<typeof setTimeout> | undefined;
+  /** The last placement: when it ran and the gate cell's height it measured (FOLLOW_MS). */
+  let placedAt = 0, placedH = 0;
   /** The dock at 04 knows whether the gate's title is on screen (repair r5 M2); a scroll re-checks it once a frame. */
   let dockSeen = false, seenFrame = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -459,13 +465,22 @@ export function createStage(d: StageDeps): Stage {
     const dockTop = dockWrap?.getClientRects().length ? dockWrap.getBoundingClientRect().top : edge;
     return [lo + gapTop, Math.min(edge, dockTop, navTop) - gapBottom];
   }
-  /** The gate's parts where they are laid out (offsetTop down to the stage's root, less its scroll), so a rise still
-   *  running (the cell, its lines) does not move the target by its offset. */
+  /** The gate's parts where they are laid out (viewport px), so a rise still running (the cell, its lines: translateY
+   *  only) does not move the target by its offset: each box less the translation of every transformed box from it up
+   *  to the stage's root. Fractional, as drawn: summed offsetTops round at every level. */
   function gateParts(g: StageGate): GateParts | null {
     if (!root || !g.el.getClientRects().length) return null;
-    const r = root, base = r.getBoundingClientRect().top - r.scrollTop;
-    const y = (el: HTMLElement) => { let t = 0; for (let n: HTMLElement | null = el; n && n !== r; n = n.offsetParent as HTMLElement | null) t += n.offsetTop; return base + t; };
-    const ext = (el: HTMLElement | null | undefined): Extent | null => el?.getClientRects().length ? [y(el), y(el) + el.offsetHeight] : null;
+    const r = root, win = doc.defaultView;
+    const lift = (el: Element) => {
+      let t = 0;
+      for (let n: Element | null = el; n && n !== r; n = n.parentElement) {
+        const m = win?.getComputedStyle(n).transform;
+        if (m && m !== "none") t += new DOMMatrixReadOnly(m).m42;
+      }
+      return t;
+    };
+    const y = (el: HTMLElement) => el.getBoundingClientRect().top - lift(el);
+    const ext = (el: HTMLElement | null | undefined): Extent | null => el?.getClientRects().length ? [y(el), y(el) + el.getBoundingClientRect().height] : null;
     const trustEl = g.el.querySelector<HTMLElement>(".lms-gate__trust");
     let trust: Extent | null = null;
     if (trustEl?.getClientRects().length) {
@@ -490,6 +505,7 @@ export function createStage(d: StageDeps): Stage {
     engaged = false;
     const p = gateParts(g);
     if (!p) return;
+    placedAt = performance.now(); placedH = g.el.getBoundingClientRect().height;
     // A smooth placement still on its way (the gate's first view, then the form it opens a moment later) is measured
     // where it ends: from mid-way the next window may already look in view and the first one's target would stand
     // (repair r8: 1280 720's 03 → 04 kept the checking view's scroll and left [연결하기] under the dock).
@@ -526,6 +542,13 @@ export function createStage(d: StageDeps): Stage {
       band(0, 0), KEEP_GAP);
     if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: "auto" });
   }
+  /** 04 placed itself a moment ago and the student has not touched the form: a cell that changed size since is placed
+   *  again (FOLLOW_MS). */
+  function follow(): void {
+    const g = gate;
+    if (!open || !g || engaged || placeWait !== undefined || root?.dataset.step !== "gate" || performance.now() - placedAt > FOLLOW_MS) return;
+    if (Math.abs(g.el.getBoundingClientRect().height - placedH) > 0.5) placeGate(g, false);
+  }
   /** keepForm's triggers: the student's own touch of the form (a tap, a button, typing; keys() marks a key), the gate's
    *  and the dock's size, focus coming into the gate, and the (visual) viewport's size. */
   function watchForm(el: HTMLElement): () => void {
@@ -535,7 +558,7 @@ export function createStage(d: StageDeps): Stage {
     const typed = () => soon();
     const focused = (e: Event) => { if (e.target instanceof Node && el.contains(e.target)) soon(); };
     const resized = () => soon(true);
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => soon()) : null;
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { soon(); follow(); }) : null;
     ro?.observe(el);
     if (dockWrap) ro?.observe(dockWrap);
     const vv = globalThis.visualViewport;
