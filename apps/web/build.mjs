@@ -38,7 +38,7 @@ const zodEnglishOnly = {
   },
 };
 
-// DP04.18: options the student is not using are carried inert (<script type="text/plain" data-lms-option>) and evaluated
+// DP04.18: options the student is not using are carried inert (<script type="text/x-lms-option" data-lms-option>) and evaluated
 // only when chosen (src/options/lazy.ts). Each is its own IIFE; every module it imports from outside its folder is taken
 // from the main bundle's registry (globalThis.__lmsShared), so nothing is duplicated and shared module state stays single.
 const LAZY = ["a", "b", "d"], NAMES = { a: "optionA", b: "optionB", d: "optionD" };
@@ -83,7 +83,8 @@ const [html, demo, bundle] = await Promise.all([
   readFile(new URL("index.html", root), "utf8"),
   promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/export-demo-readback.ts"], { cwd: repo, encoding: "utf8" }),
   build({
-    stdin: { contents: `import "lms:registry";\nimport ${JSON.stringify(fileURLToPath(new URL("src/main.ts", root)))};`,
+    // zod-jitless first (DP04.24): the registry's shared modules may parse at load, and zod must not probe eval under the CSP.
+    stdin: { contents: `import ${JSON.stringify(fileURLToPath(new URL("src/zod-jitless.ts", root)))};\nimport "lms:registry";\nimport ${JSON.stringify(fileURLToPath(new URL("src/main.ts", root)))};`,
       resolveDir: fileURLToPath(root), loader: "ts", sourcefile: "entry.ts" },
     bundle: true, platform: "browser", target: "es2022", format: "iife",
     write: false, minify: true, legalComments: "inline", plugins: [withRegistry, cssText, zodEnglishOnly],
@@ -100,6 +101,6 @@ const publicTrace = JSON.stringify(JSON.parse(demo.stdout)).replace(/</g, "\\u00
 let result = inline(html, demoSlot + "null</script>", demoSlot + publicTrace + "</script>");
 const scriptText = text => text.replace(/<\/script/gi, "<\\/script");
 result = inline(result, '<script type="module" src="./src/main.ts"></script>', '<script>' + scriptText(bundle.outputFiles[0].text) + '</script>'
-  + lazyBundles.map(([id, text]) => `<script type="text/plain" data-lms-option="${id}">${scriptText(text)}</script>`).join(""));
+  + lazyBundles.map(([id, text]) => `<script type="text/x-lms-option" data-lms-option="${id}">${scriptText(text)}</script>`).join(""));
 await mkdir(new URL("dist/", root), { recursive: true });
 await writeFile(new URL("dist/index.html", root), result);

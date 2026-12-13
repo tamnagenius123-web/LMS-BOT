@@ -103,7 +103,7 @@ test("a result title opens the complete exact original as text, with source and 
   assert.match(f.section.textContent, /원문만으로 날짜를 확정할 수 없어요. 출처에서 확인해 주세요./);
   assert.ok(!f.section.textContent.includes(detail().dates[0]!.reason!));
   assert.ok(!f.section.textContent.includes(source.revisionId));
-  assert.ok(f.section.textContent.includes("수집 시각(한국): 2026. 11. 30. 오후 7:00"));
+  assert.ok(f.section.textContent.includes("수집 시각(한국): 2026년 11월 30일(월) 19:00 KST"));
   assert.equal(f.find("a").href, detail().sourceUrl);
   f.find("button", "원문 닫기").click();
   assert.ok(!f.section.textContent.includes(body)); assert.equal(f.doc.activeElement, opener);

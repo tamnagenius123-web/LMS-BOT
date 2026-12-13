@@ -30,7 +30,8 @@ export const cardGrid: SlideTemplate = {
     ],
   },
   exportClaims: [
-    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; card radius and the 1px hairline border must read back as a rounded rectangle with an outline before anything is claimed" },
+    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; card radius and the 1px hairline border must read back as a rounded rectangle with an outline before anything is claimed",
+      synthetic: { result: "PASSED", ref: "tests/slides-export-templates.test.ts" } },
     { target: "pptx", status: "NOT_RUN", condition: "SK03.2 export-only adapter; the draft already expected roundRect adj approximation of the card radius, which is a loss to record, not to assume" },
   ],
   deviations: [

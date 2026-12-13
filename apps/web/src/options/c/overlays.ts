@@ -7,8 +7,14 @@ import type { AppC } from "./app.js";
 import { afterOverlayPops, overlayClosed, overlayOpened } from "./back.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
+import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
+import { fallbackMessage, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
+import { mountSourceDetail } from "../../memory/source-detail.js";
+import { paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
 
-interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; disabled?: boolean; run: (row: HTMLElement, label: string) => void }
+interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; disabled?: boolean; run: (row: HTMLElement, label: string) => void;
+  /** DP04.16 search rows: kept through the free-text filter (`keep`) and run without closing the palette (`stay`). */
+  keep?: boolean; stay?: boolean; hit?: boolean }
 
 /** Live ⌘K '에이전트에게 묻기': only the agent paths that exist on the normal URL — the board's note quiz
  *  (board-quiz.ts, [data-live-quiz]), the course-note summary proposal (설정 · 강의 노트) and the study-draft page.
@@ -41,6 +47,74 @@ export function initOverlays(app: AppC) {
   let cmd: HTMLElement | null = null, sel = 0, filtered: (Row & { i: number; free?: boolean })[] = [];
   let opener: HTMLElement | null = null; // focus goes back here on every close (#859)
   let cmdEntry = 0; // the palette's history entry (back.ts)
+  // DP04.16 live search: the latest notebook pin from 설정, this query's search, and its in-palette original/answer host.
+  const notebook = trackNotebookSelection(document);
+  let search: { query: string; state: PaletteSearchState; hits: SearchHit[] } | null = null;
+  let searchCtl: AbortController | null = null;
+  let detail: ReturnType<typeof mountSourceDetail> | null = null;
+  const out = () => $("#c-cmdk-out");
+  function searchState(q: string): PaletteSearchState {
+    if (!notebook.current()) return { phase: "no-notebook", query: q };
+    return search?.query === q ? search.state : { phase: "idle", query: q };
+  }
+  function searchRows(q: string): Row[] {
+    return paletteSearchView(searchState(q)).rows.map(r => ({ g: "내 공지·과제", ic: r.kind === "ask" ? ic.orb : I.search, lb: r.lb, sub: r.sub,
+      k: r.disabled ? "" : "↵", disabled: r.disabled, keep: true, stay: r.kind !== "pick-notebook", hit: r.kind === "hit",
+      run: r.kind === "pick-notebook" ? () => { ctx.go("settings"); life.timeout(() => {
+        const s = [...document.querySelectorAll<HTMLElement>("summary")].find(x => x.textContent === "노트북 자료 선택");
+        s?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); s?.focus({ preventScroll: true }); }, 360); }
+        : r.kind === "search" ? () => void runSearch(q) : r.kind === "ask" ? () => void runAsk(q) : () => openHit(r.index ?? 0) }));
+  }
+  function resetSearch() {
+    searchCtl?.abort(); searchCtl = null; search = null; detail?.clear();
+    out()?.replaceChildren();
+  }
+  async function runSearch(q: string) {
+    const pin = notebook.current(); if (!pin) return;
+    resetSearch();
+    const ctl = searchCtl = new AbortController();
+    search = { query: q, state: { phase: "searching", query: q }, hits: [] }; renderRows(false);
+    let outcome: SearchOutcome;
+    try { outcome = await searchCourseMaterials(pin, { query: q }, fetch, ctl.signal); } catch { return; } // closed or replaced
+    if (ctl !== searchCtl || !cmd) return;
+    search = { query: q, state: { phase: "done", query: q, outcome }, hits: outcome.kind === "results" ? outcome.matches : [] };
+    renderRows(false);
+    const first = filtered.findIndex(r => r.hit); if (first >= 0) setSel(first);
+  }
+  function openHit(index: number) {
+    const pin = notebook.current(), hit = search?.hits[index], input = $<HTMLInputElement>("#c-cmdk-q");
+    if (!pin || !hit || !detail || !input) return;
+    void detail.open({ ...pin, source: { artifactId: hit.ref.artifactId, revisionId: hit.ref.revisionId } }, input);
+  }
+  function refused(outcome: Exclude<SearchOutcome, { kind: "results" }>, q: string) {
+    if (searchCtl) { search = { query: q, state: { phase: "done", query: q, outcome }, hits: [] }; renderRows(false); }
+  }
+  /** MY07.3 ask over the hits on screen: a generated answer shows its citations; a passages-only reply says it is one. */
+  async function runAsk(q: string) {
+    const pin = notebook.current(), host = out(), hits = search?.hits ?? [], ctl = searchCtl;
+    if (!pin || !host || !hits.length || !ctl) return;
+    const note = document.createElement("p"); note.className = "cmdk-status"; note.setAttribute("role", "status");
+    note.textContent = "원문 인용으로 답변을 만들고 있어요…"; host.replaceChildren(note);
+    const outcome = await askNotebookQuestion(pin, q, hits.map(h => h.ref), fetch, ctl.signal).catch(() => null);
+    if (!outcome || ctl !== searchCtl || !cmd) return;
+    const openCited = (c: { evidence: { artifactId: string; revisionId: string; anchor: { start: number; end: number } }; quote: string }, chip: HTMLElement) =>
+      void detail?.open({ ...pin, source: { artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId } }, chip,
+        { start: c.evidence.anchor.start, end: c.evidence.anchor.end, quote: c.quote });
+    if (outcome.kind === "generated") { note.textContent = "원문 인용으로 만든 답변이에요. 문장마다 근거 원문을 열 수 있어요.";
+      host.append(renderGeneratedAnswer(document, outcome.answer.answer, openCited)); return; }
+    if (outcome.kind === "passages_only") {
+      note.textContent = fallbackMessage(outcome.reason);
+      for (const p of outcome.passages) {
+        const quote = document.createElement("blockquote"), go = document.createElement("button");
+        quote.textContent = p.quote; go.type = "button"; go.className = "btn-link"; go.textContent = "인용 원문 열기";
+        go.addEventListener("click", () => openCited(p, go)); host.append(quote, go);
+      }
+      return;
+    }
+    if (outcome.kind === "denied") { note.textContent = paletteSearchView({ phase: "done", query: q, outcome }).status; return; }
+    note.textContent = outcome.cause === "timeout" ? "응답이 늦어 답변을 멈췄어요. 다시 시도해 주세요."
+      : outcome.cause === "offline" ? "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요." : "답변을 가져오지 못했어요. 다시 시도해 주세요.";
+  }
   function rows(): Row[] {
     const vm = m(), go = (v: Parameters<typeof ctx.go>[0], sub?: string) => () => ctx.go(v, sub ?? null);
     const failed = vm.courses.find(c => c.status === "failed"), live = vm.source === "live";
@@ -90,10 +164,14 @@ export function initOverlays(app: AppC) {
     const scrim = must("#c-cmdk"); scrim.hidden = false; scrim.inert = false;
     scrim.innerHTML = `<div class="cmdk" role="dialog" aria-modal="true" aria-label="찾기 · 실행 · 묻기">
       <div class="cmdk-in">${I.search}<input id="c-cmdk-q" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="찾기 · 실행 · 묻기" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
+      <p class="cmdk-status" id="c-cmdk-status" role="status"></p>
       <div class="cmdk-list" id="c-cmdk-list" role="listbox" aria-label="결과"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
+      <div class="cmdk-out" id="c-cmdk-out" aria-live="polite"></div><div class="cmdk-detail" id="c-cmdk-detail"></div>
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
     cmd = must(".cmdk", scrim);
     cmdEntry = overlayOpened(() => close(undefined, true)); // Back closes the palette and keeps the view
+    detail = mountSourceDetail(must("#c-cmdk-detail", cmd), fetch, status => refused({ kind: "denied", status: status as 401 | 403 | 404 | 409 }, search?.query ?? ""));
+    cmd.addEventListener("keydown", e => { if (e.key === "Escape" && e.target !== $("#c-cmdk-q")) { e.preventDefault(); e.stopPropagation(); close(); } });
     if (!o.from) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: E.linear }); // keyboard: opacity only
     else {
       const r = o.from.getBoundingClientRect(), c = cmd.getBoundingClientRect();
@@ -102,7 +180,7 @@ export function initOverlays(app: AppC) {
       anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 200 });
     }
     const inp = must<HTMLInputElement>("#c-cmdk-q"); inp.focus();
-    inp.addEventListener("input", () => renderRows(true));
+    inp.addEventListener("input", () => { if (search && search.query !== inp.value.trim()) resetSearch(); renderRows(true); });
     inp.addEventListener("keydown", keys);
     scrim.onpointerdown = e => { if (e.target === scrim) close(); };
     scrim.onmousedown = e => { if (e.target === scrim) e.preventDefault(); }; // the scrim's own click must not blur the restored opener
@@ -110,10 +188,9 @@ export function initOverlays(app: AppC) {
   }
   function renderRows(animate: boolean) {
     const list = $("#c-cmdk-list"), inp = $<HTMLInputElement>("#c-cmdk-q"); if (!list || !inp) return;
-    const q = inp.value.trim(), all = rows();
+    const q = inp.value.trim(), live = m().source === "live", all = [...(live && q ? searchRows(q) : []), ...rows()];
     const before = new Map($$(".cmdk-row", list).map(r => [r.dataset.lb ?? "", r.getBoundingClientRect()]));
-    const live = m().source === "live";
-    filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || (r.agent && !live) || (r.lb + (r.sub ?? "")).includes(q));
+    filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || r.keep || (r.agent && !live) || (r.lb + (r.sub ?? "")).includes(q));
     // preview: a free question becomes the first agent row; the tidy row only shows without a query. Live has no
     // free-question path, so its ask rows filter like any other row and keep their own labels.
     if (q && !live) filtered = filtered.map(r => r.agent && r.k === "⌘↵" && q.length > 1 ? { ...r, lb: q, free: true } : r).filter(r => !(r.agent && r.k === ""));
@@ -123,9 +200,13 @@ export function initOverlays(app: AppC) {
       out += `<button class="cmdk-row${r.disabled ? " off" : ""}" role="option" id="c-cmdk-o${k}" tabindex="-1" data-k="${k}" data-lb="${esc(r.lb)}" type="button"${r.disabled ? ' aria-disabled="true"' : ""}><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k && !r.disabled ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
       if (r.agent && k === filtered.findIndex(x => x.agent) && m().source !== "live") out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
     });
+    // one persistent live region outside the listbox (a listbox owns options only); text set only when it changes
+    const said = live && q ? paletteSearchView(searchState(q)).status : "", line = $("#c-cmdk-status");
+    if (line && line.textContent !== said) line.textContent = said;
     list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
     $$(".cmdk-row", list).forEach(b => {
       b.addEventListener("pointermove", () => setSel(Number(b.dataset.k)));
+      b.addEventListener("mousedown", e => e.preventDefault()); // combobox: pressing an option keeps focus on the input
       b.addEventListener("click", () => choose(Number(b.dataset.k)));
     });
     if (animate && !reduced()) $$(".cmdk-row", list).forEach(r => { const a = before.get(r.dataset.lb ?? ""); if (!a) return; const dy = a.top - r.getBoundingClientRect().top; if (Math.abs(dy) > 1) anim(r, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], { dur: 280, ease: E.io }); });
@@ -155,12 +236,14 @@ export function initOverlays(app: AppC) {
     const r = filtered[k], row = $$(".cmdk-row")[k]; if (!r || !row) return;
     if (r.disabled) { setSel(k); ctx.ui.announce(r.sub ?? ""); return; }
     if (r.agent && !app.live()) { r.run(row, r.lb); return; }
+    if (r.stay) { $<HTMLInputElement>("#c-cmdk-q")?.focus({ preventScroll: true }); r.run(row, r.lb); return; } // stays open: no history pop
     close(() => r.run(row, r.lb)); // the row's action (often a navigation) runs once the palette's history entry is popped
   }
   /** Closes and gives focus back to the control that opened it (Esc, outside click, a chosen row: the row's action
    *  runs after this, so a dialog it opens takes focus from there). The fading scrim is inert at once. */
   function close(then?: () => void, fromHistory = false) {
     const scrim = $("#c-cmdk"); if (!cmd || !scrim) { then?.(); return; } cmd = null;
+    resetSearch(); detail = null;
     const entry = cmdEntry; cmdEntry = 0;
     if (!fromHistory) overlayClosed(entry, then); else then?.();
     scrim.inert = true;

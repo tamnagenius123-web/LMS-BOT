@@ -153,7 +153,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     // restore only focus this repaint took away; never steal it from somewhere the student moved to
     const restore = focusKey !== null && (host.contains(active) || !active || active === document.body);
     host.innerHTML = `<section class="pane set-pane set-ws" aria-labelledby="c-set-ws-h">`
-      + `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace</h3>${conn}</div>`
+      + `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace 연결</h3>${conn}</div>`
       + (notice ? `<p class="t-cap set-why ws-notice" role="status">${esc(notice)}</p>` : "")
       + `<p class="t-cap muted set-why">${esc(why)}</p>${act}${rows}`
       + `<p class="t-cap muted set-why">Gmail은 초안까지만 만들어요 · 이 앱은 메일을 보내지 않아요.</p></section>`;

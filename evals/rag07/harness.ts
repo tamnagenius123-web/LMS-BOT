@@ -3,7 +3,7 @@ import { MEMO_PLAN_DEFAULTS, planHybridRetrieval, type Corpus, type ProtectedGro
 import { KOREAN_ANALYZER, KOREAN_MORPH_ANALYZER, koreanQueryTerms, koreanTerms } from "../../packages/core/src/retrieval/korean-terms.js";
 import { nativeReranker } from "../../packages/core/src/retrieval/rerank.js";
 import { packEvidence } from "../../packages/core/src/retrieval/token-packer.js";
-import { CORPUS_FAMILIES, validateEvalCorpus, type CheckedQuery, type EvalCorpus, type EvalSource } from "./corpus.js";
+import { CORPUS_FAMILIES, eligibleSource, validateEvalCorpus, type CheckedQuery, type EvalCorpus, type EvalSource } from "./corpus.js";
 import type { DenseRun } from "./dense.js";
 import { defaultStageLimits } from "../../packages/core/src/retrieval-operations.js";
 import { admitForPack } from "../../packages/core/src/retrieval/pack-admission.js";
@@ -78,6 +78,10 @@ function metrics(rows: QueryResult[]): Metrics {
 function macro(slices: Metrics[]): Metrics {
   return Object.fromEntries(METRICS.map(m => [m, round(mean(slices.map(s => s[m])))])) as Metrics;
 }
+/** The overall macro over families for any subset of an arm's rows (same code as `overall`). */
+export function summarizeRows(rows: readonly QueryResult[]): Metrics {
+  return macro(CORPUS_FAMILIES.map(f => metrics(rows.filter(r => r.family === f))));
+}
 
 type RunKind = "surface" | "sidecar" | "plan" | "rerank" | "pack" | "dense" | "hybrid-dense";
 /** RAG-08 stage limits as the harness applies them; the defaults reproduce the shipped RAG-05/06 constants. */
@@ -134,8 +138,8 @@ export async function runEvaluation(corpus: EvalCorpus, options: { dense?: Dense
   const sources = validated.sources;
   const queries = options.split ? validated.queries.filter(q => q.split === options.split) : validated.queries;
   const L = limitsFrom(options.limits);
-  // Eligibility is code-owned (memo §2.4 step 1): deleted episodes never enter any lane.
-  const eligible = [...sources.values()].filter(s => !s.deleted);
+  // Eligibility is code-owned and is production's (corpus.ts eligibleSource, RAG-10).
+  const eligible = [...sources.values()].filter(eligibleSource);
   const deleted = new Set([...sources.values()].filter(s => s.deleted).map(s => s.id));
   const arms: ArmReport[] = [];
   for (const arm of EVAL_ARMS) {

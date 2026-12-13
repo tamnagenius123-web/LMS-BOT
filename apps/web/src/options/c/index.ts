@@ -16,6 +16,7 @@ import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 import { initTodayLive } from "./today-live.js";
+import { guardViews } from "./view-guard.js";
 
 let current: { app: AppC; off: () => void; unguard: () => void; unhistory: () => void; root: HTMLElement } | null = null;
 
@@ -35,7 +36,9 @@ export const optionC: OptionUI = {
     const overlays = initOverlays(app);
     const shell = initShell(app);
     // live 오늘 is its own module (the summary the real sources support, plus the account panel); preview keeps the story
-    app.views = { today: live ? initTodayLive(app) : initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app), settings: initSettings(app) };
+    // DP04.20: a view that throws stays in its own section (view-guard.ts); the shell and the other views keep working
+    app.views = guardViews({ today: () => live ? initTodayLive(app) : initToday(app), board: () => initBoard(app), notes: () => initNotes(app),
+      calendar: () => initCalendar(app), courses: () => initCourses(app), settings: () => initSettings(app) }, () => ctx.model);
 
     // shared hooks: 연결 entries open main's Connections dialog (live: core goes to 설정, where the real account panel
     // is, so an open ⌘J panel steps aside); every 원문 line opens core's 원문 보기 with the span marked

@@ -9,11 +9,26 @@ const WEEKDAY = ["월", "화", "수", "목", "금", "토", "일"] as const;
 /** DP04.5 (#962): a stored timestamp in the app's KST wording, 9/14(월) 09:00. Only a full timestamp with a time and
  *  an offset (or Z) is reworded; anything else (a bare date, a school's own wording) is returned as it is. */
 export function kstStamp(value: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) return value;
+  const t = instant(value);
+  return t ? `${t.m}/${t.d}(${WEEKDAY[t.day]}) ${pad(t.hh)}:${pad(t.mi)}` : value;
+}
+
+/** DP04.23: the KST fields of a full timestamp with an offset (or Z), or null. A timestamp without an offset is never
+ *  read in the browser's own zone (an exchange student's or a travelling student's clock would shift it). */
+function instant(value: string): ReturnType<typeof kst> | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
   const at = new Date(value);
-  if (Number.isNaN(at.getTime())) return value;
-  const t = kst(at);
-  return `${t.m}/${t.d}(${WEEKDAY[t.day]}) ${pad(t.hh)}:${pad(t.mi)}`;
+  return Number.isNaN(at.getTime()) ? null : kst(at);
+}
+/** A stored timestamp's KST day with the year, 2026년 9월 14일(월); anything else is returned as it is. */
+export function kstDay(value: string): string {
+  const t = instant(value);
+  return t ? `${t.y}년 ${t.m}월 ${t.d}일(${WEEKDAY[t.day]})` : value;
+}
+/** A stored timestamp's KST day and time, 2026년 9월 14일(월) 00:01 KST; anything else is returned as it is. */
+export function kstTime(value: string): string {
+  const t = instant(value);
+  return t ? `${kstDay(value)} ${pad(t.hh)}:${pad(t.mi)} KST` : value;
 }
 
 /** The stored timetable revision's observation time, shared by the timetable and account panel. */

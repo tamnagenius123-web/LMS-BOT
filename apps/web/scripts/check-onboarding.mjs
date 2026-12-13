@@ -33,7 +33,7 @@
 //       [첫 읽기 시작], exactly 1 after (answered by a committed view with its stored round), then 착지 A with the strip's
 //       [data-lms-item] words = the test course names; (b) the unverified submission's answer (state unconnected,
 //       credential absent: nothing is stored), then no session (GET connection 200 unconnected, overview 401): the gate
-//       says '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no collect,
+//       says '이번 연결은 아직 확인되지 않았어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no collect,
 //       never '저장했어요'; (c) the rejected answer (state failed, credential absent), then no session: still at the gate,
 //       the refusal shown, password empty; group gate2 (repair r2, block at the end): (d) the section's own [수집 시작]
 //       held at the stage's gate — no consent line, no lit [첫 읽기 시작]; (e) a verified answer, then 503 for the
@@ -691,7 +691,7 @@ export async function runOnboarding(env) {
       const home = await idField(page);
       judge("O13", !home.inGate && home.attr === own, `(a) landed: the section home with its own aria-describedby (${JSON.stringify(own)}): ${described(home)}`);
     } else if (kind === "b") {
-      const title = fa.text.includes("지금은 학교 로그인을 확인할 수 없어요");
+      const title = fa.text.includes("이번 연결은 아직 확인되지 않았어요");
       if (await c.button("오늘로 가기").isVisible()) await c.click(c.button("오늘로 가기"));
       const landed = await page.waitForFunction(() => document.body.innerText.includes("아직 아무것도 읽지 않았어요"), null, { timeout: 2500 }).then(() => true, () => false);
       const fl = await frame("landing-b", { moved: true });
@@ -1100,7 +1100,7 @@ export async function runOnboarding(env) {
       formOpen: seen(pw), pwEmpty: pw ? pw.value === "" : null };
   };
   const said = t => `«${t.title}» consent=${t.consent} lit=${t.lit} ①=${t.step1}`;
-  const VERIFIED_TITLE = "학교 로그인을 확인했어요", UNVERIFIED_TITLE = "지금은 학교 로그인을 확인할 수 없어요";
+  const VERIFIED_TITLE = "학교 로그인을 확인했어요", UNVERIFIED_TITLE = "이번 연결은 아직 확인되지 않았어요";
   const gate2Run = (kind, option, width) => journey(`o8${kind}-${option}-${width}`, { mode: "live", option, width, query: kind === "f" ? "onboarding=0" : "" }, async c => {
     const { page, g, judge } = c;
     const collects = () => c.calls("POST /api/student/collect");
@@ -1917,5 +1917,86 @@ export async function runOnboarding(env) {
     await r8Answer("verified", o, 390, 844);
     for (const [w, h] of [[1280, 732], [1536, 738]]) await r8Scrollback(o, w, h);
     for (const [w, h, pre] of [[1366, 768, 2000], [1280, 720, 2000], [390, 844, 600]]) await r8Gate("main", o, w, h, false, pre);
+  }
+
+  // ---------- group dock (DP04.7, issue #858: the 641–767 px dock) ----------
+  //   DK1 over 640 px the dock sits beside the 220 px sidebar from 01 on; where that leaves it narrow (641×800, 700×800)
+  //       its words keep a readable column: at 03 with the board toast in the dock, the dock stands wholly on screen,
+  //       is at most 40% of the viewport's height, and its words column (.lms-onb-dock__text) is at least 120 px wide
+  //       (#858: 641×800 left a 13 px column and a 1093 px dock that ran off the top of the screen).
+  //   DK2 there, no visible heading or paragraph of the stage is narrower than min(its length, 4) glyphs of its own size
+  //       (the 320 px rail, the summary's LCD and the top bar's chips left 641's inbox title one glyph wide).
+  const dockRun = (option, width, height) => journey(`dock-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await c.click(c.dock()); await frame("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+    await c.click(c.dock()); await frame("03");
+    await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+    const d = await page.evaluate(() => {
+      const wrap = document.querySelector("#lms-onboarding .lms-onb__dockwrap")?.getBoundingClientRect();
+      const text = document.querySelector("#lms-onboarding .lms-onb-dock__text")?.getBoundingClientRect();
+      return { top: wrap?.top ?? -1, bottom: wrap?.bottom ?? 1e9, height: wrap?.height ?? 1e9, text: text?.width ?? 0, vh: innerHeight };
+    });
+    // DK2: no line of the stage is squeezed to a glyph or two per line (641: the summary title and the top bar's 오늘).
+    const narrow = await page.evaluate(() => [...document.querySelectorAll("#lms-onboarding :is(h1, h2, h3, p, .lms-onb-top__today)")].filter(e => {
+      const r = e.getBoundingClientRect(), t = (e.textContent ?? "").trim(), fs = parseFloat(getComputedStyle(e).fontSize);
+      return r.width > 0 && r.height > 0 && t.length >= 2 && r.width < Math.min(t.length, 4) * fs * 0.9;
+    }).map(e => `${e.className || e.tagName}: ${Math.round(e.getBoundingClientRect().width)}px «${(e.textContent ?? "").trim().slice(0, 12)}»`));
+    c.judge("DK2", !narrow.length, `03 with the toast: squeezed lines ${narrow.slice(0, 4).join(" · ")}`);
+    c.judge("DK1", d.top >= 0 && d.bottom <= d.vh && d.height <= 0.4 * d.vh && d.text >= 120,
+      `03 with the toast: dock ${Math.round(d.top)}–${Math.round(d.bottom)} (${Math.round(d.height)} px of ${d.vh}) · words column ${Math.round(d.text)} px`);
+  });
+  if (want("dock")) for (const o of options) for (const [w, h] of [[641, 800], [700, 800], [768, 800]]) await dockRun(o, w, h);
+
+  // ---------- group dup (DP04.7, issue #858: one heading, said once) ----------
+  //   DUP1 in every state a gate holds (the stage's gate after each answer: refused, unverified, needs-user; the standalone
+  //       sheet for a stored unverified or needs-user connection and an unreadable one), the gate's h2 and the borrowed
+  //       section's headline (#live-connection [role=status] p:first-child) are not the same words, trailing period aside.
+  //       Neither is hidden for it: both are read, in order (the section's headline is where #861 puts focus).
+  const dupSay = () => {
+    const root = document.querySelector("#lms-onboarding"), norm = t => (t ?? "").trim().replace(/[.。]$/, "");
+    const h2 = [...(root?.querySelectorAll("h2") ?? [])].find(h => h.checkVisibility() && h.closest(".lms-gate, .lms-onb-gate"));
+    const head = root?.querySelector("#live-connection [role=status] p:first-child, #live-connection [role=status]");
+    return { mode: root?.dataset.mode ?? null, gate: norm(h2?.textContent), head: norm(head?.querySelector?.("p")?.textContent ?? head?.textContent) };
+  };
+  const dupJudge = (c, at, p) => c.judge("DUP1", !!p.gate && !!p.head && p.gate !== p.head, `${at}: gate «${p.gate}» · section «${p.head}» (${p.mode})`);
+  const DUP_ANSWERS = {
+    refused: () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+    unverified: () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+    "needs-user": () => ({ answer: attempt("needs_user_action", { status: "needs_user_action", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+  };
+  const dupAnswer = (kind, option) => journey(`dup-answer-${kind}-${option}`, { mode: "live", option, width: 1440 }, async c => {
+    const { page, g } = c;
+    g.onConnect = DUP_ANSWERS[kind];
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    dupJudge(c, "signed out", await page.evaluate(dupSay));
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await sleep(2600);
+    dupJudge(c, `${kind} answer`, await page.evaluate(dupSay));
+  });
+  const DUP_STORED = {
+    unverified: UNVERIFIED,
+    "needs-user": { ...UNVERIFIED, connection: [200, view({ state: "needs_user_action", verification: { status: "needs_user_action", reason: null }, collection: { status: "not_started", reason: null } })] },
+    unreadable: { ...SIGNED_OUT, connection: [503, { status: "unavailable" }], overview: [503, { status: "unavailable" }] },
+  };
+  /** The stored states: the standalone sheet from today's needs button; an unreadable connection has no needs button
+   *  to open it, so the stage's own gate (00 바로 학교 계정 연결) holds it. */
+  const dupStored = (kind, option) => journey(`dup-sheet-${kind}-${option}`, { mode: "live", option, width: 1440, query: kind === "unreadable" ? "" : "onboarding=0", gw: DUP_STORED[kind] }, async c => {
+    const { page } = c;
+    await loaded(c); await sleep(kind === "unreadable" ? 3200 : 1600);
+    const open = kind === "unreadable" ? page.locator("#lms-onboarding [data-command='connect-now']").first() : page.locator('#app [data-lms-region="needs"] button:visible').first();
+    await open.click({ timeout: 4000 }).catch(() => undefined);
+    await sleep(kind === "unreadable" ? 2500 : 1200);
+    dupJudge(c, `stored ${kind}`, await page.evaluate(dupSay));
+  });
+  if (want("dup")) for (const o of options) {
+    for (const kind of Object.keys(DUP_ANSWERS)) await dupAnswer(kind, o);
+    for (const kind of Object.keys(DUP_STORED)) await dupStored(kind, o);
   }
 }
