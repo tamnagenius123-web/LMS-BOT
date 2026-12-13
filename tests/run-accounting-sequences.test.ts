@@ -71,7 +71,9 @@ test("retry-success: one logical run keeps the failed attempt, its held reserve 
   assert.equal(v.runs[0]!.outcome, "success");
   assert.deepEqual(v.runs[0]!.attempts.map(a => [a.outcome, a.settledUSD, a.heldUSD]), [["failure", null, 0.05], ["success", 0.02, 0]]);
   assert.deepEqual([v.today.settledUSD, v.today.heldUSD, v.today.totalUSD], [0.02, 0.05, 0.07]);
-  w.counter.settleReceipt(w.counter.receipts(DAY)[0]!.reservationId, 0.01);
+  // The still-unknown reservation (q1). Receipts created in the same millisecond order by their random reservation id,
+  // so a position would sometimes pick q2's already-settled receipt and re-settle it at a conflicting charge.
+  w.counter.settleReceipt(w.counter.receipts(DAY).find(r => r.status === "unknown")!.reservationId, 0.01);
   w.reconcile();
   v = w.view();
   assert.deepEqual(v.runs[0]!.attempts.map(a => [a.settledUSD, a.heldUSD]), [[0.01, 0], [0.02, 0]]);

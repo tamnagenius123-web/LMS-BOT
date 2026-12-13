@@ -3,10 +3,14 @@ import { dateCandidateSchema } from "../../../../packages/contracts/src/student-
 import { studentLectureNoticesPageSchema, type StudentLectureNoticesPage } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 const ref = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1) });
+// DP04.34: the student's decision on a proposed event, as the gateway reads it back beside the event.
+const decision = z.object({ decision: z.enum(["confirmed", "dismissed", "none"]), date: z.string().nullable(), time: z.string().nullable(),
+  open: z.array(z.string()) });
 const event = z.object({
   eventKey: z.string().min(1), courseKey: z.string().min(1), status: z.enum(["confirmed", "proposed", "cancelled"]),
   date: z.string().nullable(), time: z.string().nullable(), periodStart: z.string().nullable(), reason: z.string().nullable(),
   source: ref, candidate: dateCandidateSchema,
+  ref: ref.nullable().optional(), decision: decision.nullable().optional(), decisionStale: z.boolean().optional(),
 });
 const pageSchema = z.object({ events: z.array(event), pending: z.boolean(), cursor: z.string().min(1).nullable(),
   lectureComparisons: studentLectureNoticesPageSchema.optional() });
@@ -19,7 +23,10 @@ export interface CalendarPage {
   lectureComparisons?: StudentLectureNoticesPage;
   comparisonLoading?: boolean;
   comparisonCapped?: boolean;
+  /** DP04.34: a decision being saved, or why the last one was not, by eventKey. */
+  deciding?: Readonly<Record<string, { state: "pending" | "failed"; note: string }>>;
 }
+export type CalendarDecisionAction = "confirm" | "dismiss" | "undo";
 export function appliedCalendar(emit: () => void, send: typeof fetch = fetch) {
   let page: CalendarPage | undefined;
   let read: AbortController | undefined;
@@ -78,5 +85,31 @@ export function appliedCalendar(emit: () => void, send: typeof fetch = fetch) {
       if (read === request) { read = undefined; emit(); }
     }
   }
-  return { get page() { return page; }, clear, load };
+  /** DP04.34: one confirm, dismiss or undo on the revision the student was shown. A press while one is pending for the
+   *  same event is ignored, so it is never applied twice; the request key is fixed per press. */
+  async function decide(eventKey: string, action: CalendarDecisionAction, date?: string) {
+    const row = page?.events.find(e => e.eventKey === eventKey);
+    if (!page || !row?.ref || page.deciding?.[eventKey]?.state === "pending") return;
+    const mark = (state: "pending" | "failed", note: string) => {
+      if (page) page = { ...page, deciding: { ...page.deciding, [eventKey]: { state, note } } };
+      emit();
+    };
+    mark("pending", "저장하는 중이에요");
+    try {
+      const response = await send("/api/student/calendar", { method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, requestId: crypto.randomUUID(), event: row.ref, ...(date ? { date } : {}) }) });
+      // The event moved: nothing was stored. Read the calendar again and keep saying why on the re-read row.
+      if (response.status === 409) { await load(); mark("failed", "원문이 바뀌어서 저장하지 않았어요 · 바뀐 일정을 다시 읽었어요"); return; }
+      if (response.status === 422) { mark("failed", "이 일정은 그렇게 저장할 수 없어요"); return; }
+      if (!response.ok) throw Error("decision not saved");
+      const saved = decision.parse(((await response.json()) as { decision: unknown }).decision);
+      if (!page) return;
+      const { [eventKey]: _done, ...rest } = page.deciding ?? {};
+      page = { ...page, deciding: rest, events: page.events.map(e => e.eventKey !== eventKey ? e
+        : { ...e, decision: saved.decision === "none" ? null : saved, decisionStale: false }) };
+      emit();
+    } catch { mark("failed", "저장하지 못했어요 · 다시 눌러 주세요"); }
+  }
+  return { get page() { return page; }, clear, load, decide };
 }
