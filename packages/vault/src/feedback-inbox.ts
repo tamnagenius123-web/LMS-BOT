@@ -24,7 +24,8 @@ export type FeedbackCommand =
   | { kind: "preference"; binding: string; enabled: boolean; generation: number }
   | { kind: "exposure"; binding: string; generation: number; surface: FeedbackSurface }
   | { kind: "summary"; summary: z.infer<typeof feedbackSummarySchema> }
-  | { kind: "reset"; binding: string; generation: number };
+  | { kind: "reset"; binding: string; generation: number }
+  | { kind: "delete"; binding: string; eventId: string };
 
 // FB02: one stored summary as learning input. Summaries are write-once, so
 // the only revision of an event is "1".
@@ -91,6 +92,7 @@ export class FeedbackInbox {
         if (!this.setEnabled(owner, command.enabled, command.generation)) return { status: 409, value: null };
         return { status: 200, value: { enabled: this.enabled(owner), ...this.setting(owner) } };
       case "exposure": return { status: 200, value: this.issue(owner, command.surface) };
+      case "delete": return { status: 200, value: { deleted: this.deleteEvent(owner, command.eventId) } };
       case "reset": return { status: 200, value: { deleted: this.reset(owner), enabled: this.enabled(owner), ...this.setting(owner) } };
       case "summary": {
         const result = this.accept(owner, command.summary);
