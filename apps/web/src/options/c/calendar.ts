@@ -6,9 +6,8 @@
 import { courseDateDays } from "../../live/course-dates.js";
 import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
+import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
-import { keepFocus } from "./focus-keep.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
 
 const H0 = 9, H1 = 19, PX = 56, CW = 64;
@@ -67,7 +66,8 @@ export function initCalendar(app: AppC): ViewMod {
 
   function render() {
     // the tablist is rebuilt with the page: a tab that had focus hands it to the selected tab of the new one
-    const tabFocus = !!document.activeElement?.closest?.("#c-cal-seg");
+    // the tab that had focus keeps it (the tablist is rebuilt with the page)
+    const tabFocus = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>("#c-cal-seg [role=tab]")?.dataset.mode;
     const vm = m(), mobile = innerWidth <= 760;
     if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
     const d0 = Math.min(vm.clock.dayIndex, 5), days = mode === "day" ? [dayIdx(vm)] : mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
@@ -102,7 +102,7 @@ export function initCalendar(app: AppC): ViewMod {
     if (html === lastHTML && host.querySelector(".cal")) { dirty = false; return; }
     host.innerHTML = html; lastHTML = html;
     bindBody();
-    if (tabFocus) focusTab();
+    if (tabFocus) $<HTMLElement>(`#c-cal-tab-${tabFocus}`)?.focus();
     requestAnimationFrame(() => moveSeg(true));
     dirty = false;
   }
@@ -202,10 +202,10 @@ export function initCalendar(app: AppC): ViewMod {
       for (const a of vm.week.allDay.filter(x => x.day === d)) {
         const hot = a.kind === "milestone" || a.kind === "deadline";
         const dd = hot ? vm.deadlines.find(x => x.courseId === a.courseId && a.text.includes(x.title))?.dday : null;
-        out.push(`<button type="button" class="pin ${hot ? "" : "soft"} ${a.kind}" ${a.sourceId ? `data-src="${esc(a.sourceId)}"` : ""} title="${esc(a.note ?? a.text)}">${hot ? `<span class="num">${esc(dd ?? "◆")}</span>◆ ` : a.kind === "video" ? '<span class="num">▶</span>' : a.kind === "superseded" ? '<span class="num">변경</span>' : ""}<span class="pin-t">${esc(a.text)}</span></button>`);
+        out.push(`<button type="button" class="pin ${hot ? "" : "soft"} ${a.kind}" ${a.sourceId ? `data-src="${esc(a.sourceId)}"` : ""} title="${esc(a.note ? `${a.text} · ${a.note}` : a.text)}">${hot ? `<span class="num">${esc(dd ?? "◆")}</span>◆ ` : a.kind === "video" ? '<span class="num">▶</span>' : a.kind === "superseded" ? '<span class="num">변경</span>' : ""}<span class="pin-t">${esc(a.text)}</span></button>`);
       }
-      for (const c of vm.candidates.filter(x => x.confirmed?.day === d)) out.push(`<button type="button" class="pin soft conf" data-unconfirm="${esc(c.id)}" title="되돌리기"><span class="num">${I.ok}</span><span class="pin-t">${esc(c.title.split(" · ")[1] ?? c.title)} · 확정</span></button>`);
-      for (const x of md.filter(y => y.day === d)) out.push(`<button type="button" class="pin soft mat ${x.d.needsReview ? "review" : ""}" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="num">자료</span><span class="pin-t">${esc(x.m.material.title)}${x.d.needsReview ? " · 확인 필요" : ""}</span></button>`);
+      for (const c of vm.candidates.filter(x => x.confirmed?.day === d)) { const t = `${c.title.split(" · ")[1] ?? c.title} · 확정`; out.push(`<button type="button" class="pin soft conf" data-unconfirm="${esc(c.id)}" title="${esc(t)} · 되돌리기"><span class="num">${I.ok}</span><span class="pin-t">${esc(t)}</span></button>`); }
+      for (const x of md.filter(y => y.day === d)) out.push(`<button type="button" class="pin soft mat ${x.d.needsReview ? "review" : ""}" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}" title="${esc(x.m.material.title)}"><span class="num">자료</span><span class="pin-t">${esc(x.m.material.title)}${x.d.needsReview ? " · 확인 필요" : ""}</span></button>`);
       if (d === vm.clock.dayIndex) for (const r of agentRows) out.push(`<span class="pin ghost-pin"><span class="agent-chip"><span class="orb"></span>제안</span><span class="pin-t">${esc(r.name)}</span><button class="btn btn-acc btn-xs" type="button" data-plan-accept>수락</button></span>`);
       return out.join("");
     };
@@ -473,12 +473,8 @@ export function initCalendar(app: AppC): ViewMod {
       if (!c.scopes.some(s => ["calendar", "plan", "run", "review", "materials", "inbox", "board"].includes(s))) return;
       if (app.view !== "calendar") { dirty = true; return; }
       if (drag) return;
-      const a = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const focused = a?.dataset.bar, iso = a?.matches("#c-mo .mo-c") ? a.dataset.iso : undefined, tab = a?.closest("#c-cal-seg");
+      // the focused control (a plan bar, a month day, a view tab, any button) comes back by its id or data-* hook
       keepFocus(must("#v-calendar"), render);
-      if (focused) $<HTMLElement>(`[data-bar="${CSS.escape(focused)}"]`)?.focus();
-      if (iso) $<HTMLElement>(`#c-mo .mo-c[data-iso="${iso}"]`)?.focus();
-      if (tab) focusTab();
     },
   };
 }

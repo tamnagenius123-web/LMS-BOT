@@ -24,7 +24,9 @@ export type SlidesLossCode =
   /** SK03.15b: a Slides ROUND_RECTANGLE keeps its own corner radius; the card's radius role cannot be set. */
   | "card-radius-approximated"
   /** SK03.15b: HTML card rows grow with their text; Slides cards are fixed boxes at the base row height. */
-  | "card-height-fixed";
+  | "card-height-fixed"
+  /** SK03.15c: the bar chart is drawn as shapes and text, not a linked Sheets chart; its values are not editable as data. */
+  | "chart-drawn-as-shapes";
 export interface SlidesLoss { code: SlidesLossCode; element: string; detail: string }
 export interface SlidesLedgerEntry { element: string; requests: number; losses: SlidesLossCode[] }
 export interface SlidesExportPlan {
@@ -104,6 +106,41 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
     return codes;
   };
 
+  // A text box holding `text` then one "[n]" marker per cited key, typeset as a whole, the markers then superscript in the
+  // citation role. Its requests (from `from`) and losses are recorded on `element`; citation styles get their own ledger
+  // entries only where the deck lists them as elements (`citeElements`).
+  const citedBox = (page: string, element: string, objectId: string, b: Box, text: string, keys: readonly string[],
+    type: string, role: string, opts: { from: number; losses: [SlidesLossCode, string][]; citeElements: boolean; align?: string }) => {
+    box(objectId, page, "TEXT_BOX", b);
+    requests.push({ insertText: { objectId, insertionIndex: 0, text } });
+    let full = text;
+    const marks = keys.map(key => {
+      const marker = `[${key.slice(1)}]`, at = full.length;
+      requests.push({ insertText: { objectId, insertionIndex: at, text: marker } });
+      full += marker;
+      return { key, at, end: full.length };
+    });
+    const codes = [...opts.losses, ...typeset(objectId, type, role, full)];
+    if (opts.align) requests.push({ updateParagraphStyle: { objectId, textRange: { type: "ALL" }, fields: "alignment", style: { alignment: opts.align } } });
+    if (opts.citeElements) record(element, opts.from, codes);
+    for (const m of marks) {
+      const at = requests.length;
+      requests.push({ updateTextStyle: { objectId, fields: "baselineOffset,foregroundColor",
+        textRange: { type: "FIXED_RANGE", startIndex: m.at, endIndex: m.end },
+        style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color(citation) } } } });
+      if (opts.citeElements) record(`${element}.cite.${m.key}`, at, []);
+    }
+    if (!opts.citeElements) record(element, opts.from, codes);
+  };
+  const shape = (objectId: string, page: string, kind: string, b: Box, fill: string, border?: string) => {
+    box(objectId, page, kind, b);
+    requests.push({ updateShapeProperties: { objectId,
+      fields: border ? "shapeBackgroundFill.solidFill.color,outline.outlineFill.solidFill.color,outline.weight" : "shapeBackgroundFill.solidFill.color,outline.propertyState",
+      shapeProperties: { shapeBackgroundFill: { solidFill: { color: color(fill) } }, outline: border
+        ? { outlineFill: { solidFill: { color: color(border) } }, weight: { magnitude: 0.75, unit: "PT" } } : { propertyState: "NOT_RENDERED" } } } });
+  };
+  const radiusLoss = (radius: string): [SlidesLossCode, string] => ["card-radius-approximated", `the ${radius} role is not settable; Slides keeps its default corner`];
+
   for (const slide of deck.slides) {
     const page = `p_${slide.id}`, from = requests.length;
     requests.push({ createSlide: { objectId: page, slideLayoutReference: { predefinedLayout: "BLANK" } } });
@@ -120,8 +157,42 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         continue;
       }
       // Named refusals: these slot kinds have no Slides mapping yet, and a plan must never drop them silently.
-      if (slot.kind === "stats" || slot.kind === "chart" || slot.kind === "image")
-        throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
+      if (slot.kind === "stats") {
+        // SK03.15c: DATA_CSS stat cards — three equal columns with 24px gutters, value above its cited label.
+        const [x0, y0, w0, h0] = slot.box, w = (w0 - 2 * 24) / 3;
+        record(id, start, [["card-height-fixed", "stat cards keep the slot height; HTML centers their content vertically"]]);
+        slot.stats.forEach((p, i) => {
+          const before = requests.length, x = x0 + i * (w + 24);
+          shape(`${objectId}_c${i}`, page, "ROUND_RECTANGLE", [x, y0, w, h0], slot.card.fill);
+          citedBox(page, `${id}[${i}]`, `${objectId}_v${i}`, [x + 24, y0 + 4, w - 48, 76], `${p.value.toLocaleString("en-US")} ${p.unit}`, [],
+            slot.type, slot.color, { from: before, losses: [radiusLoss(slot.card.radius)], citeElements: false });
+          citedBox(page, `${id}[${i}]`, `${objectId}_l${i}`, [x + 24, y0 + 84, w - 48, 24], p.label, [p.source],
+            slot.label.style, slot.label.color, { from: requests.length, losses: [], citeElements: false });
+          ledger.splice(ledger.length - 2, 2, { element: `${id}[${i}]`, requests: requests.length - before,
+            losses: ledger.slice(-2).flatMap(e => e.losses) });
+        });
+        continue;
+      }
+      if (slot.kind === "chart") {
+        // SK03.15c: the chart label, then one row per bar (DATA_CSS grid 270px | track | 172px), vertically centered.
+        const [x0, y0, w0, h0] = slot.box, { chart } = slot, max = Math.max(...chart.bars.map(b => b.value)) || 1;
+        const rowH = 30, labelH = 24, gap = 8, total = labelH + chart.bars.length * (rowH + gap);
+        const top = y0 + Math.max(0, (h0 - total) / 2), track = w0 - 270 - 172 - 2 * 24;
+        citedBox(page, id, objectId, [x0, top, w0, labelH], `${chart.label} (${chart.unit})`, [], slot.label.style, slot.label.color,
+          { from: start, losses: [["chart-drawn-as-shapes", "bars are drawn as shapes with their values as text, not a linked Sheets chart"]], citeElements: false });
+        chart.bars.forEach((b, i) => {
+          const before = requests.length, y = top + labelH + gap + i * (rowH + gap), width = track * b.value / max;
+          citedBox(page, `${id}[${i}]`, `${objectId}_l${i}`, [x0, y, 270, rowH], b.label, [b.source], slot.type, slot.color,
+            { from: before, losses: [], citeElements: false });
+          if (width > 0) shape(`${objectId}_b${i}`, page, "RECTANGLE", [x0 + 270 + 24, y + (rowH - 20) / 2, width, 20], slot.mark);
+          citedBox(page, `${id}[${i}]`, `${objectId}_v${i}`, [x0 + w0 - 172, y, 172, rowH], `${b.value.toLocaleString("en-US")} ${b.unit}`, [],
+            slot.type, slot.color, { from: requests.length, losses: [], citeElements: false, align: "END" });
+          ledger.splice(ledger.length - 2, 2, { element: `${id}[${i}]`, requests: requests.length - before,
+            losses: ledger.slice(-2).flatMap(e => e.losses) });
+        });
+        continue;
+      }
+      if (slot.kind === "image") throw new Error("the Slides plan has no mapping for image slots");
       if (slot.kind === "bullets" && slot.card) {
         // SK03.15b: the CARD_CSS lattice — 3 across (2×2 for four), 24px gutters, base rows half the slot less a gutter,
         // 24px card padding — as one filled, outlined card per cited point with an inset text box.
@@ -129,31 +200,10 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         const w = (w0 - (columns - 1) * gutter) / columns, h = (h0 - gutter) / 2;
         record(id, start, [["card-height-fixed", "HTML card rows grow with their text; Slides cards keep the base row height"]]);
         slot.bullets.forEach((b, i) => {
-          const before = requests.length, cardId = `${objectId}_c${i}`, textId = `${objectId}_t${i}`;
-          const x = x0 + (i % columns) * (w + gutter), y = y0 + Math.floor(i / columns) * (h + gutter);
-          box(cardId, page, "ROUND_RECTANGLE", [x, y, w, h]);
-          requests.push({ updateShapeProperties: { objectId: cardId,
-            fields: card.border ? "shapeBackgroundFill.solidFill.color,outline.outlineFill.solidFill.color,outline.weight" : "shapeBackgroundFill.solidFill.color,outline.propertyState",
-            shapeProperties: { shapeBackgroundFill: { solidFill: { color: color(card.fill) } }, outline: card.border
-              ? { outlineFill: { solidFill: { color: color(card.border) } }, weight: { magnitude: 0.75, unit: "PT" } } : { propertyState: "NOT_RENDERED" } } } });
-          box(textId, page, "TEXT_BOX", [x + gutter, y + gutter, w - 2 * gutter, h - 2 * gutter]);
-          requests.push({ insertText: { objectId: textId, insertionIndex: 0, text: b.text } });
-          let full = b.text;
-          const marks = b.sources.map(key => {
-            const marker = `[${key.slice(1)}]`, at = full.length;
-            requests.push({ insertText: { objectId: textId, insertionIndex: at, text: marker } });
-            full += marker;
-            return { key, at, end: full.length };
-          });
-          record(`${id}[${i}]`, before, [["card-radius-approximated", `the ${card.radius} role is not settable; Slides keeps its default corner`],
-            ...typeset(textId, slot.type, slot.color, full)]);
-          for (const m of marks) {
-            const from = requests.length;
-            requests.push({ updateTextStyle: { objectId: textId, fields: "baselineOffset,foregroundColor",
-              textRange: { type: "FIXED_RANGE", startIndex: m.at, endIndex: m.end },
-              style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color(citation) } } } });
-            record(`${id}[${i}].cite.${m.key}`, from, []);
-          }
+          const before = requests.length, x = x0 + (i % columns) * (w + gutter), y = y0 + Math.floor(i / columns) * (h + gutter);
+          shape(`${objectId}_c${i}`, page, "ROUND_RECTANGLE", [x, y, w, h], card.fill, card.border);
+          citedBox(page, `${id}[${i}]`, `${objectId}_t${i}`, [x + gutter, y + gutter, w - 2 * gutter, h - 2 * gutter], b.text, b.sources,
+            slot.type, slot.color, { from: before, losses: [radiusLoss(card.radius)], citeElements: true });
         });
         continue;
       }

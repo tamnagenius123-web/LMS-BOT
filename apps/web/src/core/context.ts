@@ -22,7 +22,7 @@ import {
 } from "./store.js";
 import { createSwitcher } from "./switcher.js";
 import type {
-  AppContext, AppState, Change, ConnectionHandle, DemoFixtures, DemoReadback, LiveSource, MaterialAnalysis, OptionUI, ReviewState, Route, Scope, ThemePref, ViewId,
+  AppContext, AppState, Change, ConnectionHandle, DemoFixtures, DemoReadback, LiveSource, MaterialAnalysis, OptionUI, ReviewState, Route, Scope, ViewId,
   ViewModel,
 } from "./types.js";
 
@@ -34,6 +34,23 @@ export type BootInput = { options: OptionUI[]; baseCss: string } & (
 
 /** What a live snapshot change can touch (options repaint by scope). */
 const LIVE_SCOPES: Scope[] = ["run", "inbox", "calendar", "plan", "todos", "study", "notes", "board", "agent"];
+
+/** The page's theme: a ?theme=dark|light override for this load, else the stored choice, with 시스템 following the OS. */
+function themeFor(search: string, stored: string | null, systemDark: boolean): "light" | "dark" {
+  const q = new URLSearchParams(search).get("theme");
+  const t = q === "dark" || q === "light" ? q : stored;
+  return t === "dark" || t === "light" ? t : systemDark ? "dark" : "light";
+}
+
+/** Applies the stored theme before boot(): live waits for its first connection read before boot() runs, and the page
+ *  must not show the other theme meanwhile (DP04.15). boot() applies the same choice again and follows it after. */
+export function applyStoredTheme(doc: Document): void {
+  const win = doc.defaultView;
+  if (!win) return;
+  let stored: string | null = null;
+  try { stored = createStore(win.localStorage, () => {}).get("theme"); } catch { stored = null; }
+  doc.documentElement.dataset.theme = themeFor(win.location.search, stored, win.matchMedia("(prefers-color-scheme: dark)").matches);
+}
 
 function need<T extends Element>(sel: string): T {
   const found = document.querySelector<T>(sel);
@@ -86,10 +103,9 @@ export function boot(input: BootInput): AppContext {
   }
 
   // URL overrides for review and checks (?theme=dark, ?motion=reduced) apply to this load only.
-  const themeOverride = params.get("theme") === "dark" || params.get("theme") === "light" ? params.get("theme") as ThemePref : null;
   const motionOverride = params.get("motion") === "reduced";
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  const resolvedTheme = () => { const t = themeOverride ?? state.prefs.theme; return t === "system" ? (dark.matches ? "dark" : "light") : t; };
+  const resolvedTheme = () => themeFor(location.search, state.prefs.theme, dark.matches);
   const applyPrefs = () => {
     document.documentElement.dataset.theme = resolvedTheme();
     applyMotion(motionOverride ? "reduced" : state.prefs.motion);

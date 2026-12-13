@@ -31,7 +31,9 @@ const GROUPS = {
   calendar: { paths: ["/api/student/calendar"], views: ["calendar"], empty: () => ({ events: [], cursor: null, pending: false }),
     never: /확정된 일정 \d+/, honest: /못했어요|없어요|모름|오프라인|로그인|권한/ },
   dates: { paths: ["/api/student/course-notices"], views: ["today", "calendar"], empty: () => ({ cursor: null, sources: [] }),
-    never: /D-\d/, honest: /못했어요|없어요|모름|오프라인|로그인|권한|후보/ },
+    // The applied calendar's own rows (lms-applied-calendar, read from /api/student/calendar) name their D-n: they are
+    // not course-notice dates, so only the rest of the page is held to "no D-n".
+    never: /D-\d/, honest: /못했어요|없어요|모름|오프라인|로그인|권한|후보/, besides: "lms-applied-calendar" },
   usage: { paths: ["/api/student/usage"], views: ["settings"],
     empty: () => ({ day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} }),
     never: /US\$0\.00(?! ·)/, honest: /확인할 수 없어요|모름|로그인|조회할 수 없어요|유료 호출 없음|오프라인/ },
@@ -98,7 +100,8 @@ async function job(g, mode, width) {
       record(name, "leak: no raw error body, key or tenant id on the page", !leaked(shown));
       const stuck = shown.split("\n").filter(l => LOADING.test(l));
       record(name, "settled: no loading sentence left once the requests answered", stuck.length === 0, stuck.slice(0, 2).join(" | "));
-      const claims = shown.split("\n").filter(l => group.never.test(l));
+      const other = group.besides ? new Set((await page.evaluate(sel => [...document.querySelectorAll(sel)].map(e => e.innerText).join("\n"), group.besides)).split("\n")) : new Set();
+      const claims = shown.split("\n").filter(l => group.never.test(l) && !other.has(l));
       record(name, "honest: no completed or zero reading for an unknown state", mode === "empty" || claims.length === 0, claims.slice(0, 2).join(" | "));
       record(name, "honest: the surface names its state in Korean", group.honest.test(shown));
       // The 수집함 never asks to open bodies that are not there (an inbox that failed, or read with nothing in it).
