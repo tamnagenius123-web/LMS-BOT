@@ -6,7 +6,7 @@
 // Synthetic data only (the full check scenario plus test-* ids); nothing leaves the page's origin.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { LONG_TITLE, ORIGINALS } from "../apps/web/scripts/check-scenarios.mjs";
+import { LONG_TITLE, ORIGINALS, SCENARIOS as CHECK } from "../apps/web/scripts/check-scenarios.mjs";
 import { leaked, mountLiveApp } from "./live-failure-injection.mjs";
 
 const args = process.argv.slice(2), only = (args[args.indexOf("--only") + 1] ?? "").split(",").filter(Boolean);
@@ -237,8 +237,8 @@ const SCENARIOS = {
       let session = 1;
       const saves = [], attempts = [];
       const CTX = ["c".repeat(64), "f".repeat(64)], TITLE = "합성 노트 제목", BODY = "합성 노트 본문: 실습은 102호";
-      const view = loginId => ({ state: "connected", loginId, credential: "sealed", verification: { status: "verified", reason: null },
-        collection: { status: "committed", reason: null }, updatedAt: "2026-09-15T00:00:00Z" });
+      // The full scenario's own verified, collected connection, answered for whoever signs in.
+      const view = loginId => ({ ...CHECK.full.connection[1], loginId });
       await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
         if (path === "/api/student/connect" && method === "POST") { session = 2; return [200, view(body?.loginId)]; }
         if (path === "/api/student/course-notes" && body?.action === "create") attempts.push(body.requestId);
@@ -273,11 +273,14 @@ const SCENARIOS = {
       await panel.getByLabel("비밀번호").fill("test-password-not-real");
       await panel.getByRole("button", { name: "연결하기", exact: true }).click();
       await settle(page);
+      // The sign-in gate ends on its own summary; 닫기 returns the student to the page they were on.
+      await page.locator("#lms-onboarding").getByRole("button", { name: "닫기" }).click({ timeout: 5000 }).catch(() => {});
+      await settle(page);
       await section.getByRole("combobox", { name: "과목" }).waitFor({ timeout: 5000 }).catch(() => {});
       const title = await section.getByLabel("노트 제목").inputValue().catch(() => ""), body = await section.getByLabel("노트 본문").inputValue().catch(() => "");
       if (who === "test-student") {
         record(name, `${width}: after the same student signs in again, the title and body are back`, title === TITLE && body === BODY, `${title} | ${body}`);
-        await section.getByRole("button", { name: "노트 저장" }).click().catch(() => {});
+        await section.getByRole("button", { name: "노트 저장" }).click({ timeout: 5000 }).catch(() => {});
         await settle(page);
         record(name, `${width}: the save goes out once more with the same request, and is stored once`,
           saves.length === 1 && attempts.length === 2 && attempts[0] === attempts[1] && (await section.innerText()).includes(TITLE), attempts.join(","));
