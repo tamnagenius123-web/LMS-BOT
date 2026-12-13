@@ -314,9 +314,13 @@ def main():
     before = after = ""
     base_row_files = head_row_files = {}
     if any(map(code_path, paths)) or any(path == "decisions.tsv" or path.startswith("decisions/") for _, path in entries):
-        before = git("show", base + ":decisions.tsv").decode()
+        # Judge the ledger against the merge base, the same commit the path
+        # diff above uses. Rows main gained after the PR forked are not at
+        # head yet, but the merge keeps them; only rows the merge base had
+        # can be lost by this PR.
+        before = git("show", ancestor + ":decisions.tsv").decode()
         after = git("show", head + ":decisions.tsv").decode()
-        base_row_files = row_files_at(base)
+        base_row_files = row_files_at(ancestor)
         head_row_files = row_files_at(head)
     head_board = head_versions = None
     if BOARD_PATH in paths:
