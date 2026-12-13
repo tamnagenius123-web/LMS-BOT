@@ -15,14 +15,15 @@ import { deckFontFaceCss, DECK_FONTS } from "../packages/core/src/slide-fonts.ts
 import { SK03_PROFILE } from "../packages/core/src/slide-profile.ts";
 import { lintTemplate } from "../packages/core/src/slide-template.ts";
 import { SLIDE_TEMPLATES } from "../packages/core/src/slide-templates/index.ts";
-import { courseDeck } from "./slide-deck-fixture.ts";
+import { courseDeck, dataDeck } from "./slide-deck-fixture.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const outDir = process.argv[2];
 assert.ok(outDir, "usage: slide-deck-receipts.mjs <outDir>");
 mkdirSync(outDir, { recursive: true });
 const origin = "https://deck.invalid";
-const deck = await courseDeck(process.argv[3]);
+// data-focus is shown with its data slide (dataDeck); the other templates render the course deck as is.
+const deck = process.argv[3] === "data-focus" ? await dataDeck() : await courseDeck(process.argv[3]);
 const template = SLIDE_TEMPLATES[deck.template];
 const tokens = compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
 const fonts = deckFontFaceCss((pkg, file) => readFileSync(`node_modules/${pkg}/${file}`, "utf8"), (pkg, file) => `/fonts/${pkg}/${file}`);
@@ -54,6 +55,7 @@ try {
     bullets: [...slide.querySelectorAll("li[data-sources]")].map(li => ({ text: li.firstChild.textContent, sources: li.dataset.sources.split(" "),
       cites: [...li.querySelectorAll(".cite")].map(c => c.dataset.cite) })),
     listed: [...slide.querySelectorAll("li[data-source]")].map(li => li.dataset.source),
+    points: [...slide.querySelectorAll("[data-point]")].map(el => ({ source: el.dataset.source, value: Number(el.dataset.value), text: el.innerText })),
   })));
   const readbackProblems = [];
   deck.slides.forEach((slide, i) => {
@@ -69,6 +71,12 @@ try {
         readbackProblems.push(`${slide.id} bullet ${j + 1} or its citations read back differently`);
     });
     if (slide.type === "closing" && got.listed.join() !== slide.sources.join()) readbackProblems.push(`${slide.id} sources read back differently`);
+    // SK03.9: every source-bound number reads back with its source, value, label and unit, in deck order.
+    if (slide.type === "data") [...slide.stats, ...slide.chart.bars].forEach((p, j) => {
+      const g = got.points[j];
+      if (!g || g.source !== p.source || g.value !== p.value || !g.text.includes(p.label) || !g.text.includes(`${p.value.toLocaleString("en-US")} ${p.unit}`))
+        readbackProblems.push(`${slide.id} data point ${j + 1} reads back differently`);
+    });
   });
 
   // Live demonstration: per-slide screenshots, loaded faces and clipping metrics.
