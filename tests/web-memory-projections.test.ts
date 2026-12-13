@@ -84,6 +84,6 @@ test("the mounted review renders the update date only for a confirmed card with 
   panel.open = true; panel.dispatchEvent(new Event("toggle")); await tick();
   assert.equal(requests, 1);
   assert.equal((section.textContent.match(/갱신일/g) ?? []).length, 1);
-  assert.ok(section.textContent.includes(new Date(date).toLocaleDateString("ko-KR")));
+  assert.ok(section.textContent.includes("갱신일 · 2026년 11월 21일(토)")); // DP04.23: the KST day, not the test runner's zone
   controller.changing(); assert.doesNotMatch(section.textContent, /dated example|갱신일/);
 });

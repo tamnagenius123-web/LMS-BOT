@@ -1,4 +1,5 @@
 import { studentSourceDetailSchema, type StudentSourceDetailIntent } from "../../../../packages/contracts/src/student-source-detail.js";
+import { kstTime } from "../core/kst.js";
 
 /** A saved citation's exact location: UTF-16 offsets into the pinned original body, and the quote it must equal there. */
 export type CitedSpan = { start: number; end: number; quote: string };
@@ -51,10 +52,7 @@ export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDe
         detail.source.artifactId !== intent.source.artifactId || detail.source.revisionId !== intent.source.revisionId)
         throw new Error("source detail does not match the selected original");
       heading.textContent = detail.title || "제목 없는 자료";
-      const observed = new Date(detail.observedAt);
-      const observedLabel = Number.isFinite(observed.getTime())
-        ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(observed)
-        : "확인할 수 없음";
+      const observed = kstTime(detail.observedAt), observedLabel = observed === detail.observedAt ? "확인할 수 없음" : observed;
       content.append(el("p", `${detail.kind === "notice" ? "공지" : "과제"} · 수집 시각(한국): ${observedLabel}`));
       try {
         const url = new URL(detail.sourceUrl ?? "");
