@@ -352,3 +352,16 @@ test("a dialog closed after its opener was re-rendered returns focus to its stan
     assert.equal(focus.active, other);
   } finally { Object.assign(globalThis, { HTMLElement: priorElement }); }
 });
+
+test("U91: an image-only notice row says it is an image to check in the LMS, never 분류 모름 or empty", () => {
+  const base = page().courses[0]!.items[0]!;
+  const vm = model(page({ courses: [{ courseKey: COURSE, state: "known", items: [
+    { ...base, title: "시험 포스터", unreadable: "image" }, { ...base, title: "영상 안내", artifactId: "student/synthetic/raw/v", unreadable: "media" }] },
+    { courseKey: OTHER, state: "known", items: [] }] }));
+  const html = studentInboxHtml(vm);
+  const poster = html.slice(html.indexOf("시험 포스터")), video = html.slice(html.indexOf("영상 안내"));
+  assert.match(poster, /^시험 포스터<\/h3><p class="t-cap">본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요<\/p>/);
+  assert.match(video, /^영상 안내<\/h3><p class="t-cap">본문이 영상이나 첨부 미디어로만 되어 있어요 · LMS에서 확인해 주세요<\/p>/);
+  assert.doesNotMatch(html, /분류 모름/);
+  assert.equal(vm.inbox[0]!.summary, "본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요");
+});
