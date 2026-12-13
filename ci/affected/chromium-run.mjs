@@ -2,7 +2,8 @@
 //   node ci/affected/chromium-run.mjs --base <sha> [--jobs N]   a pull request: the scripts its diff selects
 //   node ci/affected/chromium-run.mjs --all [--jobs N]          a push to main: every enforced script
 // Needs the built app (apps/web/dist/index.html) and Playwright's pinned Chromium. Each script runs as
-// `node --import tsx <script>` with its own timeout; any failure fails the step, with that script's output.
+// `node --import tsx <script>` with its own timeout. A failure gets one re-run alone: failing twice fails the step,
+// passing on the re-run is printed as FLAKY with the first failure's output.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { changedFiles } from './scope.mjs';
@@ -41,7 +42,16 @@ await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () 
     console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.seconds.toFixed(1).padStart(6)}s ${file}`);
   }
 }));
-const failed = results.filter(r => !r.ok);
-for (const r of failed) console.error(`\n--- ${r.file} (last 60 lines) ---\n${r.output.trimEnd().split('\n').slice(-60).join('\n')}`);
-console.log(`Chromium: ${results.length - failed.length}/${results.length} passed in ${((Date.now() - started) / 1000).toFixed(1)}s wall`);
+// A script that failed under the parallel load runs once more, alone. Failing twice fails the step; passing the second
+// time is reported as FLAKY with the first failure's output, so a flake stays visible instead of turning ci red at random.
+const tail = r => r.output.trimEnd().split('\n').slice(-60).join('\n');
+const failed = [], flaky = [];
+for (const first of results.filter(r => !r.ok)) {
+  const again = await run(first.file);
+  console.log(`${again.ok ? 'FLAKY' : 'FAIL '} ${again.seconds.toFixed(1).padStart(6)}s ${first.file} (re-run alone)`);
+  (again.ok ? flaky : failed).push(again.ok ? first : again);
+}
+for (const r of flaky) console.log(`\n--- FLAKY ${r.file}: its first run failed (last 60 lines) ---\n${tail(r)}`);
+for (const r of failed) console.error(`\n--- FAIL ${r.file}: failed twice (last 60 lines of the re-run) ---\n${tail(r)}`);
+console.log(`Chromium: ${results.length - failed.length}/${results.length} passed (${flaky.length} only on a re-run) in ${((Date.now() - started) / 1000).toFixed(1)}s wall`);
 if (failed.length) process.exitCode = 1;

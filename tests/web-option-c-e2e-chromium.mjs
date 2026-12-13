@@ -31,8 +31,8 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesSteps, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE,
-  laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
+  classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep,
+  remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
 import { domainSessionCurrent } from "../workers/gateway/src/durable/domain-session.ts";
@@ -101,14 +101,15 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
   const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0, due: null, timed: false,
-    round2: false };
+    round2: false, cancel: false };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
     // U31.1: the second round edits one notice's body and renames the assignment, nothing else.
     const items = target => [...(state.round2 ? laterRoundItems(ITEMS[target.sourceId] ?? []) : ITEMS[target.sourceId] ?? []),
       ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
       ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : []),
-      ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : [])];
+      ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : []),
+      ...(state.cancel && target.sourceId === TIMED_COURSE.sourceId ? [CANCEL_NOTICE] : [])];
     return { ...opened,
       async timetable() {
         if (state.expired) throw new CollectionError("reauth_required");
@@ -629,10 +630,16 @@ async function runs(browser) {
 
 /** U29.2 (#1441): the timetable with one more course whose period label carries u-Saint's clock time. */
 async function times(browser) {
-  const s = await collected(browser, 1440, x => { x.state.timed = true; });
+  // U52: the timed course also carries a notice whose body cancels today's class. Its classification is armed only after
+  // the U29.2 musts, so those read the class as scheduled; then the inbox read classifies the body and the class is 휴강.
+  const s = await collected(browser, 1440, x => { x.state.timed = true; x.state.cancel = true; x.fixture.env.DIGEST = classifyingDigest(x.fixture.objects); });
   try {
     await classTimesSteps({ page: s.page, must, go });
     await snap(s.page, "times");
+    const cookie = (await s.context.cookies(origin)).find(c => c.name === "__Host-lms-session");
+    await armNoticeClassification(s.fixture, cookie.value);
+    await classCancelStep({ page: s.page, must, go });
+    await snap(s.page, "times-cancel");
     await must("times: no page errors", async () => { assert.deepEqual([...s.errors], []); });
   } finally { await s.close(); }
 }

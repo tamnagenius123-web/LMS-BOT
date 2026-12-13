@@ -4,20 +4,21 @@ import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-au
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { ProposalTaskKind, ProposalTaskOwner } from "./durable/task-schedule-store.js";
 import type { UserRuntimeNamespaceLike, UserRuntimeStubLike } from "./durable/user-runtime-do.js";
+import { ownerRuntime } from "./durable/runtime-scope.js";
 import type { UserSecretNamespace } from "./durable/user-secret.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 type ProposalTaskPort = Required<Pick<UserRuntimeStubLike, "beginProposal" | "finishProposalStage" | "studentTasks">>;
 
 export function proposalTaskPort(namespace: UserRuntimeNamespaceLike, tenantId: string): ProposalTaskPort {
-  const runtime = namespace.get(namespace.idFromName("gateway"));
-  const scoped = (owner: ProposalTaskOwner) => {
+  const runtime = async (owner: ProposalTaskOwner) => {
     if (!tenantId || owner.tenantId !== tenantId) throw new Error("proposal task crosses tenants");
+    return ownerRuntime(namespace, owner);
   };
   return {
-    beginProposal(owner, ...args) { scoped(owner); return runtime.beginProposal!(owner, ...args); },
-    finishProposalStage(owner, ...args) { scoped(owner); return runtime.finishProposalStage!(owner, ...args); },
-    studentTasks(owner) { scoped(owner); return runtime.studentTasks!(owner); },
+    async beginProposal(owner, ...args) { return (await runtime(owner)).beginProposal!(owner, ...args); },
+    async finishProposalStage(owner, ...args) { return (await runtime(owner)).finishProposalStage!(owner, ...args); },
+    async studentTasks(owner) { return (await runtime(owner)).studentTasks!(owner); },
   };
 }
 

@@ -41,6 +41,8 @@ const STYLE = `
 .ar-part del{text-decoration:none;border-bottom:1px dashed currentColor}
 .ar-alt summary{cursor:pointer;margin-top:8px;font-size:.85rem}
 .ar-alt li{font-size:.85rem}
+.ar-typo-note{margin:4px 0 8px;font-size:.85rem;opacity:.85}
+.ar-where{font-size:.8rem;opacity:.8}
 `;
 
 const occurrenceLine = (r: ReviewedRun, courseName: (key: string) => string | null): string => {
@@ -59,7 +61,8 @@ function spanHTML(s: ReviewSpan): string {
   const parts = [
     `<div class="ar-part ar-speech"><b>강의 원문 · 들은 그대로</b><p>${esc(s.speech)}</p></div>`,
     s.sttCorrections.length ? `<div class="ar-part ar-stt"><b>전사 교정 제안 · 원문에 적용하지 않음</b>${proposals(s.sttCorrections)}</div>` : "",
-    s.textbookTypos.length ? `<div class="ar-part ar-typo"><b>교재 오타 의심 · 자료에 적용하지 않음</b>${proposals(s.textbookTypos)}</div>` : "",
+    s.textbookTypos.length ? `<div class="ar-part ar-typo"><b>교재 오타 의심 · 자료에 적용하지 않음</b><ul>${s.textbookTypos.map(t =>
+      `<li><del>${esc(t.quote)}</del> → <ins>${esc(t.suggested)}</ins> <span class="ar-where">· ${esc(t.where)}</span></li>`).join("")}</ul></div>` : "",
     s.material !== null ? `<div class="ar-part ar-material"><b>자료 원문 · ${esc(s.locator)}</b><p>${esc(s.material)}</p></div>` : "",
   ].join("");
   const alts = s.alternatives.length
@@ -73,6 +76,7 @@ function runHTML(r: ReviewedRun, index: number, courseName: (key: string) => str
   const c = r.review.counts;
   return `<section class="ar-run" aria-labelledby="ar-run-${index}"><h3 id="ar-run-${index}">${esc(occurrenceLine(r, courseName))}</h3>
     <p class="ar-sum">구간 ${r.review.spans.length}개 · 매핑 ${c.mapped} · 미해결 ${c.unresolved} · 전사 교정 제안 ${c.sttCorrections} · 교재 오타 의심 ${c.textbookTypos}</p>
+    ${r.review.typoNote ? `<p class="ar-typo-note" role="note">${esc(r.review.typoNote)}</p>` : ""}
     <ol class="ar-spans">${r.review.spans.map(spanHTML).join("")}</ol></section>`;
 }
 
