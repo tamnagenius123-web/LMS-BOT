@@ -14,6 +14,7 @@ import { VideoResolutionStore, resolveVideoAction } from "./resolve-video.js";
 import { MediaStitchStore, stitchTranscriptAction } from "./stitch.js";
 import { MediaTranscribeStore, transcribeChunksAction } from "./transcribe.js";
 import { MediaFrameStore, captureFramesAction } from "./capture-frames.js";
+import { OfflineUploadStore, attributeOfflineRecordingAction, handoffOfflineRecordingAction } from "./offline-upload.js";
 
 // The media worker's composition ports. Stitching runs over the vault
 // alone; every other registration is built only when the provider and
@@ -43,7 +44,11 @@ export function composeMediaActions(
   const vault = new VaultStore(env.OBJECTS);
   const registrations: ActionRegistration<unknown, unknown>[] = [
     stitchTranscriptAction(new MediaStitchStore({ vault, now, release })),
+    attributeOfflineRecordingAction(new OfflineUploadStore({ vault, objects: env.OBJECTS, now, release })),
   ];
+  // The offline handoff probes the uploaded original locally, like U36's completion.
+  if (env.DOWNLOAD_PROBE && env.WORKDIR) registrations.push(handoffOfflineRecordingAction(new OfflineUploadStore({
+    vault, objects: env.OBJECTS, now, release, probe: env.DOWNLOAD_PROBE, workdir: env.WORKDIR })));
   if (env.DOWNLOAD && env.DOWNLOAD_PROBE && env.WORKDIR) {
     const store = new MediaDownloadStore({
       vault, objects: env.OBJECTS, download: env.DOWNLOAD, probe: env.DOWNLOAD_PROBE,
