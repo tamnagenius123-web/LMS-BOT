@@ -65,3 +65,9 @@ entrypoint = "DigestServiceEntrypoint"
 binding = "STUDY"
 service = "lms-bot-study"
 entrypoint = "StudyServiceEntrypoint"
+
+# Google OAuth client for GW06 (docs/deploy/GOOGLE_OAUTH_SETUP.md).
+# The client ID is not a secret; the client secret is set by the owner
+# with `wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET` and never enters the repo.
+[vars]
+GOOGLE_OAUTH_CLIENT_ID = "365941633491-4rdqbtvt1d99kefa9d8it4t6jaf8gf7n.apps.googleusercontent.com"

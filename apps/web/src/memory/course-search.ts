@@ -3,6 +3,7 @@ import { browserRefSchema as id } from "../../../../packages/contracts/src/brows
 import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
 import { mountSourceDetail } from "./source-detail.js";
+import { askResponseSchema, fallbackMessage, renderGeneratedAnswer, savedAnswerSchema, type AnswerCitation } from "./notebook-answer-view.js";
 
 const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
 const ref = studentNotebookPinSchema.extend({ tenantId: id,
@@ -48,9 +49,26 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   savedPanel.setAttribute("aria-label", "저장한 인용 목록");
   savedStatus.setAttribute("role", "status");
   savedPanel.append(discover, savedStatus, savedList, more);
-  panel.append(savedPanel, form, status, list, pages);
+  const answerHost = el("div");
+  panel.append(savedPanel, form, status, list, answerHost, pages);
   const detail = mountSourceDetail(panel, fetcher, invalidateSelection);
   section.append(panel);
+  type SavedCitation = { evidence: z.infer<typeof ref>; quote: string; stale: boolean };
+  /** Each saved quote opens its pinned original at the exact cited span; a stale one keeps its marker. */
+  function openCited(pin: z.infer<typeof selection>, line: SavedCitation | AnswerCitation, opener: HTMLElement) {
+    if (selected !== pin || doc.hidden) return;
+    void detail.open({ ...pin, source: { artifactId: line.evidence.artifactId, revisionId: line.evidence.revisionId } }, opener,
+      { start: line.evidence.anchor.start, end: line.evidence.anchor.end, quote: line.quote });
+  }
+  function appendCitations(target: HTMLElement, citations: readonly (SavedCitation | AnswerCitation)[], pin: z.infer<typeof selection>) {
+    for (const line of citations) {
+      const go = el("button", "인용 원문 열기");
+      go.type = "button";
+      go.addEventListener("click", () => openCited(pin, line, go));
+      target.append(el("blockquote", line.quote), go);
+      if (line.stale) target.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
+    }
+  }
 
   let selected: z.infer<typeof selection> | null = null;
   let pending: AbortController | null = null;
@@ -62,6 +80,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     noteRequests.abort();
     noteRequests = new AbortController();
     list.replaceChildren();
+    answerHost.replaceChildren();
     pages.replaceChildren();
     pages.hidden = true;
     status.textContent = "";
@@ -147,16 +166,15 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
             if (!response.ok) throw new Error("note unavailable");
             const result = z.object({ status: z.literal("prepared"), note: z.object({ notebookId: id, sourceSetRevisionId: id,
               citations: z.array(z.object({ evidence: ref, quote: z.string().max(2000), stale: z.boolean() })).min(1).max(20),
+              answer: savedAnswerSchema.optional(),
             }) }).parse(await response.json());
             if (!current()) return;
             if (result.note.notebookId !== pin.notebookId || result.note.citations.some(line =>
                 line.quote.length !== line.evidence.anchor.end - line.evidence.anchor.start)) {
               invalidateSelection(409); return;
             }
-            for (const line of result.note.citations) {
-              quote.append(el("blockquote", line.quote));
-              if (line.stale) quote.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
-            }
+            if (result.note.answer) quote.append(renderGeneratedAnswer(doc, result.note.answer, (cited, chip) => openCited(pin, cited, chip)));
+            else appendCitations(quote, result.note.citations, pin);
           } catch { if (current()) quote.textContent = "저장한 인용을 읽을 수 없어요."; }
           finally { if (current()) open.disabled = false; }
         });
@@ -225,12 +243,63 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
             cited.evidence.anchor.end !== anchor.end || cited.quote.length !== anchor.end - anchor.start) {
           invalidateSelection(409); return;
         }
-        for (const line of result.note.citations) {
-          excerpt.append(el("blockquote", line.quote));
-          if (line.stale) excerpt.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
-        }
+        appendCitations(excerpt, result.note.citations, pin);
       } catch { if (current()) message.textContent = "저장한 인용을 읽을 수 없어요."; }
       finally { if (current()) open.disabled = false; }
+    });
+  }
+  // MY07.3: an explicit, per-click request for a generated answer over the hits on screen (never automatic).
+  function mountAsk(question: string, hits: readonly z.infer<typeof ref>[], pin: z.infer<typeof selection>) {
+    const ask = el("button", "이 결과로 답변 생성"), note = el("p"), result = el("div");
+    ask.type = "button";
+    note.setAttribute("role", "status");
+    answerHost.replaceChildren(ask, note, result);
+    const signal = noteRequests.signal;
+    const current = () => !signal.aborted && selected === pin && !doc.hidden;
+    const send = (command: object) => fetcher("/api/student/notebooks", {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+      body: JSON.stringify({ notebookId: pin.notebookId, sourceSetRevisionId: pin.sourceSetRevisionId,
+        requestId: crypto.randomUUID(), ...command }),
+    });
+    const pinOf = (c: AnswerCitation) => ({ artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId,
+      anchor: { kind: "span" as const, start: c.evidence.anchor.start, end: c.evidence.anchor.end } });
+    ask.addEventListener("click", async () => {
+      if (!current()) return;
+      ask.disabled = true; result.replaceChildren(); note.textContent = "원문 인용으로 답변을 만들고 있어요…";
+      try {
+        const res = await send({ action: "ask", question, passages: hits.slice(0, 10).map(h =>
+          ({ artifactId: h.artifactId, revisionId: h.revisionId, anchor: { kind: "span", start: h.anchor.start, end: h.anchor.end } })) });
+        if (!current()) return;
+        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        if (!res.ok) throw new Error("answer unavailable");
+        const answer = askResponseSchema.parse(await res.json());
+        if (!current()) return;
+        if (answer.status === "passages_only") {
+          note.textContent = fallbackMessage(answer.reason);
+          appendCitations(result, answer.passages, pin);
+          return;
+        }
+        note.textContent = "";
+        const save = el("button", "답변 저장"), saved = el("span");
+        save.type = "button";
+        saved.setAttribute("aria-live", "polite");
+        result.append(renderGeneratedAnswer(doc, answer.answer, (cited, chip) => openCited(pin, cited, chip)), save, saved);
+        save.addEventListener("click", async () => {
+          if (!current()) return;
+          save.disabled = true;
+          try {
+            const r = await send({ action: "save-answer", model: answer.answer.model,
+              sentences: answer.answer.sentences.map(x => ({ text: x.text, citations: x.citations.map(pinOf) })) });
+            if (!current()) return;
+            if ([401, 403, 404, 409].includes(r.status)) { invalidateSelection(r.status); return; }
+            if (!r.ok) throw new Error("answer save unavailable");
+            saved.textContent = "답변을 저장했어요. 저장한 인용 목록에서 다시 열 수 있어요.";
+          } catch { if (current()) saved.textContent = "답변을 저장하지 못했어요."; }
+          finally { if (current()) save.disabled = false; }
+        });
+      } catch { if (current()) note.textContent = "답변을 가져오지 못했어요. 다시 시도해 주세요."; }
+      finally { if (current()) ask.disabled = false; }
     });
   }
   async function run(preparing: boolean, requestedPage = 0) {
@@ -277,6 +346,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         appendNoteActions(li, hit.ref, active);
         list.append(li);
       }
+      if (page.matches.length) mountAsk(query, page.matches.map(hit => hit.ref), active);
       const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
       status.textContent = page.matches.length ? `${method} 결과 ${page.matches.length}건` : `${method}에서 일치하는 공지나 과제가 없어요.`;
       if (page.pagination && page.pagination.pageCount > 1) {
