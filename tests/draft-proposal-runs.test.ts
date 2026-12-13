@@ -13,6 +13,7 @@ import { authorityName } from "../workers/gateway/src/durable/authority-scope.js
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import { sourceDetailFixture, DETAIL_BODY } from "./student-source-detail-fixture.js";
+import { asRpc } from "./secret-rpc.js";
 
 // TF02 for assignment drafts and agent proposals: each generation (and each refine) is one TF01 run with its
 // settled cost (unknown stays unknown), the route returns its runId additively, the owner can rate it, nobody
@@ -34,13 +35,13 @@ test("an assignment draft and its refine are each a ratable run with their own r
   t.mock.method(secret, "assignmentDraftReady", async () => true);
   const text = "기말고사 안내", start = DETAIL_BODY.indexOf(text);
   let call = 0;
-  t.mock.method(secret, "generateAssignmentDraft", async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => {
+  t.mock.method(secret, "generateAssignmentDraft", asRpc(async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => {
     call += 1;
     return { provider: "openai", model: "fixture-model", effort: req.effort,
       text: JSON.stringify({ body: call === 1 ? "First draft." : "Refined draft.", evidence: [{ start, end: start + text.length, text }] }),
       receipt: { providerRequestId: "fixture", inputTokens: 10, outputTokens: 4, accountedUSD: 0.5, accounting: "conservative-upper-bound" },
       ...(call === 1 ? { settled: settled(0.004) } : {}) };
-  });
+  }));
   const route = "/api/student/assignment-drafts", intent = { courseId, assignment: { artifactId: f.source.artifactId, revisionId: f.source.revisionId } };
   const generated = await f.request(route, { ...intent, requestId: "draft-1" });
   assert.equal(generated.status, 200);
@@ -88,12 +89,12 @@ test("an agent proposal is one ratable run with its runId; a replay is refused a
       updatedAt: null, courses: [{ id: courseKey, name: "fixture", schedule: null, room: null }] }; } } };
   const secret = f.env.USER_SECRET.get(f.env.USER_SECRET.idFromName(await authorityName("secret", tenant)));
   t.mock.method(secret, "studentProposalReady", async () => true);
-  t.mock.method(secret, "generateStudentProposal", async (_s: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
+  t.mock.method(secret, "generateStudentProposal", asRpc(async (_s: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
     provider: "openai", model: "fixture-model", effort: req.effort,
     text: req.task === "summary-notes" ? JSON.stringify([{ text: "grounded point", sources: [0] }])
       : JSON.stringify([{ kind: "quiz", prompt: "q?", answer: "b", topic: "t", choices: ["a", "b"], correctChoice: 1, sources: [0] }]),
     receipt: { accountedUSD: 0.5, accounting: "conservative-upper-bound", providerRequestId: "fixture", inputTokens: 10, outputTokens: 3 },
-    settled: settled(0.002) }));
+    settled: settled(0.002) })));
   const send = () => gateway.fetch(new Request(origin + "/api/student/agent/proposals", { method: "POST", headers: { origin, cookie },
     body: JSON.stringify({ requestId: "proposal-1", kind: "board-quiz", courseKey, sourceId }) }), env);
   const response = await send();
