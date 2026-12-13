@@ -208,7 +208,10 @@ export class LectureMediaPipeline {
       return { ...cursor, state: unbound ? "blocked_source" : "failed", reason: `${LECTURE_STEP_ACTION[cursor.step]}: ${code}` };
     }
     const value = result.body.value, status = String(value.status);
-    if (ADVANCE.has(status)) {
+    // U60: a transcribe pass with every unfinished chunk terminal goes on to stitch, and a partial stitch (its gaps
+    // named) is the lecture's final transcript; a pass that can still retry stays running.
+    const settled = status === "partial" && (cursor.step === "stitch" || (cursor.step === "transcribe" && value.exhausted === true));
+    if (ADVANCE.has(status) || settled) {
       const output = value[LECTURE_STEP_IO[cursor.step].output] as ArtifactRef | undefined;
       if (!output || !sameTenantRef(output, cursor.tenantId)) return { ...cursor, state: "failed", reason: "step output reference missing" };
       const index = LECTURE_STEPS.indexOf(cursor.step);

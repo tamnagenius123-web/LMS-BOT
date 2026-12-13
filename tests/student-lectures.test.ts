@@ -38,6 +38,16 @@ test("empty, partial, processing and failed results retain their honest states",
   }
 });
 
+test("U60: a partial transcript reads back as partial with the lecture range of each gap", async () => {
+  const f = await fixture();
+  await f.seed("gap", { transcript: "partial" });
+  const lecture = (await (await f.send()).json()).lectures[0];
+  assert.equal(lecture.status, "partial");
+  assert.deepEqual(lecture.gaps, [{ index: 0, startSeconds: 0, endSeconds: 30 }], "the gap names its lecture range, nothing else");
+  assert.deepEqual(lecture.segments, []);
+  assert.doesNotMatch(JSON.stringify(lecture), new RegExp(CANARY));
+});
+
 test("GET admission rejects cross origin, ambiguous query, missing permission and nonpersonal tenants", async () => {
   const f = await fixture();
   assert.equal((await f.send({}, { origin: "https://other.invalid" })).status, 403);
