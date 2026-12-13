@@ -1,6 +1,6 @@
 # SK03 템플릿 카탈로그
 
-- 토큰 정본: [`tokens.json`](tokens.json) / [`TOKENS.md`](TOKENS.md). 좌표는 전부 1280×720px 그리드 기준 (여백 좌우 64, 상 56, 하 48, 콘텐츠 폭 1152).
+- Token authority: [`DESIGN.md`](DESIGN.md); [`tokens.json`](tokens.json) is generated from it (SK03.4), and the v0.1 values these templates were drafted on are in [`tokens.v0.1.0.json`](tokens.v0.1.0.json) / [`TOKENS.md`](TOKENS.md). 좌표는 전부 1280×720px 그리드 기준 (여백 좌우 64, 상 56, 하 48, 콘텐츠 폭 1152).
 - 스펙은 **포맷 중립**이다: 레이아웃·슬롯·토큰 참조만 정의하고, 타깃별 렌더링 차이는 각 템플릿 끝의 `export` 절과 이 문서의 공통 제약에 적는다.
 - 슬라이드 타입 7종 (cover / section / content / two-column / image / data / closing)은 addsumtech/slides_maker의 템플릿 라이브러리 페이지 타입 구성(cover, section, image with text, points, quote, data, closing — GitHub README에서 확인)과 SK03 설문(§3)의 마스터 세트 요구를 합친 것이다.
 
