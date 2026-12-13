@@ -46,7 +46,9 @@ export interface StudentLecture {
   noticeComparison?: StudentLectureNoticeComparison;
   /** LV02.1: on a processing lecture whose transcription waits for the student's own speech route (강의 전사 key).
    *  U62: `speech_key_rejected` when the provider refused that key; it waits for a replaced key. */
-  waiting?: "speech_route_required" | "speech_key_rejected";
+  waiting?: "speech_route_required" | "speech_key_rejected" | "media_retrying"; // U99: a passing media fault, retried later
+  /** U99: on a failed lecture that stopped after its passing-fault retries ran out. */
+  gaveUp?: true;
   /** U62: on a failed lecture whose pipeline step failed: the step it stopped at. The internal failure detail stays private. */
   stoppedAt?: LectureStep;
 }
