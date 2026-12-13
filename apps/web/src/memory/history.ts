@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LearnerScope } from "../../../../packages/contracts/src/learner-memory.js";
+import { kstTime } from "../core/kst.js";
 
 const episode = z.object({ corpus: z.literal("episode"), ref: z.object({ sessionId: z.string().min(1), turnRevision: z.string().min(1) }),
   recordedAt: z.iso.datetime({ offset: true }), text: z.string().min(1).max(4000) });
@@ -74,7 +75,7 @@ export function mountEpisodeHistory(section: HTMLElement, fetcher: typeof fetch 
     status.textContent = page.episodes.length ? "최근 검색 결과 " + page.episodes.length + "개" : "일치하는 기록이 없어요.";
     for (const record of page.episodes) {
       const item = el("article");
-      const date = el("time", new Date(record.recordedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })); date.dateTime = record.recordedAt;
+      const date = el("time", kstTime(record.recordedAt)); date.dateTime = record.recordedAt;
       item.append(date, el("p", record.text));
       if (page.canErase) {
         const erase = el("button", "이 기록 삭제"), confirm = el("button", "삭제 확인"), cancel = el("button", "취소");

@@ -1,0 +1,11 @@
+{
+  "environment": "ccr-container",
+  "measuredAt": "DP04.18 branch after zod English-only locales and inert options A/B/D; see docs/design/audit/DP04_18_PERFORMANCE.md",
+  "headroom": "bytes +5%, timings +15%, interaction caps fixed",
+  "document": {
+    "htmlGzip": 748880,
+    "executableScript": 1384400
+  },
+  "phone": { "firstContentMs": 1190, "longtaskMaxToFirstContentMs": 320, "interactionLongtaskMaxMs": 100, "maxInteractionToPaintMs": 200 },
+  "desktop": { "firstContentMs": 520, "longtaskMaxToFirstContentMs": 120, "interactionLongtaskMaxMs": 100, "maxInteractionToPaintMs": 200 }
+}

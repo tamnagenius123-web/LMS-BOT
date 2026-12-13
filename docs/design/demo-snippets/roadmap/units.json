@@ -1,7 +1,7 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 263,
+ "revision": 268,
  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane). Revision 109 (2026-11-30): Astra Round 4 registration — 17 units registered from docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 per the Round 4 audit landing plan: OR01-OR04 (v1.1.0), ER01-ER02 and MR01-MR02 (v1.2.0), AR04 (v1.3.0), IM01, PD01 and CA01 (v1.4.0), BE01-BE05 (v1.5.0). Version placements follow the delta section 7.1 ladder-extension proposal, pending owner confirmation of the extension. AR02 and AR03 are held for the tracker/OM answer (audit section 8); the delta's SK01/SK02 pair is not registered — those labels are merged student-skill units and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit). AR04 is registered with predecessor OR04 only and PD01 with OR04/AR04: the AR02 edge and the bundle-unit edge are deferred and recorded in their implementationScope. Revision 110 records SK07 merged (PR #356). Revision 111 records SK09 merged (PR #366). Revision 112 records VS02 merged (PR #292). Revision 113 registers the ER01 claim (lms-bot-opus-high, claude lane). Revision 114 registers the OR01 claim (cursor grok builder b60b). Revision 115 records OR01 merged (PR #371). Revision 116 records ER01 merged (PR #375). Revision 117 registers the ER02 claim (lms-bot-opus-high, claude lane). Revision 118 (2026-11-30): Astra Round 5 registration — FM07.1-FM07.3 registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.3 per the Round 5 audit landing plan: FM07.1 formal claim certificate and registry conformance, FM07.2 implementation-drift and conformance gate, FM07.3 proof-lag reporting and promotion policy (all v1.0.0, formal lane). TX01, MR03-MR06 and OR05-OR09 are not registered: their version placements presuppose the owner's unconfirmed ladder-extension confirmation. ER01/ER02 are not re-registered — delta section 5.2 is their design fill; they were registered once by PR #336. AR02/AR03 remain held for the owner's tracker D19 answer. Revision 119 records ER02 merged (PR #383). Revision 120 registers the MR01 claim (lms-bot-opus-high, claude lane). Revision 121 registers the IM01 claim (cursor grok builder b60b). Revision 122 records IM01 merged (PR #377). Revision 123 records MR01 merged (PR #387). Revision 124 registers the OR02 claim (cursor grok builder b60b). Revision 125 records OR02 merged (PR #390). Revision 126 corrects observation.pr and the merged_pr evidence ref of SK04 to PR #309 (was #313), SK05 to PR #327 (was #338), SK06 to PR #355 (was #359), ER01 to PR #373 (was #375), MR01 to PR #386 (was #387): the board-sync PR number had been recorded in place of the code PR. Revision 127 registers the HZ02 claim (cursor grok builder b60b). Revision 128 records HZ02 merged (PR #395). Revision 129 registers SK03.1 and SK03.2 and claims SK03.1 (cursor grok builder b60b). Revision 130 records SK03.1 merged (PR #399). Revision 131 registers the MR02 claim (lms-bot-opus-high, claude lane). Revision 132 registers the SK03.2 claim (cursor grok builder b60b). Revision 133 records SK03.2 merged (PR #403). Revision 134 registers the HZ03 claim (cursor grok builder b60b). Revision 135 records HZ03 merged (PR #408). Revision 136 registers the OR03 claim (cursor grok builder b60b). Revision 137 records OR03 merged (PR #411). Revision 138 registers the OR04 claim (cursor grok builder b60b). Revision 139 records OR04 merged (PR #414). Revision 140 registers the AR04 claim (cursor grok builder b60b). Revision 141 records AR04 merged (PR #417). Revision 142 registers PK02.1 and PK02.2 and claims PK02.1 (cursor grok builder b60b). Revision 143 records PK02.1 merged (PR #420). Revision 144 registers the PD01 claim (cursor grok builder b60b). Revision 145 records PD01 merged (PR #423). Revision 146 registers the PK02.2 claim (cursor grok builder b60b). Revision 147 records PK02.2 merged (PR #426). Revision 148 registers BE01.1 and BE01.2 and claims BE01.1 (cursor grok builder b60b). Revision 149 records BE01.1 merged (PR #429). Revision 150 registers VX02.1 and VX02.2 and claims VX02.1 (cursor grok builder b60b). Revision 151 records VX02.1 merged (PR #432). Revision 152 registers GW06.1 and GW06.2 and claims GW06.1 (cursor grok builder b60b). Revision 153 records GW06.1 merged (PR #435). Revision 154 registers the BE01.2 claim (cursor grok builder b60b). Revision 155 records BE01.2 merged (PR #438). Revision 156 retargets dependents of BE01, SK03, and PK02 onto BE01.2, SK03.2, and PK02.2. SK03 has no predecessor dependents. Revision 157 registers the BE02 claim (cursor grok builder b60b). Revision 158 records BE02 merged as PR #442. Revision 159 registers the PK05 claim (cursor grok builder b60b). Revision 160 records PK05 merged as PR #445. Revision 161 records SK08.3 offline evaluation merged as PR #450. Revision 166 (2026-11-30): Astra Round 5 ladder-gated registration - TX01 (v1.1.0), MR03-MR05 (v1.2.0), MR06 (v1.4.0) and OR05 (v1.1.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md sections 5.2, 5.4 and 5.5 after the owner confirmed the v1.1.0-v1.5.0 ladder extension (2026-11-30), discharging the pending-confirmation condition recorded at revision 109 for the Round 4 placements (OR01-OR04, ER01-ER02, MR01-MR02, AR04, IM01, PD01, CA01, BE01-BE05). OR06-OR09 are not registered: OR06 cites AR01, whose disposition is an open owner question (Round 5 audit section C), and OR07-OR09 chain through OR06/OR07. ER01/ER02 and FM07.1-FM07.3 are not re-registered. Revision 167 (2026-11-30): AR01 (v1.3.0) registered under the owner's disposition (Round 5 audit section C item 4 - register, not a predecessor amendment), and OR06-OR09 (v1.3.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.5, discharging the revision-166 hold on the OR06-OR09 chain. Revision 168 (2026-11-30): AR02 and AR03 registered from ROUND4_DELTA.md section 7.2 under owner decision D19 (tracker D1-D19 package approved 2026-11-30 09:04 KST), superseding PR #469 (closed unmerged after its base drifted into a units.json merge conflict). AR02's claim discipline adopts the tracker/OM answer's vocabulary (Astra Pro tracker answer section 4, filed in repo agent-workroom at roadmap/design/tracker-copilot/TRACKER_ANSWER.md): two-level WorkItem/Claim states, monotonic assignment-epoch fencing with pair re-assignment ban and 2-hour cooldown, wake-mode heartbeat freshness classes (Algorithm H) and ACK-TTL lease semantics. AR02 takes the delta's full predecessor set (AR01, OR03) - AR01 was registered at revision 167 (PR #471) under the owner's disposition, so the deferral recorded in PR #469 no longer applies. AR03's ready frontier adopts the computed definition (all predecessors merged and no active primary claim) and its bottleneck priority is Algorithm A's lexicographic tuple, NOT the delta section 3.5 scalar B = D x W x A; the substitution is recorded in decisions/rows/20261130-0926-257-tracker-d19-ar02-ar03-registration.tsv. AR04's deferred AR02 predecessor edge is added in this revision. Revision 169 (2026-11-30): SK03 children registered under the owner's naming ruling (numeric suffixes in memo order, decisions row 274) and section 2.3 rulings (row 275): SK03.3 (memo D1, contract and explicit profile), SK03.4 (D2, profile compiler and alias migration), SK03.5 (H1, one-template HTML deck), SK03.6 (H2, evidence and visual receipts), SK03.7 (E1, Google Slides export) and SK03.8-SK03.13 (C1-C6 template migrations: bold-title, data-focus, photo-cover, academic, card-grid, dark-keynote), all v0.12.0 in the study lane. Memo label E2 (PPTX file generation) is not registered - dropped by owner ruling (row 276). The memo's SK08.2 and SK08.3 slices are not registered here; existing claimants own them. Revision 170 (2026-11-30): SK15 (Skill vendor and provenance pipeline) and SK16 (Assignment artifact skill bundles) registered at v1.4.0 - the Round 4 delta's SK01/SK02 pair under the owner's naming ruling (decisions row 278), renamed because board SK01 (paper search, PR #263) and SK02 (citation formatting, PR #270) are merged student-skill units. SK15's predecessors are TR01 and PK01; SK16's are SK15, PK05 and GW01, all verified on the live board. Revision 174 (2026-11-30): PD01's deferred bundle-unit predecessor edge discharged: SK16 (the Round 4 delta's SK02, registered at revision 170 under the owner's naming ruling, decisions row 278) is added to PD01's predecessors (now OR04, AR04 and SK16), closing the deferral recorded at revision 109 and in PD01's implementationScope. Revision 175 (2026-11-30): BE06 registered — collector R2 objects adapter and gateway student-overview production source, closing the STUDENT_OVERVIEW boundary that DEPLOY_PREP 9.6 named and BE04 left open in 9.7; predecessors BE02, BE04, DP01 and DP03 verified merged on the live board. Revision 176 (2026-11-30): BE06 claimed by muse (student-overview production source lane). Revision 177 (2026-11-30): BE06 merged — collector R2 objects adapter (PR #528), collector overview read surface (PR #530) and gateway STUDENT_OVERVIEW binding (PR #532) landed; collector and gateway redeployed and smoked (DEPLOY_PREP 9.8). Revision 182 reserves RAG-01 for dhkim0066 Revision 183 (2026-11-30): BE07 registered — student account connection flow, closing the no-connection-path gap measured live on 2026-11-30 (E2E 12:41-12:46 KST); predecessors BE06, DP03, BK05.1 and BA17.. Revision 184 (2026-11-30): BE07 claimed by muse — build starts with the UserRuntimeDO student-connection store and RPC surface. Revision 205 (2026-11-30): MY07.2 claimed by dots-direct under the owner's direct assignment (owner decision 2026-11-30), in place of the verification-slot designation dots requested as the alternative. Revision 221 (2026-11-30): DP03.2 registered and claimed by claude (UI lane) under the owner's direction to show the v3 workspace on the normal URL over real student data; predecessors DP03, BE07 and DP03.1 verified merged on the live board. Revision 228 (2026-12-01): DP03.2 merged via PR #844, so its claim record is cleared; DP03.3 registered and claimed by claude (UI lane) for the v3 first-run onboarding, under the owner's 2026-11-30 feedback that the first screen does not say what the site is or does (predecessors DP03.2 and BE07, both merged). Revision 229 (2026-12-02): DP03.3 merged — U1+U2 via PR #849 and U3-U7 with repair rounds 1-10 via PR #848 — so its claim record is cleared. Revision 239 (2026-12-13): under the owner's directive that claims idle for more than a day are taken back and finished, MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 are recorded merged from their merged PRs (#404, #796, #792, #399+#403, #539+#543, #899); TX01, MR06, BE03, MY07.2, VX02, VX02.2, BA04.1, GW06, GW06.2 and MY04 move to new claude holders with claim-time heartbeats; FM04.1 and FM04.2 are released because their predecessors are not merged; and DP04.1-DP04.6 are registered at v1.5.0 (web lane, predecessors merged) for the option C end-to-end work. U43.2 is not touched here: its registration travels with PR #908. The three units this revision makes ready (SK03.3, RAG-05, AR02) are claimed for new claude lanes with claim-time heartbeats. MY07.3 (generated cited answers in notebook chat) is registered and claimed under the owner's 2026-12-13 decision to include generated answers and approve paid calls. Under the owner's 2026-12-13 decision the MY04 tuning reset control moves to RI04, so MY04 is recorded merged on its merged surface (last PR #785). DP04.7 (first-run onboarding follow-ups for issues #857, #858 and #860) is registered and claimed. Under the owner's 2026-12-13 decisions that paid features in production run on the SSU gateway (BAZE) API with each student's own gateway key, BK11 (production BAZE generation route, predecessors BK04, BK06, BK09.2, BK10, MR02 and BE04 merged) is registered and claimed, and MY07.3 consumes that route instead of building its own production adapter. Issue #832 (offline upload, material anchors, offline alignment and the review surface) is registered as U40, U46, U47 and U48 at v0.4.0, the ledger stage of their C/D siblings. Card predecessors that are not on the board map to BE02 (U15), U30 plus SK08.2 (U32) and BK04 (U28). U46 is claimed for a new claude lane (U47 follows once U46 merges); U40 waits for the recording-upload path of #902. FB02 and AU01, made ready by the MY04 completion, are claimed for claude lanes. Revision 240 (2026-12-13) merges this board with main after PR #908 landed: U43.2, registered and claimed by #908 at main's revision 239, is recorded merged from PR #908 (merge 15be5e48, ci and policy success) and its claim record is cleared. Revision 241 (2026-12-13) records TX01 merged from PR #913 (merge c748f50f) and BE03 merged from PR #914 (merge 8e16caef), both with ci and policy success, and clears their claim records. Revision 242 (2026-12-13) records BA04.1 (PR #188), MY07.2 (#920), DP04.4 (#918), DP04.6 (#928 and #933), MR06 (#917), VX02.2 (#555) and SK03.3 (#921) merged, each with ci and policy success, clears their claim records, and claims the newly ready BE05, MR03, OR05 and U40 for new claude lanes. Revision 243 (2026-12-13T14:24Z) records merged U46 (#935), U47 (#941), MY07.3 (#944), AR02 (#929), MR03 (#965), DP04.1 (#916), FB02 (#946 + #952), AU01 (#947), OR05 (#966), SK03.4 (#970), MR04 (#974) and BA04.2 (#977). U47, SK03.4, MR04 and BA04.2 were merged by their lanes before a board claim landed, so each carries a claim heartbeat at its PR's creation time and a complete event at its merge time. Claims MR05, TF02, AR03 and SK03.5 for new lanes. Revision 244 (2026-12-13T14:32:00Z) records merged BE05 (#967, #976, #981) and MR05 (#978, #985) and claims BA05 for the runtime lane. Revision 245 (2026-12-13T14:36:45Z) records merged U40 (#968, #975, #980, #986), AR03 (#983, #990) and RAG-05 (#925, #930) and claims the newly ready U48 and RAG-06 for the lanes that built U40 and RAG-05. Revision 246 (2026-12-13T14:46:21Z) records merged BK11 (#949, #959, #963) and BA05 (#1000). Revision 247 (2026-12-13T14:49:34Z) records merged VX02 (#987) and claims BA06 for the portable auth state lane, whose real-site restore proof stays open until BA11 evidence lands. Revision 248 (2026-12-13T14:53:57Z) registers the F3 lecture-video pipeline units LV01-LV09 at v1.5.0 from docs/design/F3_LECTURE_VIDEO_PIPELINE.md section 5 (#1021), claims LV01 and LV03 for the OR05 lane that wrote the design and LV06 and LV07 for new lanes; LV05 stays owner-gated on the media host, spend ceiling, allowedHosts and gateway redeploy decisions. It also records merged TF02 (#993, #1008, #1024). Revision 249 (2026-12-13T14:58:13Z) records merged LV01 (#1033) and GW06.2 (#924, #1007) and claims LV02 for the OR05 lane. Revision 250 (2026-12-13T15:02:23Z) records merged U48 (#1006, #1015, #1045) and BA06 (#1034, #1046; its BA11-dependent restore and takeover proof stays open as the card's partial block says), claims the newly ready BA09 for the lane that built BA06, and notes on BA13 that the broker sets the media part route's tenant header from the verified runtime slice. Revision 251 (2026-12-13T15:06:06Z) records merged LV06 (#1052), LV07 (#1056; the highlight-selection task class is deferred under the eleven-type canon) and RAG-06 (#1023, #1028, #1039, #1059), registers LV06.1 (the option C highlight panel and a bounded frame-image route) and claims it for the LV06 lane, and claims the newly ready RAG-07 for the lane that built RAG-06. Revision 252 (2026-12-13T15:10:41Z) records merged SK03.5 (#1072) and claims the newly ready SK03.6 for the lane that built SK03.5. Revision 253 records LV02 (#1082) and LV06.1 (#1076) merged, claims LV09 for the lecture pipeline wiring lane with the index.ts token, and notes on BA13 that the BA09 takeover routes mount through an env-optional TAKEOVER_CONTROL binding. Revision 254 records BA09 (#1067, #1077, #1089) merged with its BA11 live proof and BA13 route mounting left open on the card, and claims BA10 for the lane that built BA09. Revision 255 records SK03.6 (#1096), DP04.2 (#922, #951, #1101) and LV03 (#1043, #1058, #1090, #1102) merged, and claims SK03.7 through SK03.13 across four lanes and LV04 for the OR05 lane. Revision 256 records DP04.5 (twelve PRs, #919 through #1112) and LV09 (#1108) merged, registers DP04.8 (option C live failure-mode scenarios) under the owner's 2026-12-13 option C direction, and claims it for the DP04.5 lane.",
  "units": [
   {
@@ -6068,14 +6068,12 @@
    "SK03.6"
   ],
   "lane": "study",
-  "state": "claimed",
-  "claim": {
-   "owner": "claude / LV07 lane, SK03 template migrations / generation 1 / resources: the photo-cover (memo C3) template migration from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2 in its own packages/core template module plus one registry line, its tests and Chromium receipts through the SK03.6 deckEvidenceRecord and checkVisualReceipt; excludes the other SK03 template migrations, Slides/PPTX export, apps/web/src/options/** and deployment; expires 2026-12-16T15:00:00Z; base 627106b3"
-  },
+  "state": "merged",
+  "claim": null,
   "block": null,
   "observation": {
-   "pr": null,
-   "sequence": 0
+   "sequence": 1,
+   "pr": 1122
   },
   "implementationScope": "Memo slice C3. Migrate the photo-cover template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
   "evidence": [
@@ -6083,6 +6081,13 @@
     "kind": "design",
     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   },
+   {
+    "stage": "synthetic",
+    "subject": "SK03 template migration: photo-cover (memo C3)",
+    "outcome": "passed",
+    "evaluatedSha": "72486ceec86fb92abfb41ac40298605841a285fd",
+    "reference": "PR #1122 (8c0e9c51) merged, ci and policy green on head 72486cee (ci run 49132308931, policy run 49132305537): photo-cover (memo C3, photo-cover@c3.1) migrated to the DESIGN.md template contract with one registry line, plus the shared image contract the renderer lacked (ImageSlot with cover or contain fit; DeckImage with key, src, size, sha256, focal point, source and alt), which academic (SK03.11) reuses; lintTemplate requires text over a photo to sit on an opaque band painted after it (no scrim) and counts canvas edges as lattice edges; validateReportDeck refuses an unknown or stock source, a bad sha256, a cover crop without an in-range focal point, blank alt or src, an upscaled raster, a photo slot without an image, an image on a template without an image slot and an unknown key; image sources count as cited; the Slides export plan refuses image slots by name; deterministic synthetic PNG fixtures with a manifest. 57/57 across the SK03 suites; the other templates render cmp byte-identical; receipts in docs/design/audit/SK03_10_RECEIPTS.md, live demonstration UNREVIEWED. 409 changed lines over SK03.9 excluding fixtures, with the reason stated in the PR"
    }
   ],
   "followUps": []
@@ -6095,14 +6100,12 @@
    "SK03.6"
   ],
   "lane": "study",
-  "state": "claimed",
-  "claim": {
-   "owner": "claude / LV07 lane, SK03 template migrations / generation 1 / resources: the academic (memo C4) template migration from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2 in its own packages/core template module plus one registry line, its tests and Chromium receipts through the SK03.6 deckEvidenceRecord and checkVisualReceipt; excludes the other SK03 template migrations, Slides/PPTX export, apps/web/src/options/** and deployment; expires 2026-12-16T15:00:00Z; base 627106b3"
-  },
+  "state": "merged",
+  "claim": null,
   "block": null,
   "observation": {
-   "pr": null,
-   "sequence": 0
+   "sequence": 1,
+   "pr": 1180
   },
   "implementationScope": "Memo slice C4. Migrate the academic template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
   "evidence": [
@@ -6110,6 +6113,13 @@
     "kind": "design",
     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   },
+   {
+    "stage": "synthetic",
+    "subject": "SK03 template migration: academic (memo C4)",
+    "outcome": "passed",
+    "evaluatedSha": "34423852cb61ab9885bf2c06d38f76e28d13e44c",
+    "reference": "PR #1180 (7c33b03b) merged, ci and policy green on head 34423852 (ci run 49133081613, policy run 49133078786): academic (memo C4, academic@c4.1) migrated to the DESIGN.md template contract with one registry line, plus the figure slide type on the SK03.10 image contract (contain fit, caption 그림 n derived from the image source); 61/61 across the SK03 suites; the six other templates render cmp byte-identical; receipts with live demonstration UNREVIEWED. Open on this card: the Slides export plan still refuses image, figure and academic slides by name, and the live demonstrations need a named human review"
    }
   ],
   "followUps": []
@@ -6154,14 +6164,12 @@
    "SK03.6"
   ],
   "lane": "study",
-  "state": "claimed",
-  "claim": {
-   "owner": "claude / VX02 lane, SK03 template migrations / generation 1 / resources: the dark-keynote (memo C6) template migration from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2 in its own packages/core template module plus one registry line, its tests and Chromium receipts through the SK03.6 deckEvidenceRecord and checkVisualReceipt; excludes the other SK03 template migrations, Slides/PPTX export, apps/web/src/options/** and deployment; expires 2026-12-16T15:00:00Z; base 627106b3"
-  },
+  "state": "merged",
+  "claim": null,
   "block": null,
   "observation": {
-   "pr": null,
-   "sequence": 0
+   "sequence": 1,
+   "pr": 1176
   },
   "implementationScope": "Memo slice C6. Migrate the dark-keynote template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
   "evidence": [
@@ -6169,6 +6177,13 @@
     "kind": "design",
     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   },
+   {
+    "stage": "synthetic",
+    "subject": "SK03 template migration: dark-keynote (memo C6)",
+    "outcome": "passed",
+    "evaluatedSha": "76f5f6ecc68cb138bf9bd412de596fc09c054634",
+    "reference": "PR #1176 (993313b6) merged, ci and policy green on head 76f5f6ec (ci run 49131335102, policy run 49131331759): dark-keynote as the first ink template (no 3D, poster, scrim or shadow, no primary emphasis) and a template-level citation role, SlideTemplate.citation defaulting to primary; dark-keynote uses ink-strong (14.27:1) because primary citations measure 3.09:1 on the ink canvas and 2.94:1 on surface-1; lintTemplate checks the citation role at 4.5:1 on the effective surface (the card fill where cards are used) for bullets, stats and chart, every template passes and the four paper templates are byte-identical. Evidence classes kept apart: red first, ALL 411/411 affected suites, 2658 tests; lint PASSED, readback PASSED, live demonstration UNREVIEWED (0 clipped). Open on this card: whether DESIGN.md roles-dark should override primary so ink decks keep primary source links is an owner design question; DESIGN.md is untouched"
    }
   ],
   "followUps": []
@@ -7227,17 +7242,23 @@
     "DP04.5"
    ],
    "lane": "web",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / BE05 journey lane (now DP04.9) / generation 1 / resources: Chromium failure-injection tests for the option C lectures and highlights, assignment drafts and refine, and ratings surfaces reusing the DP04.8 helper, the E2E journey harness, and root fixes in those surfaces' own modules; shared live core fixes go through the DP04.8 lane and other lanes' files through the orchestrator; excludes board files, workers/gateway/src/index.ts, live Google calls and deployment; expires 2026-12-16T15:00:00Z; base 60b3388b"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1186
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Split from DP04.8, whose shared failure-injection helper (tests/live-failure-injection.mjs) this unit reuses; the helper lands with the first DP04.8 PR, so the inventory comes first and nothing here waits on DP04.8 as a whole. First inventory which failure modes the E2E journey (docs/acceptance/E2E-journey.md) already covers on these surfaces, then fill the gaps. For lectures and highlights, assignment drafts and refine, and ratings (recordings and transcription moved to DP04.10 in revision 258, the Google workspace pane to DP04.14 in revision 261), inject 401, 403, 409, 5xx, a timeout, offline and an empty-but-valid response at the network boundary in Chromium, plus the surface-specific failures: a refine conflict (which must keep the first draft), a refused rating, an unreadable ratings list (which must not read as zero ratings) and a broken highlight image. Assert honest Korean copy that names the state (never a completed or zero reading for an unknown one), no unbounded spinner, a retry only where a retry can work, stored data kept on a transient failure, no raw error body, key or tenant identifier on the page, and focus kept on a sensible element. Fix what fails at its root in the owning module; a fix in the shared live core goes through the DP04.8 lane. Chromium proof at 1440 and 390; synthetic accounts and fixtures only; no deployment, live Google call or paid call.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option C live failure-mode scenarios on the newer surfaces: lectures and highlights, assignment drafts and ratings",
+     "outcome": "passed",
+     "evaluatedSha": "bcaff09b4ceac654c83a18ecf21eda76347cded5",
+     "reference": "PRs #1159 (fd112bad, head e09528d2; ci run 49131089155, policy run 49131089199) and #1186 (aa63769d, head bcaff09b; ci run 49131551689, policy run 49131551762) merged with ci and policy green on each head: a refine that meets a 409 keeps the first draft; ratings name an unreadable list with a working reload, and refused or conflicting ratings are final and named; assignment drafts withdraw with a reason line on 401 and 403 instead of vanishing, and name 503, timeout and offline with a retry that reuses the same request; lectures name 503, timeout and offline with a working 재시도; a broken highlight image shows its fallback (tests/dp04-9-drafts-lectures-chromium.mjs red 12/18, green 18/18 at 1440 and 390); the synthetic fixture key was renamed; the E2E journey fake moved to asRpc after TF01 608c5e1e had silently broken its draft and refine steps (178/186, 0 failed). The recording bounds were dropped in favour of DP04.10's voice/bounded-request.ts"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7249,17 +7270,23 @@
     "VX02"
    ],
    "lane": "web",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / BA10 lane (now DP04.10) / generation 1 / resources: Chromium failure-injection tests for the option C recording and transcription surfaces reusing the DP04.8 helper, and root fixes in apps/web/src/voice/recording-*.ts and their option C mount; shared live core fixes go through the DP04.8 lane and other lanes' files through the orchestrator; excludes board files, workers/gateway/src/index.ts, paid STT calls and deployment; expires 2026-12-16T15:00:00Z; base ea0e4b3e"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1188
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Split from DP04.9 in revision 258 so recordings get their own lane; reuses the DP04.8 shared failure-injection helper (tests/live-failure-injection.mjs). First inventory which failure modes the recording Chromium tests and the E2E journey already cover (the DP04.9 inventory found live 401 reauth, offline on live and attribution, attribution 503 partial with an idempotent retry and attribution 409 covered; upload and transcribe 401, 403 and 503, the files-offline copy and a pending transcription uncovered), then fill the gaps. For live microphone recording, file upload, attribution to a class meeting and transcription, inject 401, 403, 409, 5xx, a timeout, offline and an empty-but-valid response at the network boundary in Chromium, plus an upload interrupted mid-part and a transcription that stays pending. Root fix known at registration: apps/web/src/voice/recording-live.ts, recording-files.ts and recording-attribution.ts set no request timeout, so a hung request is an unbounded spinner, and a pending transcription has no bound; bound each request and the pending wait, with honest copy that names the state. Assert honest Korean copy that names the state (never a completed or zero reading for an unknown one), no unbounded spinner, a retry only where a retry can work (resuming from stored parts where possible), stored audio and parts kept on a transient failure, no raw error body, key or tenant identifier on the page, and focus kept on a sensible element. Fix what fails at its root in the owning module; a fix in the shared live core goes through the DP04.8 lane. Chromium proof at 1440 and 390; synthetic fixtures only; no deployment, paid STT call or live Google call.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option C live failure-mode scenarios on recordings and transcription: live recording, file upload, attribution and transcription",
+     "outcome": "passed",
+     "evaluatedSha": "3cff65387f761332b4715d2864cf84b7060143b9",
+     "reference": "PRs #1156 (398e62b4, head 0d958ae6; ci run 49130535419, policy run 49130535755) and #1188 (4e2ae0aa, head 3cff6538; ci run 49131626035, policy run 49131625995) merged with ci and policy green on each head: one request bound, apps/web/src/voice/bounded-request.ts, with RECORDING_LIMITS status 10 s, attribute 15 s, upload 60 s, transcribe 180 s and rechecks 3; Chromium at 1440 and 390 over the DP04.8 helper covers the file path (status in 7 modes, upload 4 ways then retry, transcribe pending then recheck then done, 409 and 401 not retried), an attribution hang, and the live microphone path (a /status hang, an interrupted upload retried once, a hung transcribe named unknown, a hung upload bounded, saved parts kept attributable after later failures); leaked() false everywhere; red then green for the status hang, the live 503 run-kill and the live /status hang; ALL 413/413 suites, 2664 tests. tests/recording-chromium.mjs runs in CI only (its own launcher fails in the lane's container)"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7270,17 +7297,23 @@
     "DP03.3"
    ],
    "lane": "web",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / DP04.11 option shell keyboard lane / generation 1 / resources: palette and Esc handling in apps/web/src/options/{a,b,c,d}/ shell or overlay modules, their top bar and option b agent sheet CSS, and the r7Close b branch plus new assertions in apps/web/scripts/check-onboarding.mjs (coordinated with the DP04.7 lane); no export renames in options/c/shell.ts; excludes the shared live core, board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T15:00:00Z; base dbac9f33"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1184
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Closes issue #859, filed 2026-12-01 during DP03.3 verification and unowned since. (1) Closing the a, c and d command palettes with Esc drops focus to the body (WCAG 2.4.3; docs/design/ui/v3/ONBOARDING.md section 14 item 13): return focus to the element that opened the palette. (2) Option b's agent panel ignores Esc and, at 760px and below, is a fixed sheet over the bottom 78vh with no scrim (apps/web/src/options/b/shell.ts closes only #cmdk and #takeover): make Esc close it as a, c and d do, give the narrow sheet a scrim, and remove the b branch of r7Close in apps/web/scripts/check-onboarding.mjs (section 14 item 14). (3) In option b, settings, then show the name tag again, then straight to Today raises AbortError: Transition was skipped: handle the skipped view transition without an error. (4) At 360 width the top bar's 오늘 wraps vertically: keep it on one line. Red Chromium test first for each item; proof at 1440, 390 and 360 across all four options, with option C (the default) green on check-onboarding. No board files, workers/gateway/src/index.ts or deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option shell keyboard and narrow-width fixes (#859): palette Esc focus return, option b agent panel Esc and scrim, skipped view transition, 360 top bar wrap",
+     "outcome": "passed",
+     "evaluatedSha": "9543fb2e21320f51681479039ce0b5bf764cca31",
+     "reference": "PR #1184 (7c5e983e) merged, ci and policy green on head 9543fb2e (ci run 49131368846, policy run 49131368901); closes #859. Palettes in options a, b and d return focus to their opener (falling back to the views container when focus was on body; option c was already correct and is untouched); option b's agent panel closes on Esc, gets a scrim below 760 and returns focus to its opener; b's startVT handles the AbortError a skipped view transition rejects ready with; at 360 in live mode b's 400px top bar no longer pushes 찾기 off screen (the data label truncates). The vertical 오늘 wrap in #859 item 4 does not reproduce on current main; the real 360 defect was b's cut-off 찾기. New tests/option-shell-keyboard-chromium.mjs red 14/35 on main 7f21c0d, green 35/35 (palette focus a-d at 1440, 390 and 360; b panel Esc and scrim; b settings to tags to today in live and preview; the 360 top bar for a-d); on main 9 of 12 palette cases left focus on body, now all 12 return to the opener; ALL 403/403 suites, 2615 tests; check-onboarding r7 for b 15/15"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7342,17 +7375,23 @@
     "DP04.5"
    ],
    "lane": "web",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / GW06 lane (now DP04.13) / generation 1 / resources: the option C study slides surface (its own module under apps/web/src/options/c/ and CSS), the mount of mountSlidesExport, one agreed mount element in the view that owns study pages, and Chromium tests over fake route and Slides ports; builds against the agreed SK03.14 contract (POST /api/student/study-deck); excludes the SK03.14 route module, board files, workers/gateway/src/index.ts, live Google calls and deployment; expires 2026-12-16T15:00:00Z; base 01f41bcb"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1192
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. SK03 decks (SK03.5, SK03.6) and the SK03.7 Google Slides export are merged as core and provider modules, but no student can reach them: nothing on main turns a student's own material into a ReportDeckSpec, and option C has no deck surface, so the SK03.7 export control is built but unmounted. Build the option C surface: from a study page the student already has (the notes and study drafts view), a 'make slides' action calls the SK03.14 route, previews the returned HTML deck (scaled, keyboard-navigable, with its citations visible), and mounts the SK03.7 export control (mountSlidesExport) so the deck goes to a new Google Slides presentation with its recorded losses and readback. Work in parallel with SK03.14 against its agreed response type; agree that type with the SK03.14 lane before either side merges, and mount the live call only once SK03.14 is on main. Cover the honest states: no study page yet, a page with no cited text (no deck), a refused or failed outline, no Google Drive grant (zero Slides calls), readback FAILED with the named mismatches, a timeout and offline. Mount through one element in the view that owns study pages; agree that mount with the lane holding that file. Chromium proof at 1440 and 390 against fake route and Slides ports; no paid call, live Google call or deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option C study slides: make a cited deck from a study page, preview it and export it to Google Slides",
+     "outcome": "passed",
+     "evaluatedSha": "63f2b105ec7ca0ef695476fcc82fddc4e3bc9bc3",
+     "reference": "PR #1192 (74cdee04) merged, ci and policy green on head 63f2b105 (ci run 49132322406, policy run 49132320047): option C adds a 슬라이드로 만들기 box under the live 복습 노트 drafts, mounted with one call next to mountRatings in options/c/notes.ts; only drafts that passed review are offered; the cited deck is previewed with prev/next and arrow keys and exported to Google Slides through the agreed SK03.14 route (#1173), so the built-app proof drives the real route with no test double left; the slides-export body cap in workers/gateway/src/student-workspace.ts is 1 MiB (SK03.14 measured about 155 KB for a large study page) and a larger body is refused as 413 deck_too_large before any Google call, named in Korean; red then green for the cap (a ~170 KB deck got 413 under 64 KiB; 5/5 after); the proof routes keep 64 KiB. Live Google evidence NOT_RUN until the owner redeploys the gateway. The option C E2E run gives 170/186 both on this head and on clean main 92d2c601, with the same 4 checks failing, which predate this unit"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7364,17 +7403,23 @@
     "GW06.2"
    ],
    "lane": "web",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / TF lane (now DP04.14) / generation 1 / resources: Chromium failure-injection tests for the option C Google workspace pane reusing the DP04.8 helper, and root fixes in the workspace pane's own modules agreed with the GW06 lane; shared live core fixes go through the DP04.8 lane; excludes board files, workers/gateway/src/index.ts, live Google calls and deployment; expires 2026-12-16T15:00:00Z; base 8635ce87"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1195
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Split from DP04.9 in revision 261; reuses the DP04.8 shared failure-injection helper (tests/live-failure-injection.mjs). The DP04.9 inventory found 401 signed-out, 409 scope_not_granted, 5xx status unreadable, offline status read and the user-initiated disconnect covered, and these uncovered: 403 (today the generic 지금은 처리할 수 없어요.), the per-source timeouts, empty lists, the OAuth callback bad-state notice (#settings/workspace-refused, gateway tests only) and a Google-side revocation (gateway tests only). For the Google workspace pane in option C settings, inject 401, 403, 409, 5xx, a timeout, offline and an empty-but-valid response at the network boundary in Chromium, plus a callback with a bad state and a grant Google has revoked. Assert honest Korean copy that names the state (never a connected reading for an unknown one), no unbounded spinner, a retry or reconnect only where it can work, stored state kept on a transient failure, no raw error body, token, key or tenant identifier on the page, and focus kept on a sensible element. Fix what fails at its root in the workspace pane's own modules (agreed with the GW06 lane that wrote them); a fix in the shared live core goes through the DP04.8 lane. Chromium proof at 1440 and 390; synthetic fixtures only; no live Google call or deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option C live failure-mode scenarios on the Google workspace pane: refusals, timeouts, empty lists, a bad OAuth state and a revoked Google grant",
+     "outcome": "passed",
+     "evaluatedSha": "b9edb64f9c6ba3be7b015833b5d84568db33f7e5",
+     "reference": "PR #1195 (154dfa92) merged, ci and policy green on head b9edb64f (ci run 49132336757, policy run 49132333938): the option C Google workspace pane names its live failure modes in its own modules (apps/web/src/live/workspace.ts and apps/web/src/options/c/workspace.ts, edits agreed with the GW06 lane), covering 403 on status, run and picker, timeout and offline on reads and writes, a hang bounded at 10 s, empty lists, a refused callback, Google-side revocation (tag 다시 연결 필요 with a reconnect link) and a failed disconnect (a role=status notice, the connection kept and the retry working); new tests/c-workspace-failures-chromium.mjs red on 12 checks (6 scenarios at both widths), green at 1440 and 390; unit tests 7/7; tests/c-workspace-pane-chromium.mjs re-run unchanged; ALL 413/413 product suites, 2668 tests. The shared DP04.8 helper and live core are unchanged"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7410,7 +7455,7 @@
    "lane": "web",
    "state": "claimed",
    "claim": {
-    "owner": "claude / RAG-08 lane (now DP04.16, then RAG-09) / generation 1 / resources: the option C palette's live free-query path to course search, cited notebook answers and source detail reusing apps/web/src/memory, its Chromium tests at 1440 and 390 with the DP04.8 helper, and root fixes in option C's palette and the memory modules; route and contract changes only as agreed with the orchestrator; excludes board files, workers/gateway/src/index.ts, paid model calls and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
+    "owner": "claude / BE05 journey lane (DP04.9, now DP04.16) / generation 1 / resources: the option C palette's live free-query path to course search, cited notebook answers and source detail reusing apps/web/src/memory, its Chromium tests at 1440 and 390 with the DP04.8 helper, and root fixes in option C's palette and the memory modules; route and contract changes only as agreed with the orchestrator; excludes board files, workers/gateway/src/index.ts, paid model calls and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
    },
    "block": null,
    "observation": {
@@ -7452,17 +7497,23 @@
     "RAG-08"
    ],
    "lane": "core",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / RAG-08 lane (now RAG-09) / generation 1 / resources: a pack-admission rule in packages/core/src/retrieval and workers/study/src/grounded-answer.ts developed on the development split with the RAG-08 matched-input runner, its activation through the RAG-08 preset log and one protected-split confirmation reported separately, with tests; excludes paid calls, dense arms, board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1210
    },
    "implementationScope": "Follow-up to the RAG-07 synthetic evaluation (evals/rag07/REPORT.md, rag07-synthetic-1, unadjudicated): support at the final stage falls from 0.953 after rerank to 0.677 after packing (0.937 to 0.659 on the protected split) while recall@10 and nDCG@10 are unchanged, so the pack stage drops members of multi-source support sets; 34 affected queries are listed in the report. Develop a pack-admission rule on the development split only with the RAG-08 matched-input runner; candidates are admitting the remaining members of a multi-source group together and a relative score cut in place of the fixed 0.2. Activate it only through the RAG-08 append-only preset log, and only with zero regressions on the development split across support, correct abstention, unnecessary abstention and forbidden citations; the immutable dimensions RAG-08 guards (model, profile, payer, price, cap, eligibility, deletion, grounding, protected groups) stay fixed. Confirm once on the protected split, reported separately and never used for tuning. Sample sufficiency stays SPEC-UNDECIDED as on RAG-08; the result is synthetic and unadjudicated. No paid call; the dense arms stay optional pending the owner's OpenRouter evaluation-spend decision.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Pack admission that keeps whole support sets: a development-split rule activated through the preset log with zero regressions, confirmed once on the protected split",
+     "outcome": "passed",
+     "evaluatedSha": "cead315eda402f4c277cd3fe15eab2fc3458a82f",
+     "reference": "PR #1210 (193f8c92) merged, ci and policy green on head cead315e (ci run 49133562681, policy run 49133562562): pack admission keeps whole support sets through pack.relativeAdmitPermille (0-1000, default 0) in packages/core/src/retrieval-operations.ts; 600 chosen on the development split only (support 0.756 to 0.780, zero regressions), activated through the RAG-08 preset log as rag05@r2, and confirmed once on the protected split (support 0.659 to 0.670, every other measure unchanged); synthetic and unadjudicated, sample sufficiency SPEC-UNDECIDED; RAG-09 tests 5/5, ALL 416/416 suites, 2678 tests. W08 stays lost because the superseded learner entry w8 outranks its replacement w7 on shared words, which is lifecycle-aware ranking rather than admission. The abstention gate (top rerank score under 0.2) causes 7 of the 9 development support losses; its adjustment is an open owner question recorded in evals/rag09/ACTIVATION.md"
+    }
+   ],
    "followUps": []
   },
   {
@@ -7484,6 +7535,211 @@
     "pr": null
    },
    "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. DP04.8-DP04.14 inject one failure into one request in one tab; DP03.1 binds the timetable to the current student across account changes. No unit drives what a real student's session does over time and across tabs. Drive the built option C app in Chromium, with two tabs of one browser context where the scenario needs them, through: the app session expiring between loading a view and acting on it (a draft save, a rating, a collection run, an export); signing out, disconnecting or switching to another student in one tab while another tab is open; the student's own AI key being removed or rejected while a generation is in flight; and the page returning from hours hidden (sleep or a background tab) with stale data on screen. Assert that no tab keeps showing or acting on another student's data after a switch; that an action refused for an expired session says so in Korean, keeps the student's unsent input and offers sign-in, not a generic error; that stale data is marked or refreshed on return rather than presented as current; and that no token, key or tenant identifier reaches the page or console. Fix at the root: option C and the shared live core through the DP04.17 lane (the DP04.8 core writer), and gateway session handling in the lane's own modules as agreed with the orchestrator. Synthetic fixtures only; no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.18",
+   "version": "1.5.0",
+   "title": "Option C load and interaction performance on a mid-range phone: measured budgets for bundle size, first content, long tasks and input response, with root fixes",
+   "predecessors": [
+    "DP04.5",
+    "DP04.6"
+   ],
+   "lane": "web",
+   "state": "merged",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 1,
+    "pr": 1215
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Nothing in tests or CI measures what a student on a phone waits for: apps/web builds with esbuild (apps/web/build.mjs) and no check records bundle size, load time or main-thread blocking. Measure on the built app with synthetic live fixtures in Chromium under CPU 4x throttling and a slow 4G profile at 390, and unthrottled at 1440: the transferred and parsed JS and CSS per entry; time until Today shows its first real content in live mode; long tasks over 50 ms while switching between option C views and opening the palette; and the delay from a tap on a primary control to its visible response. Record each number with the commit it was measured at, set budgets from the measured baseline with stated headroom, and add a test that fails when a budget is exceeded, with its environment named so the numbers are not compared across machines. Fix what exceeds a reasonable budget at its root in apps/web (for example loading options the student is not using only when chosen, or splitting work out of the first view), keeping behaviour and the DP04.6 matrix unchanged; files of other claimed DP04 lanes through the orchestrator. Synthetic fixtures only; no CDN, hosting or deployment change.",
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Option C load and interaction performance on a mid-range phone: measured budgets for bundle size, first content, long tasks and input response, with root fixes",
+     "outcome": "passed",
+     "evaluatedSha": "646013b41aa57da4f10cefb0977bac97eb848618",
+     "reference": "PR #1215 (32966cfa) merged, ci and policy green on head 646013b4 (ci run 49134135907, policy run 49134135914): tests/web-performance-chromium.mjs measures the built option C app at 390 with CPU 4x and slow 4G modelled and at 1440, medians of 3, naming its environment and commit, with no fake clock; tests/web-performance-budgets.json --check holds byte budgets everywhere and timing budgets only in the named environment ccr-container (bytes +5 percent, timings +15 percent; interaction caps 100 ms long task and 200 ms input to paint). Fix 1 resolves zod locales to English only; fix 2a carries options A, B and D inert, evaluated by an inline script element on first choice with shared modules from the main bundle registry, no eval or new Function. Measured in ccr-container, main 560d0f06 to this PR: executable script 2,740,014 to 1,318,479 B, gzip 749,473 to 713,219 B, phone first content 1215 to 1037 ms, phone longest load task 400 to 279 ms, desktop first content 498 to 454 ms. --check exceeds 5 budgets on a main build and passes here; the lazy-options test is red on main and green here; the DP04.6 matrix is row-for-row identical with and without the change; ALL 413/413 suites, 2667 tests. Open on this card: separate per-option assets (2b, about 1.16 MB raw) change the served document and are an owner question; the course-notices date reads run as a sequential waterfall (DP04.25). Details in docs/design/audit/DP04_18_PERFORMANCE.md"
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.20",
+   "version": "1.5.0",
+   "title": "Option C containment of malformed responses and view crashes: a schema-invalid 200, a truncated body or a render exception stays in its view, named honestly, with the rest of the app working",
+   "predecessors": [
+    "DP04.5",
+    "DP04.8"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / DP04.10 lane (now DP04.20) / generation 1 / resources: Chromium injection of schema-invalid 200s, truncated or non-JSON bodies and a thrown render exception into every option C live read at 1440 and 390 reusing the DP04.8 helper, and root fixes in modules no other DP04 lane is editing; shared live core fixes go through the DP04.17 lane; excludes board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. DP04.8-DP04.14 inject refusals, server errors, timeouts, offline and empty responses; none injects a 200 whose body does not match its schema or a view that throws while rendering, which a real deployment meets through version skew between the gateway and the web build or through a bug. In Chromium at 1440 and 390, inject a schema-invalid 200 into every live read option C makes (overview, inbox, tasks, usage, connection, calendar, lectures, drafts, ratings, recordings status, workspace status), a truncated or non-JSON body, and a thrown exception during one view's render. Assert that only the failing view or its affected part shows an honest Korean state with a retry, the other views and the shell keep working, no partial data is rendered as if complete, no raw body, stack, token, key or tenant identifier reaches the page, and the console carries one named error line rather than an unhandled-rejection storm. Fix at the root in the shared live core through the DP04.17 lane, or in modules no other DP04 lane is editing, reusing the DP04.8 helper. Synthetic fixtures only; no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.21",
+   "version": "1.5.0",
+   "title": "Option C between phone and desktop: tablet widths in both orientations, 200 and 400 percent zoom with reflow, and text-spacing overrides",
+   "predecessors": [
+    "DP04.2",
+    "DP04.5"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / DP04.11 option shell keyboard lane (now DP04.21) / generation 1 / resources: Chromium checks of option C at tablet widths in both orientations, browser zoom at 200 and 400 percent and WCAG text-spacing overrides, and root fixes in option C's CSS and layout; shell.ts accessible names go through the DP04.17 lane and contrast through the DP04.15 lane; excludes board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. The option C checks run at 1440 and 390 (and 360 for the shell); nothing covers the widths between, browser zoom or user text-spacing, which students on tablets, laptops with zoom and low-vision settings use. In Chromium on synthetic live fixtures, drive every option C view at 768x1024 and 1024x768, at 820 and 1180, at 1280 with 200 percent and 400 percent zoom (WCAG 2.1 1.4.10: content reflows at 320 CSS px without two-dimensional scrolling except where layout requires it), and with the 1.4.12 text-spacing overrides (line height 1.5, paragraph spacing 2, letter spacing 0.12, word spacing 0.16 times the font size). Assert no lost content or function, no clipped or overlapping control, no horizontal scroll of the page, dialogs and the palette usable and dismissible, and the sidebar and agent panel reachable at each breakpoint. Fix at the root in option C's CSS and layout; shell.ts accessible names go through the DP04.17 lane, contrast through the DP04.15 lane, and files of other claimed DP04 lanes through the orchestrator. Synthetic fixtures only; no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.22",
+   "version": "1.5.0",
+   "title": "Option C under Korean input methods: Enter, Escape and arrow keys during Hangul composition never submit, choose or dismiss early, and no syllable is lost or doubled",
+   "predecessors": [
+    "DP04.2",
+    "DP04.5"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / GW06 lane (now DP04.22) / generation 1 / resources: Chromium checks of every option C text entry under real Hangul IME composition events at 1440 and 390, and one shared composition guard with root fixes in option C's own modules; shell.ts and shared live core changes go through the DP04.17 lane and files of other claimed DP04 lanes through the orchestrator; excludes board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T17:00:00Z; base dd365fa1"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Students type Korean through an IME. While a syllable is composing, browsers deliver keydown with isComposing true (keyCode 229 in Chromium), and the Enter that commits the syllable is the same key that submits. Option C's keyboard handlers do not check composition: the palette chooses its selected row on Enter (apps/web/src/options/c/overlays.ts), the notes AI prompt, slash menu and block editor act on Enter (apps/web/src/options/c/notes.ts), and the other text inputs in option C and the shared live core (AI-key and account forms, the notebook ask field, search fields) have not been checked. Only option D's notes handle composition. Typical results are a palette that runs the row matching the text before its last syllable, a note block split or a prompt sent with the last syllable missing, or the syllable appearing twice. In Chromium at 1440 and 390, drive every option C text entry with real composition events (Input.imeSetComposition and insertText through CDP, or an equivalent that produces compositionstart, compositionupdate, compositionend and keydown with isComposing), and include Enter, Escape, Tab and the arrow keys pressed during composition and immediately after it ends. Assert that nothing submits, chooses, dismisses or moves selection while composing; the committed text is exactly what was typed; and Enter after composition behaves as it does for Latin input. Fix at the root with one shared guard used by every handler rather than per-field patches. shell.ts goes through the DP04.17 lane, the shared live core through the DP04.17 lane, and files of other claimed DP04 lanes through the orchestrator. Synthetic fixtures only; no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.23",
+   "version": "1.5.0",
+   "title": "Option C outside Korea and across midnight: a browser in another time zone, a clock near a KST date boundary and a skewed device clock still show KST dates, D-days and the right week",
+   "predecessors": [
+    "DP04.5",
+    "DP04.8"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / TF lane (now DP04.23) / generation 1 / resources: Chromium checks of option C across browser time zones, KST midnight, week and month boundaries and a skewed device clock at 1440 and 390 over synthetic live fixtures, and root fixes in shared date formatting and the memory surface; shared live core changes go through the DP04.17 lane and files of other claimed DP04 lanes through the orchestrator; excludes board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T17:00:00Z; base dd365fa1"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. The school's deadlines, lectures and attendance windows are in KST, and option C words timestamps through apps/web/src/core/kst.ts. A student abroad, on exchange or with a misconfigured device runs the browser in another zone, and nothing tests option C there. Some code formats dates in the browser's zone: apps/web/src/memory/review.ts calls toLocaleDateString and toLocaleString without timeZone, while apps/web/src/memory/history.ts pins Asia/Seoul. In Chromium at 1440 and 390, with timezoneId set to America/Los_Angeles, Europe/London and Pacific/Auckland as well as Asia/Seoul, and the clock fixed at 23:59 and 00:01 KST, on a Sunday-to-Monday boundary and at a month end, drive Today, the calendar (week, month and day), courses, the inbox, lectures, recordings and the memory surface over synthetic live fixtures. Assert that every shown date, weekday, time, D-day and remaining-time label, the today grouping, the week shown and the overdue state follow KST and match between views; that a timestamp without an offset is not silently read in the browser zone; and that a device clock several minutes off the server's observation time does not mark fresh data stale or stale data fresh. Fix at the root in the shared clock and formatting, so no view formats a date on its own. The shared live core goes through the DP04.17 lane and files of other claimed DP04 lanes through the orchestrator. Synthetic fixtures only; no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.24",
+   "version": "1.5.0",
+   "title": "Option C served under production security headers: a content security policy the single-document app runs under, framing refused, referrer and browser features limited, proven in Chromium over the gateway",
+   "predecessors": [
+    "BE03",
+    "DP04.5"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / issue 860 check tooling lane (now DP04.24) / generation 1 / resources: security headers in workers/gateway/src/web-serving.ts (CSP, frame-ancestors, Referrer-Policy, Permissions-Policy, nosniff) with unit tests per response kind and Chromium proof of option C over the gateway's web-serving path with zero violation reports; apps/web/build.mjs only as agreed with the DP04.18 lane; excludes board files, workers/gateway/src/index.ts, wrangler.toml and deployment; expires 2026-12-16T17:30:00Z; base 9406c4e0"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. The gateway serves the built app (workers/gateway/src/web-serving.ts) with content-type, ETag and x-lms-web-revision only: no Content-Security-Policy, no framing restriction, no Referrer-Policy, no Permissions-Policy and no X-Content-Type-Options. The page holds a student's session cookie, school and course data, and an AI key typed into a form, so injected script, clickjacking and leaking the hash route through the referrer are real risks. Add the headers in the gateway's web-serving module: a CSP that the single-document app actually runs under, without unsafe-eval and without unsafe-inline for scripts (for example hashes of the inline scripts computed per HTML revision, or strict-dynamic), connect-src limited to the gateway's own origin, the font origins the app loads (today cdn.jsdelivr.net and noonnu.cc) or self-hosted fonts instead, frame-src only for what the DP04.13 sandboxed slide preview needs, and frame-ancestors none; Referrer-Policy no-referrer or same-origin; a Permissions-Policy that allows the microphone for self only (recording) and denies camera, geolocation and payment; and nosniff. Prove it in Chromium over the gateway's real web-serving path at 1440 and 390 with synthetic live fixtures: every option C view, the palette, dialogs, the onboarding stage, a live recording start, the slide preview and an option switch run with zero CSP violation reports (securitypolicyviolation events and console), while an injected inline script and a cross-origin fetch are blocked and reported. Unit tests cover the header set per response kind (200, 304, HEAD) and the hash recomputation when the HTML revision changes. apps/web/build.mjs belongs to the DP04.18 lane while it is claimed: agree any build change with that lane, and prefer a serve-time computation that needs none. No deployment: the headers take effect when the owner next redeploys the gateway, and the PR states the live check to run then.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK03.15",
+   "version": "1.5.0",
+   "title": "Google Slides export for the migrated text and data templates (memo E1 extended): bold-title, data-focus, card-grid and dark-keynote planned as Slides requests with every loss named",
+   "predecessors": [
+    "SK03.7",
+    "SK03.8",
+    "SK03.9",
+    "SK03.12",
+    "SK03.13"
+   ],
+   "lane": "study",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / LV07 lane, SK03 template migrations (now SK03.15) / generation 1 / resources: packages/core/src/slides-export-plan.ts and its tests, Slides loss codes, the bold-title, data-focus, card-grid and dark-keynote template receipts' Slides export claims, and fake-port plan readback; excludes image and figure slots, workers/gateway/src/index.ts, apps/web/src/options/**, live Google calls and deployment; expires 2026-12-16T18:00:00Z; base 196f6b17"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Memo section 3.1 (docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md): after H2 each export opens in its own consumer and carries its losses. SK03.7 planned Google Slides export for minimal-report only: planSlidesExport in packages/core/src/slides-export-plan.ts throws for every other template, so a student deck on any of the six migrated templates cannot reach Slides through the option C export (DP04.13). Extend the plan to bold-title (memo C1), data-focus (C2, stats and bar chart slots), card-grid (C5, card fills behind bullets) and dark-keynote (C6, ink canvas and the template-level citation role), using the same reportSlots() geometry and the profile's compiled Slides colors. Every deck element becomes Slides requests, a named recorded loss, or both, and assertNoSilentDrop keeps refusing a plan that leaves one out; add loss codes only for real target gaps (for example a bar chart drawn as shapes rather than a linked Sheets chart), each with its reason. Image and figure slots (photo-cover, academic) stay refused by name: they need images hosted where Slides can fetch them and are a separate unit. Prove each template with a negative fixture that fails before the change, plan readback against the fake Slides port, and each template's receipt updating its Slides export claim from NOT_RUN to a synthetic-regression PASS; a live Slides readback stays NOT_RUN until the owner redeploys the gateway. Split into child slices if the diff exceeds about 400 lines. No deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "RAG-10",
+   "version": "0.10.0",
+   "title": "Lifecycle-aware retrieval: a superseded or contested learner entry never outranks or replaces its confirmed successor, in the evaluated pipeline and in production eligibility alike",
+   "predecessors": [
+    "RAG-09"
+   ],
+   "lane": "core",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / RAG-08 lane (now RAG-10) / generation 1 / resources: lifecycle eligibility and ranking in packages/core/src/retrieval and packages/contracts/src/retrieval.ts as shared by production and the RAG-07/08/09 evaluation, the RAG-08 matched-input runner and preset log, with tests; excludes paid calls, dense arms, board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T18:00:00Z; base 196f6b17"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Follow-up to RAG-09 (evals/rag09/ACTIVATION.md): case W08 stays lost because the superseded learner entry w8 outranks its confirmed replacement w7 on shared words (w7 scores 0.08 of the top score), so a student who changed a preference can be answered from the old one. First establish where the mismatch lives: production eligibility in packages/contracts/src/retrieval.ts admits learner entries by lifecycle (confirmed for the owner, active_derived only when derived context is allowed), while the RAG-07/08/09 corpus carries a status field (confirmed, superseded, proposed, contested) that the evaluated pipeline may rank without that filter. If the evaluated pipeline ranks entries production would not admit, make the evaluation apply the same eligibility through the shared code rather than a copy, and report how every RAG measure moves on development and once on protected. If production can admit a superseded or contested entry, fix eligibility or ranking at the root so the confirmed successor is preferred and a superseded entry is reachable only for an explicit history question, with a red fixture first. Report each number with the commit and split it was measured on, through the RAG-08 matched-input runner and preset log. Synthetic fixtures only; no paid calls, dense arms or deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.25",
+   "version": "1.5.0",
+   "title": "Option C first-load live reads without waterfalls: independent per-course reads run under a bounded concurrency with a deterministic result order, the shared read budget and abort on account change kept",
+   "predecessors": [
+    "DP04.18"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / VX02 lane (now DP04.25) / generation 1 / resources: a map of option C's first-load live requests, bounded concurrent reads for the independent ones in apps/web/src/live (course dates and any other waterfall found) with deterministic order, the shared budget and abort on account change kept, the DP04.18 performance harness and budgets, and Chromium checks under slow, failing and reordered injected answers; shared live core changes go through the DP04.17 lane; excludes board files, workers/gateway/src/index.ts, gateway routes and deployment; expires 2026-12-16T18:30:00Z; base d1417560"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. DP04.18 (docs/design/audit/DP04_18_PERFORMANCE.md) measured course-notices loading as a waterfall: four sequential requests after inbox, about 200 ms on the phone profile before first content settles. loadCourseDates in apps/web/src/live/course-dates.ts awaits each course in turn, paging each by cursor under one shared read budget, and other first-load reads may chain the same way. Map every request option C makes from boot to settled first content in live mode, mark which depend on another's answer, and run the independent ones concurrently under a small fixed bound that stays within the gateway's per-user limits. Keep the observable result identical: rows in the same deterministic order whatever order answers arrive in, the shared budget never exceeded under concurrency, a failed or refused course named as today without hiding the others, and every in-flight read aborted when the account changes or the student signs out. Prove it with the DP04.18 harness and budgets (before and after numbers with the commit and environment named, and a budget that fails when the waterfall returns), plus Chromium checks under an injected slow, failing and reordered gateway at 1440 and 390 reusing the DP04.8 helper. The shared live core goes through the DP04.17 lane; files of other claimed DP04 lanes through the orchestrator. Synthetic fixtures only; no gateway route change and no deployment.",
    "evidence": [],
    "followUps": []
   }

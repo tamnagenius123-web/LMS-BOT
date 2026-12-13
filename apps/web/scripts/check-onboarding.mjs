@@ -33,7 +33,7 @@
 //       [첫 읽기 시작], exactly 1 after (answered by a committed view with its stored round), then 착지 A with the strip's
 //       [data-lms-item] words = the test course names; (b) the unverified submission's answer (state unconnected,
 //       credential absent: nothing is stored), then no session (GET connection 200 unconnected, overview 401): the gate
-//       says '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no collect,
+//       says '이번 연결은 아직 확인되지 않았어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no collect,
 //       never '저장했어요'; (c) the rejected answer (state failed, credential absent), then no session: still at the gate,
 //       the refusal shown, password empty; group gate2 (repair r2, block at the end): (d) the section's own [수집 시작]
 //       held at the stage's gate — no consent line, no lit [첫 읽기 시작]; (e) a verified answer, then 503 for the
@@ -331,7 +331,7 @@ const recorderInit = () => {
 };
 
 export async function runOnboarding(env) {
-  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups } = env;
+  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups, corpus: withCorpus = true } = env;
   const origin = `http://127.0.0.1:${port}`;
   const want = g => !groups || groups.includes(g);
   const SIGNED_OUT = { connection: [200, { state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }],
@@ -353,7 +353,7 @@ export async function runOnboarding(env) {
   const core = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
   const corpus = [...core.exampleStrings(), ...core.arriveStrings(), ...core.beatStrings(), ...core.stageStrings()];
   const corpusHits = markerHits(corpus.join("\n"), markers);
-  report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
+  if (withCorpus) report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
   const FIELDS = "completed,example,exit,skipped,step,tour,updatedAt,v";
 
   function report(row, notes, extra = "") {
@@ -691,7 +691,7 @@ export async function runOnboarding(env) {
       const home = await idField(page);
       judge("O13", !home.inGate && home.attr === own, `(a) landed: the section home with its own aria-describedby (${JSON.stringify(own)}): ${described(home)}`);
     } else if (kind === "b") {
-      const title = fa.text.includes("지금은 학교 로그인을 확인할 수 없어요");
+      const title = fa.text.includes("이번 연결은 아직 확인되지 않았어요");
       if (await c.button("오늘로 가기").isVisible()) await c.click(c.button("오늘로 가기"));
       const landed = await page.waitForFunction(() => document.body.innerText.includes("아직 아무것도 읽지 않았어요"), null, { timeout: 2500 }).then(() => true, () => false);
       const fl = await frame("landing-b", { moved: true });
@@ -963,14 +963,18 @@ export async function runOnboarding(env) {
     };
     /** Keys while a landing plays (repair r6, keys-landing-window): ~100 ms after the key that lands, the stage is still on
      *  screen and #app inert until the landing uncovers today (LAND.reveal); 'g c' and Ctrl+K then reach nothing (landed
-     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing. */
+     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing: the
+     *  caller holds the page's timers before the key that lands (issue #860), so a slow machine cannot reach the reveal
+     *  first, and the record, written at once, shows the landing has begun. The timers are released after the read. */
     const landingKeys = async where => {
       await sleep(100);
       for (const k of ["g", "c", "Control+k"]) await page.keyboard.press(k);
       const mid = await page.evaluate(() => { const s = document.querySelector("#lms-onboarding");
         return { onb: document.documentElement.dataset.lmsOnb ?? null, inert: !!document.querySelector("#app")?.inert, up: !!s && !s.hidden && s.dataset.mode === "stage" }; });
-      judge("K1", mid.onb === "stage" && mid.inert && mid.up,
-        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up}`);
+      const r = await c.record();
+      await releaseTimers();
+      judge("K1", mid.onb === "stage" && mid.inert && mid.up && r?.completed === true,
+        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up} record completed=${r?.completed}`);
     };
     /** After a landing: today, no stage, and nothing the keys could have opened in the hidden option. */
     const landed = async where => {
@@ -983,21 +987,37 @@ export async function runOnboarding(env) {
       const hash = await page.evaluate(() => location.hash);
       judge("K1", hash === "#calendar", `${where}: 'g c' after the landing reached the option: hash=${JSON.stringify(hash)}`);
     };
-    // 00: Enter, then Space (after ↻ 다시 보기 replays the card), with focus on <body> cut the proof card to its end
+    // 00: Enter, then Space, with focus on <body> cut a playing proof card to its end. The card's phases run on the page's
+    // timers, so on a busy machine it could reach its end before the key and the judge would prove nothing (issue #860).
+    // Each key therefore replays the card (↻ 다시 보기) with the page's timers held, so it is still at its plain title
+    // when the key lands; the timers are released right after (ones the page cleared, as the key's cut does, are dropped).
+    const holdTimers = () => page.evaluate(() => {
+      const real = { set: window.setTimeout, clear: window.clearTimeout }, held = new Map();
+      let next = 0;
+      window.__k1Held = { real, held };
+      window.setTimeout = (fn, ms, ...rest) => { const id = -++next; held.set(id, [fn, ms, rest]); return id; };
+      window.clearTimeout = id => { if (!held.delete(id)) real.clear.call(window, id); };
+    });
+    const releaseTimers = () => page.evaluate(() => {
+      const { real, held } = window.__k1Held; delete window.__k1Held;
+      window.setTimeout = real.set; window.clearTimeout = real.clear;
+      for (const [fn, ms, rest] of held.values()) real.set.call(window, fn, ms, ...rest);
+    });
     await loaded(c);
     await page.waitForFunction(() => document.querySelector("#lms-onboarding[data-step='arrive'] .lms-onb-proof"), null, { timeout: 6000 }).catch(() => undefined);
     for (const key of ["Enter", "Space"]) {
-      if (key === "Space") { await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first()); await sleep(60); }
+      await holdTimers();
+      await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first());
       await body();
       const before = (await at()).phase;
-      await page.keyboard.press(key); await sleep(60);
+      await page.keyboard.press(key); await releaseTimers(); await sleep(60);
       const after = await at();
       judge("K1", before !== "end" && after.phase === "end" && after.up && after.step === "arrive",
         `00 ${key} on body: proof card ${before} → ${after.phase} (end expected at once) stage=${after.up ? after.step : "closed"}`);
     }
     await chords("00", "arrive");
     await frame("00-keys");
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("00 Esc");
     await landed("00-esc-landed");
     // the gate, on a fresh first visit: the same chords with focus on <body>
@@ -1033,7 +1053,7 @@ export async function runOnboarding(env) {
     }
     await frame("gate-keys", { arrival: true });
     // Esc outside the form = 나중에 연결
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("gate Esc");
     await landed("gate-esc-landed");
   });
@@ -1080,7 +1100,7 @@ export async function runOnboarding(env) {
       formOpen: seen(pw), pwEmpty: pw ? pw.value === "" : null };
   };
   const said = t => `«${t.title}» consent=${t.consent} lit=${t.lit} ①=${t.step1}`;
-  const VERIFIED_TITLE = "학교 로그인을 확인했어요", UNVERIFIED_TITLE = "지금은 학교 로그인을 확인할 수 없어요";
+  const VERIFIED_TITLE = "학교 로그인을 확인했어요", UNVERIFIED_TITLE = "이번 연결은 아직 확인되지 않았어요";
   const gate2Run = (kind, option, width) => journey(`o8${kind}-${option}-${width}`, { mode: "live", option, width, query: kind === "f" ? "onboarding=0" : "" }, async c => {
     const { page, g, judge } = c;
     const collects = () => c.calls("POST /api/student/collect");
@@ -1897,5 +1917,55 @@ export async function runOnboarding(env) {
     await r8Answer("verified", o, 390, 844);
     for (const [w, h] of [[1280, 732], [1536, 738]]) await r8Scrollback(o, w, h);
     for (const [w, h, pre] of [[1366, 768, 2000], [1280, 720, 2000], [390, 844, 600]]) await r8Gate("main", o, w, h, false, pre);
+  }
+
+  // ---------- group dup (DP04.7, issue #858: one heading, said once) ----------
+  //   DUP1 in every state a gate holds (the stage's gate after each answer: refused, unverified, needs-user; the standalone
+  //       sheet for a stored unverified or needs-user connection and an unreadable one), the gate's h2 and the borrowed
+  //       section's headline (#live-connection [role=status] p:first-child) are not the same words, trailing period aside.
+  //       Neither is hidden for it: both are read, in order (the section's headline is where #861 puts focus).
+  const dupSay = () => {
+    const root = document.querySelector("#lms-onboarding"), norm = t => (t ?? "").trim().replace(/[.。]$/, "");
+    const h2 = [...(root?.querySelectorAll("h2") ?? [])].find(h => h.checkVisibility() && h.closest(".lms-gate, .lms-onb-gate"));
+    const head = root?.querySelector("#live-connection [role=status] p:first-child, #live-connection [role=status]");
+    return { mode: root?.dataset.mode ?? null, gate: norm(h2?.textContent), head: norm(head?.querySelector?.("p")?.textContent ?? head?.textContent) };
+  };
+  const dupJudge = (c, at, p) => c.judge("DUP1", !!p.gate && !!p.head && p.gate !== p.head, `${at}: gate «${p.gate}» · section «${p.head}» (${p.mode})`);
+  const DUP_ANSWERS = {
+    refused: () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+    unverified: () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+    "needs-user": () => ({ answer: attempt("needs_user_action", { status: "needs_user_action", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } }),
+  };
+  const dupAnswer = (kind, option) => journey(`dup-answer-${kind}-${option}`, { mode: "live", option, width: 1440 }, async c => {
+    const { page, g } = c;
+    g.onConnect = DUP_ANSWERS[kind];
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    dupJudge(c, "signed out", await page.evaluate(dupSay));
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await sleep(2600);
+    dupJudge(c, `${kind} answer`, await page.evaluate(dupSay));
+  });
+  const DUP_STORED = {
+    unverified: UNVERIFIED,
+    "needs-user": { ...UNVERIFIED, connection: [200, view({ state: "needs_user_action", verification: { status: "needs_user_action", reason: null }, collection: { status: "not_started", reason: null } })] },
+    unreadable: { ...SIGNED_OUT, connection: [503, { status: "unavailable" }], overview: [503, { status: "unavailable" }] },
+  };
+  /** The stored states: the standalone sheet from today's needs button; an unreadable connection has no needs button
+   *  to open it, so the stage's own gate (00 바로 학교 계정 연결) holds it. */
+  const dupStored = (kind, option) => journey(`dup-sheet-${kind}-${option}`, { mode: "live", option, width: 1440, query: kind === "unreadable" ? "" : "onboarding=0", gw: DUP_STORED[kind] }, async c => {
+    const { page } = c;
+    await loaded(c); await sleep(kind === "unreadable" ? 3200 : 1600);
+    const open = kind === "unreadable" ? page.locator("#lms-onboarding [data-command='connect-now']").first() : page.locator('#app [data-lms-region="needs"] button:visible').first();
+    await open.click({ timeout: 4000 }).catch(() => undefined);
+    await sleep(kind === "unreadable" ? 2500 : 1200);
+    dupJudge(c, `stored ${kind}`, await page.evaluate(dupSay));
+  });
+  if (want("dup")) for (const o of options) {
+    for (const kind of Object.keys(DUP_ANSWERS)) await dupAnswer(kind, o);
+    for (const kind of Object.keys(DUP_STORED)) await dupStored(kind, o);
   }
 }

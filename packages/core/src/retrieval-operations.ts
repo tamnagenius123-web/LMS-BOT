@@ -27,6 +27,8 @@ export const RETRIEVAL_STAGE_LIMITS = Object.freeze({
   "rerank.relevanceThresholdPermille": { min: 100, max: 500, default: 200 },
   // Memo §4.2: 3,150 tokens of actual course passages in a 5,000-token answer input.
   "pack.courseTokens": { min: 1000, max: 3150, default: 3150 },
+  // RAG-09: once answering, also admit candidates scoring at least this fraction (per mille) of the top score. 0 = off.
+  "pack.relativeAdmitPermille": { min: 0, max: 1000, default: 0 },
 });
 export type StageLimitKey = keyof typeof RETRIEVAL_STAGE_LIMITS;
 const KEYS = Object.keys(RETRIEVAL_STAGE_LIMITS) as StageLimitKey[];
