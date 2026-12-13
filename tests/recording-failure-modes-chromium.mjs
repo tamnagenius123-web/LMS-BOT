@@ -49,7 +49,7 @@ try {
       const t = await open(width);
       t.net.fail(["/api/student/recordings/status"], mode, () => ({ available: true }));
       await t.section.getByRole("button", { name: "녹음 파일 열기" }).click();
-      if (mode === "hang") await t.page.clock.fastForward(16_000);
+      if (mode === "hang") await t.page.clock.fastForward(11_000);
       await t.status.filter({ hasNotText: /확인하고 있어요/ }).waitFor();
       const said = await t.status.textContent();
       assert.match(said, mode === "hang" ? /응답이 없어/ : /사용할 수 없/, `${width} status ${mode}: ${said}`);
@@ -89,7 +89,7 @@ try {
       await t.status.filter({ hasText: /녹음 파일을 저장했습니다/ }).waitFor();
       t.net.fail(["/api/student/recordings/transcribe"], mode);
       await t.section.getByRole("button", { name: "전사 비용 사용에 동의하고 시작" }).click();
-      if (mode === "hang") await t.page.clock.fastForward(121_000);
+      if (mode === "hang") await t.page.clock.fastForward(181_000);
       await t.status.filter({ hasText: /아직 전사 중|오프라인/ }).waitFor();
       assert.doesNotMatch(await t.status.textContent(), /완료/, `${width} transcribe ${mode}: never complete`);
       assert.equal(await t.section.locator("[data-recording-transcript]").textContent(), "", "no transcript shown that was not received");
