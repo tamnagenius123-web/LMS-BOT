@@ -1,5 +1,6 @@
 import { expiredBlock, isSessionExpired } from "./live/session-expired.js";
 import { z } from "zod";
+import { COURSE_LABEL_STYLE, COURSE_SELECT_STYLE, nameChosenCourse } from "./course-select.js";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { StudentLecture, StudentLectureNoticeComparison, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
 import { LECTURE_STEPS, type LectureStep } from "../../../packages/contracts/src/lecture-pipeline.js";
@@ -83,7 +84,8 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
   panel.setAttribute("aria-label", "저장된 강의 자료");
   panel.style.minWidth = "0"; panel.style.overflowWrap = "anywhere"; panel.style.marginTop = "1.5rem";
   const select = el("select"), label = el("label", "과목 ");
-  select.style.maxWidth = "100%"; label.append(select);
+  label.style.cssText = COURSE_LABEL_STYLE; select.style.cssText = COURSE_SELECT_STYLE; label.append(select);
+  const nameCourse = () => nameChosenCourse(select);
   const query = el("button", "강의 조회"); query.type = "button";
   const controls = el("div"); controls.style.display = "flex"; controls.style.flexWrap = "wrap"; controls.style.gap = ".5rem";
   controls.append(label, query);
@@ -100,7 +102,7 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
   }
   function clear() {
     clearContent(); courses = []; signature = ""; cursors = [];
-    select.replaceChildren(); select.value = ""; query.disabled = true; panel.hidden = true;
+    select.replaceChildren(); select.value = ""; nameCourse(); query.disabled = true; panel.hidden = true;
   }
   function setCourses(rows: readonly { id: string; name: string }[], selectedCourseId?: string) {
     if (disposed || doc.hidden) return;
@@ -112,7 +114,7 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
     const placeholder = el("option", "과목 선택"); placeholder.value = "";
     select.replaceChildren(placeholder);
     for (const row of rows) { const option = el("option", row.name); option.value = row.id; select.append(option); }
-    select.value = selected; query.disabled = !selected; panel.hidden = !rows.length;
+    select.value = selected; nameCourse(); query.disabled = !selected; panel.hidden = !rows.length;
   }
   async function load() {
     const courseId = select.value;
@@ -258,7 +260,7 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
       if (current()) { content.replaceChildren(); status.textContent = "강의 자료를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."; previous(); retry(); }
     } finally { if (current()) query.disabled = false; }
   }
-  select.addEventListener("change", () => { clearContent(); cursors = []; });
+  select.addEventListener("change", () => { nameCourse(); clearContent(); cursors = []; });
   query.addEventListener("click", () => { if (!query.disabled) { cursors = []; void load(); } });
   doc.addEventListener(LECTURES_INVALIDATED_EVENT, clear, { signal: events.signal });
   doc.addEventListener("visibilitychange", () => { if (doc.hidden) clear(); }, { signal: events.signal });
