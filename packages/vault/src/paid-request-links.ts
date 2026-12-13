@@ -28,7 +28,8 @@ export function linkPaidRequests(sql: SqlPort, owner: string, requestId: string,
     SELECT tenant, reservation, ? FROM paid_receipts WHERE tenant=? AND rowid>? ORDER BY rowid`, requestId, owner, since);
 }
 
-const micro = (usd: number) => Math.round(usd * 1e6);
+// Receipts carry sub-micro amounts (e.g. 0.0057041); keep them, only removing float noise from the sum.
+const exact = (usd: number) => Math.round(usd * 1e9) / 1e9;
 
 export function paidRequestStates(sql: SqlPort, owner: string, requestIds: readonly string[]): PaidRequestState[] {
   if (!requestIds.length || !table(sql, "paid_request_links")) return [];
@@ -38,7 +39,7 @@ export function paidRequestStates(sql: SqlPort, owner: string, requestIds: reado
       JOIN paid_receipts r ON r.tenant=l.tenant AND r.reservation=l.reservation WHERE l.tenant=? AND l.request_id=?`, owner, requestId);
     if (!receipts.length) continue;
     const open = receipts.filter(r => r.status === "reserved" || r.status === "unknown");
-    const sum = (rows: typeof receipts, column: string) => micro(rows.reduce((n, r) => n + Number(r[column] ?? 0), 0)) / 1e6;
+    const sum = (rows: typeof receipts, column: string) => exact(rows.reduce((n, r) => n + Number(r[column] ?? 0), 0));
     states.push(open.length ? { requestId, state: "held", usd: sum(open, "bound_usd") }
       : { requestId, state: "settled", usd: sum(receipts, "accounted_usd") });
   }
