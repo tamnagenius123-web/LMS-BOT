@@ -2,7 +2,7 @@ import {
   isMultipartBucket, partBroker, PartRefused, validatePartConfig, type PartBrokerConfig, type R2UploadedPart,
 } from "../../../packages/vault/src/object-parts.js";
 
-// LV03 slice 2: the media Worker's bounded-part write route (/parts/*).
+// LV03: the media Worker's bounded-part route (/parts/*): writes in parts, and (slice 3) stat and ranged reads.
 // It is served only on the service-binding entrypoint (mediaService), never
 // on the public health-only export. The tenant comes from the trusted caller
 // in `x-lms-tenant-id` — the same trust model as the /actions envelope — so
@@ -53,6 +53,13 @@ export async function handlePartRequest(request: Request, env: PartRouteEnv): Pr
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body || !text(body.key)) return reply({ ok: false, code: "bad_request" }, 400);
     if (op === "begin") return reply({ ok: true, ...await port.begin(body.key) });
+    if (op === "stat") return reply({ ok: true, stat: await port.stat(body.key) });
+    if (op === "read") {
+      if (!Number.isSafeInteger(body.offset) || !Number.isSafeInteger(body.length)) return reply({ ok: false, code: "bad_request" }, 400);
+      const bytes = await port.read(body.key, body.offset as number, body.length as number);
+      return bytes ? new Response(new Uint8Array(bytes), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } })
+        : reply({ ok: false, code: "not_found" }, 404);
+    }
     if (!text(body.uploadId, 1024)) return reply({ ok: false, code: "bad_request" }, 400);
     if (op === "abort") { await port.abort(body.key, body.uploadId); return reply({ ok: true }); }
     if (op === "complete" && partsOf(body.parts) && Number.isSafeInteger(body.byteSize))

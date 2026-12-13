@@ -22,10 +22,11 @@ export interface R2MultipartUploadLike {
 }
 export const isMultipartBucket = (bucket: unknown): bucket is R2MultipartBucketLike =>
   typeof bucket === "object" && bucket !== null
-  && ["head", "createMultipartUpload", "resumeMultipartUpload", "delete"]
+  && ["head", "get", "createMultipartUpload", "resumeMultipartUpload", "delete"]
     .every(method => typeof (bucket as Record<string, unknown>)[method] === "function");
 export interface R2MultipartBucketLike {
   head(key: string): Promise<{ size: number } | null>;
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
   createMultipartUpload(key: string): Promise<R2MultipartUploadLike>;
   resumeMultipartUpload(key: string, uploadId: string): R2MultipartUploadLike;
   delete(key: string): Promise<void>;
@@ -44,6 +45,9 @@ export interface PartUploadPort {
   part(key: string, uploadId: string, partNumber: number, body: Uint8Array): Promise<R2UploadedPart>;
   complete(key: string, uploadId: string, parts: readonly R2UploadedPart[], byteSize: number): Promise<{ etag: string }>;
   abort(key: string, uploadId: string): Promise<void>;
+  // Bounded readback (LV03 slice 3): the stored size, and one range of at most one part.
+  stat(key: string): Promise<{ byteSize: number } | null>;
+  read(key: string, offset: number, length: number): Promise<Uint8Array | null>;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -98,6 +102,18 @@ export function partBroker(bucket: R2MultipartBucketLike, config: PartBrokerConf
     async abort(key, uploadId) {
       shaOf(tenantId, key);
       await bucket.resumeMultipartUpload(key, uploadId).abort();
+    },
+    async stat(key) {
+      shaOf(tenantId, key);
+      const head = await bucket.head(key);
+      return head ? { byteSize: head.size } : null;
+    },
+    async read(key, offset, length) {
+      shaOf(tenantId, key);
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0 || length > config.partBytes)
+        throw new PartRefused("invalid", "read range out of bounds");
+      const object = await bucket.get(key, { range: { offset, length } });
+      return object ? new Uint8Array(await object.arrayBuffer()) : null;
     },
   });
 }
