@@ -1950,6 +1950,63 @@ export async function runOnboarding(env) {
   });
   if (want("dock")) for (const o of options) for (const [w, h] of [[641, 800], [700, 800], [768, 800]]) await dockRun(o, w, h);
 
+  // ---------- group firstrun (DP04.28, issue #858's remaining stage items) ----------
+  //   F1 a reload at the gate places 04 once: from the reload's first frame at 04 the stage's scroll goes one way (R8C's
+  //       measure, ±4 px) and, once placed, does not move again (#858: a smooth placement, then a jump the next frame).
+  //   F2 390×844 02 → 03 (the dock's button after a pick): the stage's scroll goes one way while 03 arrives (#858: scroll
+  //       anchoring took it back before 03 placed itself; the end state was right).
+  //   F3 390×844 after a refused answer the gate's chip is in the band or wholly under the top bar, never a sliver at its
+  //       edge (#858: 4 px of the chip under the bar).
+  const firstrunReload = (option, width, height) => journey(`f1-reload-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await frame("gate", { moved: true, arrival: true });
+    await page.addInitScript(() => {
+      const log = window.__r8 = [];
+      const tick = () => { const r = document.querySelector("#lms-onboarding"); if (r?.dataset.step === "gate") log.push(r.scrollTop); if (log.length < 400) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    await loaded(c); await sleep(2500);
+    const log = await page.evaluate(() => window.__r8 ?? []);
+    const back = r8Back(log), tail = log.slice(-Math.min(40, log.length)), still = tail.length ? Math.max(...tail) - Math.min(...tail) : 0;
+    c.judge("F1", log.length > 5 && back <= R8_SLACK && still <= 1, `reloaded at the gate: back ${back}px, last ${tail.length} frames moved ${Math.round(still)}px: ${r8Fmt(log)} [${log.map(Math.round).join(",").slice(0, 240)}]`);
+    await frame("reloaded", { arrival: true });
+  });
+  const firstrun0203 = (option, width, height) => journey(`f2-0203-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await c.click(c.dock()); await frame("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+    await page.evaluate(r8Sample, false);
+    await c.click(c.dock());
+    await sleep(2500);
+    const log = await r8Stop(page), back = r8Back(log);
+    c.judge("F2", log.length > 5 && back <= R8_SLACK, `02 → 03: back ${back}px: ${r8Fmt(log)} [${log.map(Math.round).join(",").slice(0, 240)}]`);
+    await frame("03");
+  });
+  const firstrunRefused = (option, width, height) => journey(`f3-refused-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, g, frame } = c;
+    g.onConnect = () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await sleep(2600);
+    const p = await page.evaluate(r5Probe);
+    c.judge("F3", !r8Sliver(p.head, p.band), `refused: chip ${r5Fmt(p.head)} · ${r5Where(p)}`);
+    await frame("answered", { arrival: true });
+  });
+  if (want("firstrun")) for (const o of options) {
+    await firstrunReload(o, 1440, 900); await firstrunReload(o, 390, 844);
+    await firstrun0203(o, 390, 844);
+    await firstrunRefused(o, 390, 844);
+  }
+
   // ---------- group dup (DP04.7, issue #858: one heading, said once) ----------
   //   DUP1 in every state a gate holds (the stage's gate after each answer: refused, unverified, needs-user; the standalone
   //       sheet for a stored unverified or needs-user connection and an unreadable one), the gate's h2 and the borrowed
