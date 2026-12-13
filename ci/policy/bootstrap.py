@@ -10,9 +10,11 @@ transition-aware so both ledger eras validate:
     generated index, in the row files it indexes) must still be present
     at the head. Editing or deleting a recorded row fails here, however
     it is disguised;
-  * a changed decisions.tsv is valid only as a legacy append (the base
-    text is a prefix, new rows are well-formed) or as exactly the
-    generated index of the head's row files;
+  * a decisions.tsv changed by the PR's own diff is valid only as a
+    legacy append (the base text is a prefix, new rows are well-formed)
+    or as exactly the generated index of the head's row files. A PR that
+    does not touch it is not judged by it: PRs add row files only, and
+    the decisions-index workflow regenerates the index on main;
   * once the index is in generated form, a newly added row file must use
     the YYYYMMDD-HHMM-NNN-slug.tsv naming scheme;
   * a code change must record at least one new decision row.
@@ -260,7 +262,10 @@ def check(body, paths, before, after, base_row_files=None, head_row_files=None,
     if lost:
         errors.append("decision history lost: %d recorded row(s) missing at head"
                       % sum(lost.values()))
-    if before != after:
+    # Judge decisions.tsv only when the PR's own diff touches it. A PR that
+    # adds row files only keeps its merge base's index, which may differ
+    # from base's after main regenerated it — that is main's, not the PR's.
+    if "decisions.tsv" in paths:
         legacy = appended_rows(before, after) is not None
         generated = after == generate_index(head_rows)
         if not legacy and not generated:
@@ -309,9 +314,13 @@ def main():
     before = after = ""
     base_row_files = head_row_files = {}
     if any(map(code_path, paths)) or any(path == "decisions.tsv" or path.startswith("decisions/") for _, path in entries):
-        before = git("show", base + ":decisions.tsv").decode()
+        # Judge the ledger against the merge base, the same commit the path
+        # diff above uses. Rows main gained after the PR forked are not at
+        # head yet, but the merge keeps them; only rows the merge base had
+        # can be lost by this PR.
+        before = git("show", ancestor + ":decisions.tsv").decode()
         after = git("show", head + ":decisions.tsv").decode()
-        base_row_files = row_files_at(base)
+        base_row_files = row_files_at(ancestor)
         head_row_files = row_files_at(head)
     head_board = head_versions = None
     if BOARD_PATH in paths:

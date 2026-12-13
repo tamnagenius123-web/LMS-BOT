@@ -48,3 +48,34 @@
 @media (max-width: 1100px) { .cgrid { grid-template-columns: repeat(2, 1fr); } .hub { grid-template-columns: 1fr; } .segs-row { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 760px) { .cgrid { grid-template-columns: 1fr; } }
 .ccard .mpl { font-size: 12px; }
+
+/* ---- DP04.1 live course page (#courses/<id>) ---- */
+.course-page .back { display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; font-weight: 600; }
+.cp-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 10px; margin-top: 8px; }
+.cp-head > .tag { grid-column: 2; justify-self: start; }
+.cp-head .sw { width: 14px; height: 14px; border-radius: 3px; background: var(--c); box-shadow: var(--bevel); }
+.cp-head h2 { margin: 0; overflow-wrap: anywhere; }
+.cp-head h2:focus { outline: none; }
+.cp-head h2:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.cp-where { margin: 6px 0 0; line-height: 1.6; }
+.cp-state { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; position: relative;
+  padding: 14px 18px 14px 22px; border-radius: var(--r-lg); background: var(--pane); border: 1px solid var(--line); box-shadow: var(--bevel); overflow: hidden; }
+.cp-state::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--line-strong); }
+.cp-state.tone-ok::before { background: var(--ok); }
+.cp-state.tone-need::before { background: var(--need); }
+.cp-state.tone-fail::before { background: var(--fail); }
+.cp-state h3 { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.4; }
+.cp-state p { margin: 4px 0 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); }
+.cp-grid { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cp-tile { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--r-md); background: var(--pane); border: 1px solid var(--line);
+  box-shadow: var(--bevel); color: inherit; text-decoration: none; min-width: 0; transition: border-color var(--m-micro) linear; }
+.cp-tile:hover { border-color: var(--line-strong); }
+.cp-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cp-tile b { font-size: 16px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.cp-tile .t-cap { line-height: 1.5; overflow-wrap: anywhere; }
+.ccard .kv span { overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 760px) {
+  .cp-grid { grid-template-columns: 1fr; }
+  .cp-state { grid-template-columns: 1fr; }
+  .cp-state .btn { justify-self: start; }
+}

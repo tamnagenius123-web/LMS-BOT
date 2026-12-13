@@ -18,6 +18,9 @@ const courseName = "합성 자료 읽기", courseKey = courseKeyOf(term, courseC
 const title = "기말 자료 배부 안내", ending = "마지막 확인 문장입니다. 장소는 목요일에 안내합니다.";
 const body = "첫 문단입니다.\n\n" + "원문 확인용 중간 문장입니다. ".repeat(100) + "\n" + ending;
 const fixture = studentCollectionFixture(), originalFetch = globalThis.fetch;
+// This scenario serves /api/student/calendar from its own synthetic events, so it runs without the fixture's
+// real digest binding (otherwise a collection also commits real calendar evidence the scenario does not expect).
+fixture.env.DIGEST = undefined;
 let outbound = 0;
 globalThis.fetch = async () => { outbound++; throw new Error("external network forbidden"); };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
@@ -183,6 +186,9 @@ try {
     await box.locator("mark").waitFor();
     assert.match(await pin.innerText(), /후보 · 확인 전.*D-1/);
     assert.equal(await box.locator("mark").textContent(), "2026년 12월 3일 자정");
+    // DP04.5 class hooks: an option styles the candidate by class, never by overriding inline styles.
+    assert.deepEqual(await box.evaluate(node => [node.className, node.querySelector("button")?.className,
+      node.querySelector("mark")?.parentElement?.className]), ["lms-cd-item", "lms-cd-open", "lms-cd-excerpt"]);
   }
   assert.ok(dateOriginal?.dates.length);
   const candidate = dateOriginal.dates[0], source = { artifactId: dateOriginal.artifactId, revisionId: dateOriginal.revisionId };
@@ -198,6 +204,8 @@ try {
     await page.goto(origin + "/?onboarding=0&ui=" + theme + "#calendar");
     const pin = page.locator('lms-applied-calendar[day="3"]:visible button').filter({ hasText: "확정" }).first();
     await pin.click();
+    assert.deepEqual(await pin.evaluate(node => [node.className, node.parentElement?.className, node.parentElement?.dataset.status]),
+      ["lms-ac-open", "lms-ac-event", "confirmed"]);
     await pin.locator("..").locator("mark").waitFor();
     assert.equal(await pin.locator("..").locator("mark").textContent(), candidate.text);
     assert.equal(await page.locator('lms-course-dates[day="3"]:visible button').filter({ hasText: dateOriginal.title }).count(), 0);

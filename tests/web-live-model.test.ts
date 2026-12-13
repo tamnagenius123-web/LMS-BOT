@@ -407,12 +407,13 @@ const FAULT_TEXT = { source_unavailable: "학교 자료에 접근하지 못했�
 
 /** The live model and the embedded account panel (student-connect describeConnection) say the same thing on one screen. */
 function assertAgrees(vm: ViewModel, v: StudentConnectionView, label: string) {
-  const p = describeConnection(v);
+  // The panel names courses by the timetable (DP04.5); the live model's courses are that timetable.
+  const p = describeConnection(v, "session", key => vm.courses.find(c => c.id === key)?.name);
   assert.ok(vm.run.summary.startsWith(p.headline.replace(/\.$/, "")), `${label}: run summary «${vm.run.summary}» starts with the panel's «${p.headline}»`);
   for (const c of vm.courses) {
-    const line = p.lines.find(l => l.startsWith(`${c.id}: `));
+    const line = p.lines.find(l => l.startsWith(`${c.name}: `));
     if (!line) { assert.equal(c.statusWord, "결과 모름", `${label}: ${c.name} is not in the round`); continue; }
-    assert.ok(line.startsWith(`${c.id}: ${c.statusWord}`), `${label}: ${c.name} «${c.statusWord}» vs panel «${line}»`);
+    assert.ok(line.startsWith(`${c.name}: ${c.statusWord}`), `${label}: ${c.name} «${c.statusWord}» vs panel «${line}»`);
     const fault = /— (.+)$/.exec(line)?.[1];
     if (fault) assert.ok(c.caption.includes(fault.replace(/\.$/, "").split(". ")[0]!), `${label}: ${c.name} caption carries the fault`);
   }
@@ -761,7 +762,8 @@ test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away
   assert.match(vm.availability.inbox.reason, /확인하고 있어요/);
   assert.equal(vm.inboxRead?.count, null, "an available reader does not invent a completed read");
   assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
-  assert.match(vm.availability.deadlines.reason, /아직 연결 전/);
+  // DP04.5: still unavailable (no confirmed-deadline source), but the reason no longer calls the candidate reader 연결 전.
+  assert.match(vm.availability.deadlines.reason, /날짜 후보를 찾아요/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });
 

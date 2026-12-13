@@ -107,6 +107,13 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-switcher__row[hidden] { display: none; }
 .lms-switcher__row select { padding: 4px 8px; border: 1px solid var(--lms-line); border-radius: 8px; background: var(--lms-field); color: inherit; font: inherit; }
 .lms-switcher__note { margin: 6px 0 0; color: var(--lms-soft); font-size: 12px; font-weight: 500; }
+/* DP04.5: live on a phone, the closed chip is only its option letter, so it no longer covers content. Its other words
+   stay in the button, visually hidden (the accessible name is still '옵션 C · 크롬'); opening it shows the full panel. */
+@media (max-width: 560px) {
+  .lms-switcher--live:not(.is-open) .lms-switcher__toggle { justify-content: center; width: 36px; padding: 0; }
+  .lms-switcher--live:not(.is-open) :is(.lms-switcher__kicker, .lms-switcher__name) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* An ink ring in both themes: a lime ring alone disappears on the white dialog (owner decision 6: lime is a fill under ink). */
 .lms-switcher :focus-visible, .lms-dialog :focus-visible { outline: 2px solid var(--lms-fg); outline-offset: 2px; }
 

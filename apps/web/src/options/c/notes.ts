@@ -4,9 +4,12 @@
 // chips → 수락 ↵ / 거절 Esc through core proposals, one undo per turn), the 복습 note with read checks and the
 // hold-to-confirm (M9) bound to the draft hash, and the student's own materials as reading pages.
 // Every edit is a ctx.actions.notes / study / materials / agent call.
+import { mountRatings } from "./rating.js";
+import { openAlignmentReview } from "./alignment-review.js";
 import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
+import { HOLD_HINT, noteAgentHtml } from "./live-state.js";
 import { $, $$, anim, closest, done, E, esc, flip, h, I, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
 
 const SLASH: [BlockType, string, string][] = [["p", "텍스트", "T"], ["h2", "제목 2", "H2"], ["h3", "제목 3", "H3"], ["todo", "할 일", "☐"], ["toggle", "토글", "▸"], ["callout", "콜아웃", "!"], ["quote", "인용", "❝"], ["divider", "구분선", "—"], ["ai", "AI 블록 · 에이전트에게", "AI"]];
@@ -123,7 +126,7 @@ export function initNotes(app: AppC): ViewMod {
       out.push(`<div class="blk p" data-b="u${i}-p"><div class="ed ro">${esc(u.body)}</div>${s.confirmed ? "" : '<span class="prov" title="파생 · 에이전트 초안"><span class="orb orb-mini"></span></span>'}</div>`);
       if (i === 0) out.push(`<div class="blk math" data-b="u0-m"><div class="mx" role="math" aria-label="엡실론 = 수요량 변화율 나누기 가격 변화율"><i>ε</i><span class="op">=</span><span class="frac"><span>Δ<i>Q</i> / <i>Q</i></span><span>Δ<i>P</i> / <i>P</i></span></span><span class="op">,</span><span class="t-mono mx-r">|ε| &gt; 1 → 탄력적</span></div><div class="mx-cap">${esc(u.locator)}</div></div>`);
       if (u.quote) out.push(`<div class="blk seg" data-b="u${i}-s" data-src-of="${esc(u.quote.sourceId)}">${segHTML(u.quote.text, vm.sources[u.quote.sourceId], "", u.quote.timecode)}</div>`);
-      else out.push(`<div class="blk book" data-b="u${i}-b"><div class="bk"><span class="pg">${esc(/p\.\d+/.exec(u.locator)?.[0] ?? "교재")}</span><div><b class="bk-t">교재 위치 · 오프라인 매핑</b><div class="bk-x">${esc(u.locator)}</div></div></div></div>`);
+      else out.push(`<div class="blk book" data-b="u${i}-b"><div class="bk"><span class="pg">${esc(/p\.\d+/.exec(u.locator)?.[0] ?? "교재")}</span><div><b class="bk-t">교재 위치 · 오프라인 매핑</b><div class="bk-x">${esc(u.locator)}</div><div class="mk"><button type="button" class="tag line" data-align-review>매핑 검토</button></div></div></div></div>`);
       const read = s.read.includes(i);
       out.push(`<div class="blk read" data-b="u${i}-r"><div class="readchk ${read ? "done" : ""}" role="checkbox" aria-checked="${read}" tabindex="0" data-read="${i}"><span class="cbox"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.5 9.5 3.5"/></svg></span>읽음 확인 · ${i + 1}. ${esc(u.title)}<span class="t-cap muted rc-note">진도는 읽음 확인으로만 세요</span></div></div>`);
     });
@@ -180,8 +183,8 @@ export function initNotes(app: AppC): ViewMod {
     } else if (p) {
       title = p.title; icon = p.icon; big = "W" + p.week;
       const pend = p.blocks.some(b => b.pending);
-      props = `<span class="pk">과목 <b>${esc(p.course.name)}</b></span><span class="pk">주차 <b class="num">${p.week}</b></span><span class="pk">종류 <b>${esc(p.kind)}</b></span>${pend ? '<span class="state">에이전트 제안 대기</span>' : ""}${p.sourceCount ? `<button class="pk btn-link" type="button" data-ev>근거 <b class="num">${p.sourceCount}</b></button>` : ""}<span class="saved t-mono ks" id="c-n-saved">저장됨 · ${esc(p.savedAt)} · 버전 ${p.version}</span>`;
-      // live: no agent is connected yet, so no AI block to ask (the student's own blocks only)
+      props = `<span class="pk">과목 <b>${esc(p.course.name)}</b></span><span class="pk">주차 <b class="num">${p.week}</b></span><span class="pk">종류 <b>${esc(p.kind)}</b></span>${pend ? '<span class="state">에이전트 제안 대기</span>' : ""}${p.sourceCount ? `<button class="pk btn-link" type="button" data-ev>근거 <b class="num">${p.sourceCount}</b></button>` : ""}<span class="saved t-mono ks" id="c-n-saved">저장됨 · ${esc(p.savedAt)} · 버전 ${p.version}</span>${vm.source === "live" ? noteAgentHtml(vm) : ""}`;
+      // live: no AI block in the page; the real note-summary proposal is linked from the props row (live-state.ts)
       body = p.blocks.map(blockHTML).join("") + (pend || ask || vm.source === "live" ? "" : askHTML());
       if (ask) body = p.blocks.map(b => b.id === ask?.replaceId ? askHTML() : blockHTML(b) + (b.id === ask?.afterId && !ask.replaceId ? askHTML() : "")).join("");
     } else if (vm.source === "live") {
@@ -202,11 +205,23 @@ export function initNotes(app: AppC): ViewMod {
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
         </article></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
-    if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { dirty = false; return; }
+    if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); mountRatings(must("#c-npage")); dirty = false; return; }
     const hold = $("#c-hold"); if (hold) bindHold(hold);
     startStreams();
     if (ask) life.timeout(() => $<HTMLInputElement>("#c-ai-in")?.focus(), 30);
     dirty = false;
+  }
+  /** Core's study drafts confirm on a 900ms hold: each hold key gets its spoken and shown hint and a visible fill
+   *  while held (pointer or Space/Enter), so the long press is discoverable and keyboard-operable. */
+  function holdKeys(host: HTMLElement) {
+    $$<HTMLButtonElement>(".lms-study-drafts button", host).filter(b => b.textContent === "길게 눌러 확정").forEach((b, i) => {
+      const hint = h("p", { class: "c-hold-hint", id: `c-hold-hint-${i}` }, HOLD_HINT);
+      b.dataset.cHold = ""; b.setAttribute("aria-describedby", hint.id); b.after(hint);
+      const on = () => b.classList.add("holding"), off = () => b.classList.remove("holding");
+      b.addEventListener("pointerdown", e => { if (e.button === 0) on(); });
+      b.addEventListener("keydown", e => { if (!e.repeat && (e.key === " " || e.key === "Enter")) on(); });
+      for (const n of ["pointerup", "pointercancel", "pointerleave", "blur", "keyup"]) b.addEventListener(n, off);
+    });
   }
   /** One honest empty-state block in c's callout style (title, what is missing, optional actions). */
   function emptyBlock(head: string, why: string, acts: string): string {
@@ -324,13 +339,15 @@ export function initNotes(app: AppC): ViewMod {
   }
 
   // ---------- slash menu ----------
+  /** Live has no in-page AI block (its proposal lives in 설정 · 강의 노트), so the slash menu does not offer one. */
+  const slashKinds = () => app.live() ? SLASH.filter(([t]) => t !== "ai") : SLASH;
   function openSlash(edEl: HTMLElement, blockId: string) {
     closeSlash();
     const host = $("#c-npage"); if (!host) return;
     const r = edEl.getBoundingClientRect(), hr = host.getBoundingClientRect();
     const menu = h("div", { class: "slash pane", role: "listbox", "aria-label": "블록 종류" });
     menu.style.left = r.left - hr.left + "px"; menu.style.top = r.bottom - hr.top + 6 + "px";
-    host.append(menu); slash = { blockId, menu, i: 0, list: SLASH };
+    host.append(menu); slash = { blockId, menu, i: 0, list: slashKinds() };
     drawSlash();
     anim(menu, [{ opacity: 0, transform: "translateY(-4px) scale(.98)" }, { opacity: 1, transform: "none" }], { dur: 150, ease: E.sheet });
   }
@@ -365,7 +382,7 @@ export function initNotes(app: AppC): ViewMod {
     const text = t.textContent ?? "";
     if (slash && slash.blockId === bk.id) {
       if (!text.includes("/")) closeSlash();
-      else { const q = text.replace(/^.*\//, "").trim(); slash.list = SLASH.filter(x => !q || x[1].includes(q) || x[0].includes(q)); slash.i = 0; drawSlash(); }
+      else { const q = text.replace(/^.*\//, "").trim(); slash.list = slashKinds().filter(x => !q || x[1].includes(q) || x[0].includes(q)); slash.i = 0; drawSlash(); }
     }
     schedule(bk.id, () => apply({ op: "update", noteId: p.id, blockId: bk.id, patch: { text } }));
   });
@@ -417,6 +434,9 @@ export function initNotes(app: AppC): ViewMod {
   sec.addEventListener("click", e => {
     const p = page(), vm = m();
     if (closest(e, "[data-cmdk]")) { app.overlays.cmdk.open({ from: closest(e, "[data-cmdk]") }); return; }
+    // U48: span-by-span review of the offline mapping (read only).
+    const review = closest(e, "[data-align-review]");
+    if (review) { openAlignmentReview(review, { courseName: key => vm.courses.find(c => c.id === key)?.name ?? null }); return; }
     const fold = closest(e, "[data-fold]");
     if (fold) { const s = fold.nextElementSibling as HTMLElement | null, o = fold.getAttribute("aria-expanded") === "true"; fold.setAttribute("aria-expanded", String(!o)); if (s) { s.hidden = o; if (!o) anim(s, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 }); } return; }
     const jump = closest(e, "[data-jump], [data-jump-b]");

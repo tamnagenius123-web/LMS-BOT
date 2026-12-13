@@ -9,6 +9,7 @@ import type { MaterialAnalysis, MaterialInput } from "../material.js";
 import type { ConnectionHandle, ConnectionSubmission, StudentConnectionView } from "../student-connect.js";
 import type { StudentCourse, StudentOverview } from "../student-live.js";
 import type { InboxReadView, StudentInboxRead, StudentInboxRef } from "../student-inbox.js";
+import type { NoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 export type {
@@ -184,7 +185,10 @@ export interface DemoFixtures {
   subWorkers: SubWorkerFixture[];
   tools: ToolFixture[];
   activity: ActivityFixture[];
-  usage: { spent: string; limit: string; fraction: number; parts: { label: string; amount: string; fraction: number }[] };
+  /** held / heldFraction (DP04.5, #922): today's reserved (not yet settled) amount and its share of the cap; absent when
+   *  there is no metered reading (never a made-up US$0). */
+  usage: { spent: string; limit: string; fraction: number; parts: { label: string; amount: string; fraction: number }[];
+    held?: string; heldFraction?: number };
   board: BoardDoc;
   notes: NoteDoc[];
   noteTree: { courseId: string; open: boolean; noteIds: string[] }[];
@@ -293,7 +297,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
 }
 export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
-  classification?: null;
+  classification?: NoticeClassification | null;
   lectureComparison?: StudentLectureNoticeRow;
 }
 export interface NeedView extends NeedFixture { rank: number; wait: string | null }
@@ -421,7 +425,10 @@ export interface LiveSnapshot {
   studyDrafts?: DraftPage;
   usage?: import("../live/usage.js").UsageRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
-  proposalProgress?: import("../live/proposal-progress.js").ProposalProgress;
+  /** "unavailable": the proposal record was requested and could not be read (DP04.5); absent: not read (yet). */
+  proposalProgress?: import("../live/proposal-progress.js").ProposalProgress | "unavailable";
+  /** DP04.5: the browser is offline; every stored read above is kept (live/source.ts). */
+  offline?: true;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
@@ -467,7 +474,10 @@ export interface ViewModel {
   classes: ClassView[];
   deadlines: DeadlineView[];
   todos: TodoView[];
-  plan: { days: string[]; dows: string[]; todayIndex: number; range: string; rows: PlanRowView[]; agentCount: number };
+  /** agentRead (DP04.5, DP04.3 #945): whether agentCount comes from a read proposal record — "unread" (not read yet, or
+   *  not readable before a verified account) and "failed" both mean agentCount 0 is not a measured zero. */
+  plan: { days: string[]; dows: string[]; todayIndex: number; range: string; rows: PlanRowView[]; agentCount: number;
+    agentRead: "read" | "unread" | "failed" };
   week: { label: string; days: { dow: string; date: number; today: boolean }[]; events: WeekEventView[]; allDay: AllDayFixture[] };
   candidates: CandidateView[];
   fleet: { subWorkers: SubWorkerFixture[] };
@@ -495,7 +505,7 @@ export interface ViewModel {
 export type Scope =
   | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review" | "onboarding";
 export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
-export type SourceRef = { sourceId: string; span?: Span } | { materialId: string; start?: number; end?: number };
+export type SourceRef = { sourceId: string; span?: Span; inboxEvidence?: string } | { materialId: string; start?: number; end?: number };
 
 export interface Actions {
   inbox: {

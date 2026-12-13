@@ -14,6 +14,7 @@ import { VaultStore } from "../packages/vault/src/vault-store.ts";
 import { persistentFixtureBucket } from "./student-overview-fixture.ts";
 import { verifyCourseNotes } from "./course-notes-browser.mjs";
 import { seedNotebookOriginal } from "./student-notebook-fixture.ts";
+import { hashValue } from "../packages/core/src/collection.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
@@ -115,7 +116,8 @@ try {
     removeOwnerCourse: () => members.delete(owner.userId), restoreOwnerCourse: () => members.add(owner.userId) });
   const summary = page.getByText("노트북 자료 선택", { exact: true });
   const name = page.getByLabel("노트북 ID", { exact: true });
-  const originalBox = page.getByRole("checkbox", { name: /합성 원본/ });
+  // Pinned to the seeded revision: the MY07.2 steps below commit a newer revision of the same original.
+  const originalBox = page.getByRole("checkbox", { name: new RegExp("합성 원본.* · " + original.revisionId.slice(0, 12) + "$") });
   const keepBox = page.getByRole("checkbox", { name: /남은 자료/ });
   const open = async (notebookId = id) => {
     await summary.click();
@@ -201,6 +203,46 @@ try {
   await page.reload(); await open(); await searchPanel.waitFor();
   await discover(); await reopen();
   await savedPanel.getByText(answer, { exact: false }).waitFor();
+
+  // MY07.2 acceptance: a saved citation opens its original and lands on the exact cited UTF-16 span.
+  const detailPanel = searchPanel.getByRole("region", { name: "선택한 자료 원문" });
+  const landsOnSpan = async () => {
+    await savedPanel.getByRole("button", { name: "인용 원문 열기", exact: true }).click();
+    await detailPanel.getByText("인용한 부분을 표시했어요.", { exact: true }).waitFor();
+    const mark = detailPanel.locator("mark");
+    assert.equal(await mark.count(), 1);
+    assert.equal(await mark.textContent(), originalQuote);
+    assert.ok(originalQuote.includes(answer));
+    assert.equal(await mark.evaluate(node => node === document.activeElement), true, "focus lands on the cited span");
+    const body = await mark.evaluate(node => node.parentElement.textContent);
+    const cited = actions.filter(a => a.action === "save-note")[0].citations[0].anchor;
+    assert.equal(body.slice(cited.start, cited.end), originalQuote, "the marked span is the saved anchor, not a text search");
+    assert.equal(await mark.evaluate(node => node.previousSibling?.textContent.length ?? 0), cited.start);
+    await detailPanel.getByRole("button", { name: "원문 닫기", exact: true }).click();
+  };
+  await landsOnSpan();
+
+  // The original changes upstream: a newer revision is committed and observed. The saved note keeps the
+  // quote of the pinned revision (derived, never rewritten), the stale marker stays visible, and the citation
+  // still lands on the span of the version it was saved from.
+  const pinned = await vault.readRevision({ tenantId: owner.tenantId, artifactId: original.artifactId, revisionId: original.revisionId });
+  const changed = structuredClone(pinned);
+  changed.revisionId = await hashValue("retired(1)-changed");
+  changed.contentHash = "fixture-retired(1)-changed";
+  changed.data.body = "변경 공지: 기말고사 일정은 금요일로 다시 변경되었습니다.";
+  await vault.putArtifact(changed); await vault.commitHead(changed, original.revisionId);
+  await grants.observe(owner, changed, async () => true);
+  await page.reload(); await open(); await searchPanel.waitFor();
+  await discover(); await reopen();
+  await savedPanel.getByText("더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다.", { exact: true }).waitFor();
+  assert.equal(await savedPanel.locator("blockquote").textContent(), originalQuote);
+  const staleRead = await page.evaluate(async ([notebookId, noteId]) => (await fetch("/api/student/notebooks", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "read-note", requestId: crypto.randomUUID(), notebookId, noteId }) })).json(), [id, originalNoteId]);
+  assert.equal(staleRead.note.provenance.state, "derived", "a saved note is a derived artifact, not a confirmed claim");
+  assert.equal(staleRead.note.citations[0].stale, true);
+  assert.equal(staleRead.note.citations[0].quote, originalQuote);
+  await landsOnSpan();
   await query.fill("기말고사");
   const beforeOptIn = actions.length;
   await meaning.check();

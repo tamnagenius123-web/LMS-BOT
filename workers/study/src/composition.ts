@@ -7,6 +7,7 @@ import { domainD1Progress } from "../../../packages/vault/src/domain-d1.js";
 import { PageProgressStore } from "../../../packages/vault/src/progress.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { StudyPageBuildStore, buildStudyPageAction } from "./build-page.js";
+import { OfflineMappingStore, offlineMappingAction } from "./offline-mapping.js";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "./round-evidence.js";
 import {
@@ -34,6 +35,7 @@ export function composeStudyActions(
   const release = env.RELEASE ?? "local";
   const vault = new VaultStore(env.OBJECTS);
   const registrations: ActionRegistration<unknown, unknown>[] = [];
+  registrations.push(offlineMappingAction(new OfflineMappingStore({ objects: env.OBJECTS, vault, now, release })));
   const progress = env.SQL ? new PageProgressStore(env.SQL) : env.DOMAIN_DB && domainD1Progress(env.DOMAIN_DB);
   if (progress) {
     const publish = new StudyPublishStore({ vault, progress, now, release });
@@ -59,7 +61,11 @@ export function composeStudyActions(
     registrations.push({ ...action, async execute(input: Parameters<typeof action.execute>[0]) {
       const result = await action.execute(input);
       // The background dispatcher needs the published pin. Keep the student's generated text out of its durable audit.
-      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft } : result;
+      // TF01: the cost summary carries no student text and no provider account ids; the route is not
+      // known here, so it is null and labelled as not attached.
+      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft,
+        cost: { route: null, routeNote: "not attached", model: result.detail.generation.model || null,
+          accountedUSD: result.detail.generation.accountedUSD } } : result;
     } });
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;

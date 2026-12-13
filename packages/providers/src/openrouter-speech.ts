@@ -23,6 +23,11 @@ export const MAI_TRANSCRIBE_PRICING = {
 const LIST_USD_PER_SECOND = MAI_TRANSCRIBE_PRICING.usdPer1000Minutes / 1000 / 60;
 export const MAI_TRANSCRIBE_UPPER_USD_PER_SECOND = LIST_USD_PER_SECOND * 1.1;
 
+export function maiSpeechDurationFundable(seconds: number): boolean {
+  return Number.isFinite(seconds) && seconds > 0 &&
+    Math.ceil(seconds) * LIST_USD_PER_SECOND <= seconds * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND;
+}
+
 export const MAI_TRANSCRIBE_PROFILE: SpeechProfile = {
   id: "openrouter-mai-transcribe-2", provider: "openrouter", model: MAI_TRANSCRIBE_MODEL,
   evaluated: true, diarization: true, wordTimestamps: true, cleanedText: true,
@@ -115,7 +120,7 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     // rate. A short fractional chunk (a recording's tail) can round above
     // its reservation; sending it would pay, lose the transcript and freeze
     // the day, so it is refused before any audio moves.
-    if (Math.ceil(chunk.durationSeconds) * LIST_USD_PER_SECOND > chunk.durationSeconds * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND)
+    if (!maiSpeechDurationFundable(chunk.durationSeconds))
       throw new SpeechNotCharged("invalid_input", "chunk too short for its reserved bound to cover whole-second billing");
     // Nothing has been sent yet, so a failure here is a definite non-charge. The key vault's own error
     // text is not repeated (it is not this module's to log).

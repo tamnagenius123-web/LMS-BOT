@@ -1,8 +1,8 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-12-02T08:23:00.000Z",
-    "boardRevision": 238,
-    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added.",
+    "asOf": "2026-12-13T14:55:00Z",
+    "boardRevision": 248,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity. Revision 242 completes BA04.1, MY07.2, DP04.4, DP04.6, MR06, VX02.2 and SK03.3 at their merge times, each attributed to its claim identity, and appends claim-time heartbeats for BE05, MR03, OR05 and U40. Revision 243: complete events for the twelve units merged in #916-#977, claim heartbeats at PR creation for U47, SK03.4, MR04 and BA04.2, and heartbeats for the MR05, TF02, AR03 and SK03.5 claims. Revision 244: complete events for BE05 and MR05 and a heartbeat for the BA05 claim. Revision 245: complete events for U40, AR03 and RAG-05 and heartbeats for the U48 and RAG-06 claims. Revision 246: complete events for BK11 and BA05. Revision 247: a complete event for VX02 and a heartbeat for the BA06 claim. Revision 248 (2026-12-13T14:53:57Z): LV01-LV09 registered; heartbeats for the LV01, LV03, LV06 and LV07 claims. TF02 complete event (#1024).",
     "events": [
         {
             "kind": "heartbeat",
@@ -295,6 +295,734 @@
             "at": "2026-12-02T08:23:00Z",
             "agentId": "dhkim0066 / media integration / generation 1 / resources: U45 runtime snapshot/date comparison, persisted reconciliation and coordinated student consumers; excludes semantic ranking, paid authority, collector source and deployment; expires 2026-12-03T04:36:21.769Z; base dae21997",
             "unitId": "U45.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr02-complete",
+            "at": "2026-11-29T19:23:44Z",
+            "agentId": "lms-bot-opus-high (claude lane)",
+            "unitId": "MR02"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-rag-04-complete",
+            "at": "2026-11-30T13:38:10Z",
+            "agentId": "dhkim0066 / RAG-04 team / generation 1 / resources: Vectorize lifecycle contracts, vault retrieval adapter, UserKnowledge optional projection composition, regression and student search integration tests; excludes first-collection E2E and deployment; expires 2026-12-01T18:00:00+09:00; base 1439bc8",
+            "unitId": "RAG-04"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-rag-05.1-complete",
+            "at": "2026-11-30T13:33:05Z",
+            "agentId": "dhkim0066 / student course search / generation 1 / core retrieval planner, notebook lexical search, gateway course search and dedicated tests / excludes RAG-04 projection, paid calls and deployment / expires 2026-12-01T18:00:00+09:00 / base 8bab419",
+            "unitId": "RAG-05.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk03-complete",
+            "at": "2026-11-29T19:23:37Z",
+            "agentId": "dots-direct / SK03 parent evidence reconciliation / generation 1 / resources: SK03 parent board record and merged children evidence only; excludes SK03.3–SK03.13, PR #475, renderer or external export execution; expires 2026-12-01T12:00:00+09:00; base a6310d667d87",
+            "unitId": "SK03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ar01-complete",
+            "at": "2026-11-30T02:59:23Z",
+            "agentId": "dots-direct (AR01 static executor inventory)",
+            "unitId": "AR01"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u49.1-complete",
+            "at": "2026-12-02T07:45:47Z",
+            "agentId": "dhkim0066 / generation 1 / #828 collection study pack and build dispatch; excludes school source, paid adapter and deployment; expires 2026-12-03T04:39:01Z; base c3079f0d",
+            "unitId": "U49.1"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-tx01-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "TX01",
+            "fromAgentId": "dots / Codex W2 (TX01 task manifest)",
+            "toAgentId": "claude / TX01 taxonomy completion lane / generation 1 / resources: task-type admission rule and attendance-execute worked example in packages/contracts with tests; excludes the merged T01-T11 descriptors and catalog; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-tx01-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / TX01 taxonomy completion lane / generation 1 / resources: task-type admission rule and attendance-execute worked example in packages/contracts with tests; excludes the merged T01-T11 descriptors and catalog; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "TX01"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-mr06-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "MR06",
+            "fromAgentId": "agent:claude-build",
+            "toAgentId": "claude / MR06 image billing lane / generation 1 / resources: ImageBillingProfile contract, bounded-exposure admission and unpriced image model exclusion with tests; excludes provider calls and IM01 generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-mr06-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / MR06 image billing lane / generation 1 / resources: ImageBillingProfile contract, bounded-exposure admission and unpriced image model exclusion with tests; excludes provider calls and IM01 generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "MR06"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-be03-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "BE03",
+            "fromAgentId": "dots-direct (BE03 served asset revision)",
+            "toAgentId": "claude / BE03 gateway web serving lane / generation 1 / resources: SPA fallback, authenticated routing evidence, route/method matrix in workers/gateway web serving and its tests; excludes deployment and the gateway entry point beyond one routing line; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-be03-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / BE03 gateway web serving lane / generation 1 / resources: SPA fallback, authenticated routing evidence, route/method matrix in workers/gateway web serving and its tests; excludes deployment and the gateway entry point beyond one routing line; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "BE03"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-my07.2-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "MY07.2",
+            "fromAgentId": "dots-direct (MY07.2 notebook chat)",
+            "toAgentId": "claude / MY07.2 notebook acceptance lane / generation 1 / resources: end-to-end acceptance readback of cited answers and saved notes with any gap fixes; excludes paid answer generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-my07.2-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / MY07.2 notebook acceptance lane / generation 1 / resources: end-to-end acceptance readback of cited answers and saved notes with any gap fixes; excludes paid answer generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "MY07.2"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-vx02.2-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "VX02.2",
+            "fromAgentId": "dots / Codex W3 (VX02.2 recording page)",
+            "toAgentId": "claude / VX02.2 landing lane / generation 1 / resources: PR #555 microphone acquisition controller to merge; excludes the VX02 page integration; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-vx02.2-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / VX02.2 landing lane / generation 1 / resources: PR #555 microphone acquisition controller to merge; excludes the VX02 page integration; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "VX02.2"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-ba04.1-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "BA04.1",
+            "fromAgentId": "dots / Codex W1 (runtime request protocol)",
+            "toAgentId": "claude / BA04.1 landing lane / generation 1 / resources: PR #188 runtime HTTP protocol to merge; excludes browser execution beyond the runtime service; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba04.1-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / BA04.1 landing lane / generation 1 / resources: PR #188 runtime HTTP protocol to merge; excludes browser execution beyond the runtime service; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "BA04.1"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-vx02-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "VX02",
+            "fromAgentId": "dhkim0066 / VX02 integration team / generation 2 / resources: recording lifecycle integration and student app mount; excludes VX02.2 recording page and VX02.1 capture; expires 2026-12-03T12:30:00+09:00; base bddeb313",
+            "toAgentId": "claude / VX02 in-site recording lane / generation 1 / resources: microphone path on the student app after #555 and #902: consent, start/stop, PCM16 upload, rolling transcript; excludes duplex voice and paid realtime admission; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-vx02-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / VX02 in-site recording lane / generation 1 / resources: microphone path on the student app after #555 and #902: consent, start/stop, PCM16 upload, rolling transcript; excludes duplex voice and paid realtime admission; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "VX02"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-gw06-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "GW06",
+            "fromAgentId": "dhkim0066 / GW06 integration team / generation 1 / resources: workspace consent, local revocation and late refresh; workspace-connection, workspace-calendar tenant guard and end-to-end tests, excludes GW06.2 page; expires 2026-12-01T12:00:00+09:00; base 297ee61",
+            "toAgentId": "claude / GW06 workspace integration lane / generation 1 / resources: workspace adapters and OAuth routes with synthetic acceptance; excludes live Google use, which needs an owner OAuth app and secrets; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-gw06-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / GW06 workspace integration lane / generation 1 / resources: workspace adapters and OAuth routes with synthetic acceptance; excludes live Google use, which needs an owner OAuth app and secrets; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "GW06"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-gw06.2-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "GW06.2",
+            "fromAgentId": "dots / Codex W3 (GW06.2 workspace proof view)",
+            "toAgentId": "claude / GW06.2 workspace page lane / generation 1 / resources: mounting the workspace proof page in the student app; excludes live Google calls; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-gw06.2-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / GW06.2 workspace page lane / generation 1 / resources: mounting the workspace proof page in the student app; excludes live Google calls; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "GW06.2"
+        },
+        {
+            "kind": "transfer",
+            "eventId": "evt-20261213-my04-reclaim",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "MY04",
+            "fromAgentId": "dhkim0066 (codex lane)",
+            "toAgentId": "claude / MY04 memory surface lane / generation 1 / resources: remaining tuning reset control and its acceptance; excludes RI04 per-user tuning internals; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-my04-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / MY04 memory surface lane / generation 1 / resources: remaining tuning reset control and its acceptance; excludes RI04 per-user tuning internals; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "MY04"
+        },
+        {
+            "kind": "release",
+            "eventId": "evt-20261213-fm04.1-release",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "FM04.1",
+            "agentId": "dhkim0066 via issue #59 (codex lane)"
+        },
+        {
+            "kind": "release",
+            "eventId": "evt-20261213-fm04.2-release",
+            "at": "2026-12-13T12:59:00Z",
+            "unitId": "FM04.2",
+            "agentId": "dhkim0066 via issue #59 (codex lane)"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.1-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.1 / generation 1 / resources: apps/web/src/options/c/today-live.ts, courses.ts, css/today.css, css/more.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.2-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.2 / generation 1 / resources: apps/web/src/options/c/shell.ts, overlays.ts, settings.ts, kit.ts, app.ts, index.ts, css/app.css, css/overlays.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.3-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.3 / generation 1 / resources: apps/web/src/options/c/calendar.ts, css/calendar.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.3"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.4-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.4 / generation 1 / resources: apps/web/src/options/c/board.ts, notes.ts, css/board.css, css/notes.css, style.css, css/live.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.4"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.5-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.5 / generation 1 / resources: apps/web/src/student-connect.ts, live/source.ts, live/boot.ts, live/applied-calendar*.ts, live/course-date-elements.ts, core/live-model.ts, core/switcher.ts; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.5"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04.6-g1",
+            "at": "2026-12-13T12:59:00Z",
+            "agentId": "claude / option C lane DP04.6 / generation 1 / resources: apps/web/scripts/check.mjs and new tests/web-option-c-e2e-chromium.mjs; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.6"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-rag-05-g1",
+            "at": "2026-12-13T13:01:00Z",
+            "agentId": "claude / RAG-05 hybrid retrieval lane / generation 1 / resources: bounded hybrid retrieval in packages/core/src/retrieval: candidate quotas, rank fusion, protected evidence groups, links and retrieval receipts with tests; excludes live Vectorize resources, paid embeddings and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "RAG-05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ar02-g1",
+            "at": "2026-12-13T13:01:00Z",
+            "agentId": "claude / AR02 runtime lanes lane / generation 1 / resources: product-runtime task fan-out/fan-in, bounded lane concurrency and claim leases under the tracker claim vocabulary with tests; excludes the board, tools/orchestration state and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "AR02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-sk03.3-g1",
+            "at": "2026-12-13T13:01:00Z",
+            "agentId": "claude / SK03.3 design contract lane / generation 1 / resources: the explicit versioned SK03 profile (font, per-target and reserved-group serialization profiles) as a hash-pinned contract artifact with tests; excludes the SK03.4 compiler, renderers and external export; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "SK03.3"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-my07-3-g1",
+            "at": "2026-12-13T13:11:00Z",
+            "agentId": "claude / MY07.3 generated cited answer lane / generation 1 / resources: model-generated notebook answers whose every sentence cites a verified passage, budget admission and passage-only fallback, live_provider evidence under a capped owner-approved budget; excludes deployment and uncapped spend; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "MY07.3"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-my04-complete",
+            "at": "2026-12-13T13:12:00Z",
+            "agentId": "claude / MY04 memory surface lane / generation 1 / resources: remaining tuning reset control and its acceptance; excludes RI04 per-user tuning internals; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MY04"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp04-7-g1",
+            "at": "2026-12-13T13:15:00Z",
+            "agentId": "claude / option C lane DP04.7 / generation 1 / resources: apps/web/src/core/onboarding/*, onboarding.css, apps/web/scripts/check-onboarding.mjs, docs/design/ui/v3/ONBOARDING.md; excludes options/c/*, check.mjs, student-connect.ts, live/boot.ts and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "DP04.7"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-bk11-g1",
+            "at": "2026-12-13T13:21:00Z",
+            "agentId": "claude / BK11 SSU gateway production route lane / generation 1 / resources: BAZE settlement and composition binding in packages/providers, the student BAZE key connection routes and payer binding in workers/gateway, live BAZE acceptance under the owner's credit approval; excludes deployment (owner), the option C settings UI, OpenAI and OpenRouter routes, speech routes and the per-user daily ceiling; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "BK11"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u46-g1",
+            "at": "2026-12-13T13:29:00Z",
+            "agentId": "claude / #832 offline mapping lane U46 / generation 1 / resources: material anchor contract in packages/contracts, anchor store in packages/vault, tests; excludes apps/web, workers/gateway routes and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "U46"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-fb02-g1",
+            "at": "2026-12-13T13:31:00Z",
+            "agentId": "claude / FB02 feedback consent lane / generation 1 / resources: feedback consent, retention, opt-out and reset over the FB01 ingestion store (packages/core, packages/vault, workers that read feedback events), tests; excludes apps/web, workers/gateway/src/index.ts and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "FB02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-au01-g1",
+            "at": "2026-12-13T13:31:00Z",
+            "agentId": "claude / AU01 automation proposals lane / generation 1 / resources: automation proposal contract and detector over repeated manual behavior with exact-confirmation admission (packages/contracts, packages/core), tests; excludes scheduling side effects without confirmation, apps/web, workers/gateway/src/index.ts and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "signal": "progress",
+            "unitId": "AU01"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261202-u432-g1",
+            "at": "2026-12-02T07:48:57Z",
+            "agentId": "dhkim0066 / inbox classification / generation 1 / resources: post-collection classification queue, bounded digest dispatch and stored inbox labels for #822; expires 2026-12-03T07:48:57Z; base b784b8dd",
+            "signal": "progress",
+            "unitId": "U43.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u432-complete",
+            "at": "2026-12-13T13:41:56Z",
+            "agentId": "dhkim0066",
+            "unitId": "U43.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-tx01-complete",
+            "at": "2026-12-13T13:49:55Z",
+            "agentId": "claude / TX01 taxonomy completion lane / generation 1 / resources: task-type admission rule and attendance-execute worked example in packages/contracts with tests; excludes the merged T01-T11 descriptors and catalog; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "TX01"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-be03-complete",
+            "at": "2026-12-13T13:46:47Z",
+            "agentId": "claude / BE03 gateway web serving lane / generation 1 / resources: SPA fallback, authenticated routing evidence, route/method matrix in workers/gateway web serving and its tests; excludes deployment and the gateway entry point beyond one routing line; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "BE03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ba041-complete",
+            "at": "2026-12-13T13:56:50Z",
+            "agentId": "claude / BA04.1 landing lane / generation 1 / resources: PR #188 runtime HTTP protocol to merge; excludes browser execution beyond the runtime service; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "BA04.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-my072-complete",
+            "at": "2026-12-13T13:53:43Z",
+            "agentId": "claude / MY07.2 notebook acceptance lane / generation 1 / resources: end-to-end acceptance readback of cited answers and saved notes with any gap fixes; excludes paid answer generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MY07.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp044-complete",
+            "at": "2026-12-13T13:50:38Z",
+            "agentId": "claude / option C lane DP04.4 / generation 1 / resources: apps/web/src/options/c/board.ts, notes.ts, css/board.css, css/notes.css, style.css, css/live.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "DP04.4"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp046-complete",
+            "at": "2026-12-13T13:52:34Z",
+            "agentId": "claude / option C lane DP04.6 / generation 1 / resources: apps/web/scripts/check.mjs and new tests/web-option-c-e2e-chromium.mjs; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "DP04.6"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr06-complete",
+            "at": "2026-12-13T13:55:28Z",
+            "agentId": "claude / MR06 image billing lane / generation 1 / resources: ImageBillingProfile contract, bounded-exposure admission and unpriced image model exclusion with tests; excludes provider calls and IM01 generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MR06"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-vx022-complete",
+            "at": "2026-12-13T13:56:53Z",
+            "agentId": "claude / VX02.2 landing lane / generation 1 / resources: PR #555 microphone acquisition controller to merge; excludes the VX02 page integration; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "VX02.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk033-complete",
+            "at": "2026-12-13T13:59:21Z",
+            "agentId": "claude / SK03.3 design contract lane / generation 1 / resources: the explicit versioned SK03 profile (font, per-target and reserved-group serialization profiles) as a hash-pinned contract artifact with tests; excludes the SK03.4 compiler, renderers and external export; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "SK03.3"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-be05-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / BE05 scenario acceptance lane / generation 1 / resources: scenario A-H acceptance harness under tests/be05-*, tests/fixtures/be05/** and docs/acceptance/BE05.md; excludes apps/web/src/options/**, live school and owner BAZE bindings; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "BE05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-mr03-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / MR03 task capability evidence lane / generation 1 / resources: TaskCapabilityProfile records in the BK10 catalog (packages/contracts) and the eligibility filter in packages/providers/src/model-assignment.ts; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "MR03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-or05-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / OR05 harness contracts lane / generation 1 / resources: component contract interfaces and contract tests under packages/core/src/harness/**, type assertions in Worker files; excludes AR02 lease and lane files; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "OR05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u40-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / #832 offline upload lane U40 / generation 1 / resources: attributed offline recording upload on the #902 recording path (contract, store, route, recording surface); excludes U46 and U47 files and apps/web/src/options/c/**; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "U40"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u46-complete",
+            "at": "2026-12-13T14:01:01Z",
+            "agentId": "claude / #832 offline mapping lane U46 / generation 1 / resources: material anchor contract in packages/contracts, anchor store in packages/vault, tests; excludes apps/web, workers/gateway routes and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "U46"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-my073-complete",
+            "at": "2026-12-13T14:02:51Z",
+            "agentId": "claude / MY07.3 generated cited answer lane / generation 1 / resources: model-generated notebook answers whose every sentence cites a verified passage, budget admission and passage-only fallback, live_provider evidence under a capped owner-approved budget; excludes deployment and uncapped spend; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MY07.3"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ar02-complete",
+            "at": "2026-12-13T14:07:36Z",
+            "agentId": "claude / AR02 runtime lanes lane / generation 1 / resources: product-runtime task fan-out/fan-in, bounded lane concurrency and claim leases under the tracker claim vocabulary with tests; excludes the board, tools/orchestration state and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "AR02"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr03-complete",
+            "at": "2026-12-13T14:07:19Z",
+            "agentId": "claude / MR03 task capability evidence lane / generation 1 / resources: TaskCapabilityProfile records in the BK10 catalog (packages/contracts) and the eligibility filter in packages/providers/src/model-assignment.ts; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base afe70eec",
+            "unitId": "MR03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp041-complete",
+            "at": "2026-12-13T14:08:39Z",
+            "agentId": "claude / option C lane DP04.1 / generation 1 / resources: apps/web/src/options/c/today-live.ts, courses.ts, css/today.css, css/more.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "DP04.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-fb02-complete",
+            "at": "2026-12-13T14:13:43Z",
+            "agentId": "claude / FB02 feedback consent lane / generation 1 / resources: feedback consent, retention, opt-out and reset over the FB01 ingestion store (packages/core, packages/vault, workers that read feedback events), tests; excludes apps/web, workers/gateway/src/index.ts and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "FB02"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-au01-complete",
+            "at": "2026-12-13T14:15:26Z",
+            "agentId": "claude / AU01 automation proposals lane / generation 1 / resources: automation proposal contract and detector over repeated manual behavior with exact-confirmation admission (packages/contracts, packages/core), tests; excludes scheduling side effects without confirmation, apps/web, workers/gateway/src/index.ts and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "AU01"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-or05-complete",
+            "at": "2026-12-13T14:18:05Z",
+            "agentId": "claude / OR05 harness contracts lane / generation 1 / resources: component contract interfaces and contract tests under packages/core/src/harness/**, type assertions in Worker files; excludes AR02 lease and lane files; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "unitId": "OR05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u47-g1",
+            "at": "2026-12-13T13:24:21Z",
+            "agentId": "claude / #832 offline mapping lane U47 / generation 1 / resources: offline transcript-to-material alignment in packages/core and tests; excludes apps/web, workers/gateway routes and deployment; expires 2026-12-16T14:00:00Z; base ba199912",
+            "signal": "progress",
+            "unitId": "U47"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-sk034-g1",
+            "at": "2026-12-13T14:08:07Z",
+            "agentId": "claude / SK03.4 profile compiler lane / generation 1 / resources: DESIGN.md profile compiler in packages/core/src/slide-design.ts, scripts/sk03-tokens.ts and SK03 tokens/fixtures; excludes apps/web/src/options/**; expires 2026-12-16T14:00:00Z; base 41c463a2",
+            "signal": "progress",
+            "unitId": "SK03.4"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-mr04-g1",
+            "at": "2026-12-13T14:12:30Z",
+            "agentId": "claude / MR04 effort compatibility lane / generation 1 / resources: effort calibration records and the eligibility gate in packages/providers task capability and model assignment; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base 2fe3f76e",
+            "signal": "progress",
+            "unitId": "MR04"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba042-g1",
+            "at": "2026-12-13T14:16:32Z",
+            "agentId": "claude / BA04.2 runtime lifecycle lane / generation 1 / resources: runtime service entry (main.ts, Dockerfile entrypoint) over the BA04.1 request handler; excludes BA05 driver and gateway files; expires 2026-12-16T14:00:00Z; base d0b7d79d",
+            "signal": "progress",
+            "unitId": "BA04.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u47-complete",
+            "at": "2026-12-13T14:09:26Z",
+            "agentId": "claude / #832 offline mapping lane U47 / generation 1 / resources: offline transcript-to-material alignment in packages/core and tests; excludes apps/web, workers/gateway routes and deployment; expires 2026-12-16T14:00:00Z; base ba199912",
+            "unitId": "U47"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk034-complete",
+            "at": "2026-12-13T14:12:30Z",
+            "agentId": "claude / SK03.4 profile compiler lane / generation 1 / resources: DESIGN.md profile compiler in packages/core/src/slide-design.ts, scripts/sk03-tokens.ts and SK03 tokens/fixtures; excludes apps/web/src/options/**; expires 2026-12-16T14:00:00Z; base 41c463a2",
+            "unitId": "SK03.4"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr04-complete",
+            "at": "2026-12-13T14:16:50Z",
+            "agentId": "claude / MR04 effort compatibility lane / generation 1 / resources: effort calibration records and the eligibility gate in packages/providers task capability and model assignment; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base 2fe3f76e",
+            "unitId": "MR04"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ba042-complete",
+            "at": "2026-12-13T14:22:37Z",
+            "agentId": "claude / BA04.2 runtime lifecycle lane / generation 1 / resources: runtime service entry (main.ts, Dockerfile entrypoint) over the BA04.1 request handler; excludes BA05 driver and gateway files; expires 2026-12-16T14:00:00Z; base d0b7d79d",
+            "unitId": "BA04.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-mr05-g1",
+            "at": "2026-12-13T14:24:00Z",
+            "agentId": "claude / MR05 expected cost lane / generation 1 / resources: expected-cost estimator over the BK04 receipt feed and the assignment decision key in packages/providers; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base 910ee6a9",
+            "signal": "progress",
+            "unitId": "MR05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-tf02-g1",
+            "at": "2026-12-13T14:24:00Z",
+            "agentId": "claude / TF02 feedback collection lane / generation 1 / resources: per-result rating, reason codes, purpose-scoped free text and run-context bug reports over the TF01 store and FB02 consent; excludes core/** and live/** hot files; expires 2026-12-16T14:00:00Z; base 5f5a4683",
+            "signal": "progress",
+            "unitId": "TF02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ar03-g1",
+            "at": "2026-12-13T14:24:00Z",
+            "agentId": "claude / AR03 ready-frontier scheduler lane / generation 1 / resources: ready frontier and bottleneck scheduler over AR02 lanes and the OR05 TaskGraphPort; excludes OR05 contract redefinition; expires 2026-12-16T14:00:00Z; base 87ef9619",
+            "signal": "progress",
+            "unitId": "AR03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-sk035-g1",
+            "at": "2026-12-13T14:24:00Z",
+            "agentId": "claude / SK03.5 HTML deck lane / generation 1 / resources: one-template HTML deck from a real DeckSpec through compileDesign (memo H1); excludes Slides/PPTX export and apps/web/src/options/**; expires 2026-12-16T14:00:00Z; base 5a498045",
+            "signal": "progress",
+            "unitId": "SK03.5"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-be05-complete",
+            "at": "2026-12-13T14:22:24Z",
+            "agentId": "claude / BE05 scenario acceptance lane / generation 1 / resources: scenario A-H acceptance harness under tests/be05-*, tests/fixtures/be05/** and docs/acceptance/BE05.md; excludes apps/web/src/options/**, live school and owner BAZE bindings; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "unitId": "BE05"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr05-complete",
+            "at": "2026-12-13T14:27:49Z",
+            "agentId": "claude / MR05 expected cost lane / generation 1 / resources: expected-cost estimator over the BK04 receipt feed and the assignment decision key in packages/providers; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base 910ee6a9",
+            "unitId": "MR05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba05-g1",
+            "at": "2026-12-13T14:32:00Z",
+            "agentId": "claude / BA05 browser driver lane / generation 1 / resources: pinned browser driver backend and typed operation allowlist in packages/runtime and its tests; excludes BA13 composition, gateway files and apps/web; expires 2026-12-16T14:00:00Z; base 1444dc36",
+            "signal": "progress",
+            "unitId": "BA05"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u40-complete",
+            "at": "2026-12-13T14:31:31Z",
+            "agentId": "claude / #832 offline upload lane U40 / generation 1 / resources: attributed offline recording upload on the #902 recording path (contract, store, route, recording surface); excludes U46 and U47 files and apps/web/src/options/c/**; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "unitId": "U40"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ar03-complete",
+            "at": "2026-12-13T14:31:59Z",
+            "agentId": "claude / AR03 ready-frontier scheduler lane / generation 1 / resources: ready frontier and bottleneck scheduler over AR02 lanes and the OR05 TaskGraphPort; excludes OR05 contract redefinition; expires 2026-12-16T14:00:00Z; base 87ef9619",
+            "unitId": "AR03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-rag-05-complete",
+            "at": "2026-12-13T14:33:05Z",
+            "agentId": "claude / RAG-05 hybrid retrieval lane / generation 1 / resources: bounded hybrid retrieval in packages/core/src/retrieval: candidate quotas, rank fusion, protected evidence groups, links and retrieval receipts with tests; excludes live Vectorize resources, paid embeddings and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "RAG-05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u48-g1",
+            "at": "2026-12-13T14:36:45Z",
+            "agentId": "claude / U48 alignment review lane / generation 1 / resources: review view-data types and an option C review surface under apps/web/src/options/c/ with a thin live/ client; excludes core/**, live/source.ts, live/boot.ts, settings.ts, gateway index.ts and deployment; expires 2026-12-16T14:00:00Z; base d502a534",
+            "signal": "progress",
+            "unitId": "U48"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-rag-06-g1",
+            "at": "2026-12-13T14:36:45Z",
+            "agentId": "claude / RAG-06 rerank and grounded generation lane / generation 1 / resources: RerankPort with a deterministic native default, fixture-only Decider experiment arm and cited grounded generation over RAG-05 retrieval; excludes live paid calls, apps/web and deployment; expires 2026-12-16T14:00:00Z; base d502a534",
+            "signal": "progress",
+            "unitId": "RAG-06"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-bk11-complete",
+            "at": "2026-12-13T14:39:04Z",
+            "agentId": "claude / BK11 SSU gateway production route lane / generation 1 / resources: BAZE settlement and composition binding in packages/providers, the student BAZE key connection routes and payer binding in workers/gateway, live BAZE acceptance under the owner's credit approval; excludes deployment (owner), the option C settings UI, OpenAI and OpenRouter routes, speech routes and the per-user daily ceiling; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "BK11"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ba05-complete",
+            "at": "2026-12-13T14:38:56Z",
+            "agentId": "claude / BA05 browser driver lane / generation 1 / resources: pinned browser driver backend and typed operation allowlist in packages/runtime and its tests; excludes BA13 composition, gateway files and apps/web; expires 2026-12-16T14:00:00Z; base 1444dc36",
+            "unitId": "BA05"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-vx02-complete",
+            "at": "2026-12-13T14:45:24Z",
+            "agentId": "claude / VX02 in-site recording lane / generation 1 / resources: microphone path on the student app after #555 and #902: consent, start/stop, PCM16 upload, rolling transcript; excludes duplex voice and paid realtime admission; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "VX02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba06-g1",
+            "at": "2026-12-13T14:49:34Z",
+            "agentId": "claude / BA06 portable auth state lane / generation 1 / resources: packages/vault/src/browser-auth-state.ts, owner-bound encrypted storage behind UserSecretDO and synthetic round-trips through the BA05 driver on a loopback fixture; excludes the real-site restore proof (waits on BA11 evidence), gateway index.ts and deployment; expires 2026-12-16T14:00:00Z; base 10dfb157",
+            "signal": "progress",
+            "unitId": "BA06"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-lv01-g1",
+            "at": "2026-12-13T14:53:57Z",
+            "agentId": "claude / OR05 lane, F3 lecture-video LV01 / generation 1 / resources: workers/media/src/composition.ts default resolve binding, media resolve tests and fixtures; excludes workers/gateway/src/index.ts, deployment and any live download; expires 2026-12-16T15:00:00Z; base a0b59075",
+            "signal": "progress",
+            "unitId": "LV01"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-lv03-g1",
+            "at": "2026-12-13T14:53:57Z",
+            "agentId": "claude / OR05 lane, F3 lecture-video LV03 / generation 1 / resources: the ObjectStorePort part broker on the media Worker R2 route under media-bytes/<tenant>/, streamed reads in the download, audio and frame stores, tests; excludes workers/gateway/src/index.ts, wrangler.toml, deployment and any live download; expires 2026-12-16T15:00:00Z; base a0b59075",
+            "signal": "progress",
+            "unitId": "LV03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-lv06-g1",
+            "at": "2026-12-13T14:53:57Z",
+            "agentId": "claude / LV06 highlight frame readback lane / generation 1 / resources: workers/gateway/src/student-lectures.ts highlight readback, the additive StudentLecture contract fields in packages/contracts, tests; excludes workers/gateway/src/index.ts, LV07 selection and deployment; expires 2026-12-16T15:00:00Z; base a0b59075",
+            "signal": "progress",
+            "unitId": "LV06"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-lv07-g1",
+            "at": "2026-12-13T14:53:57Z",
+            "agentId": "claude / LV07 highlight selection lane / generation 1 / resources: the SelectedHighlight producer over U41 candidates through the OR05 model-assignment port with BK04 admission, tests with synthetic ports; excludes workers/gateway/src/index.ts, live paid calls and deployment; expires 2026-12-16T15:00:00Z; base a0b59075",
+            "signal": "progress",
+            "unitId": "LV07"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-tf02-complete",
+            "at": "2026-12-13T14:52:46Z",
+            "agentId": "claude / TF02 feedback collection lane / generation 1 / resources: per-result rating, reason codes, purpose-scoped free text and run-context bug reports over the TF01 store and FB02 consent; excludes core/** and live/** hot files; expires 2026-12-16T14:00:00Z; base 5f5a4683",
+            "unitId": "TF02"
         }
     ]
 }

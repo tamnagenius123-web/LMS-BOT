@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mountRecordingFiles } from "../apps/web/src/voice/recording-files.js";
 import { mountStudentRecording } from "../apps/web/src/voice/recording-mount.js";
 import type { CommittedRecording, RecordingPorts } from "../apps/web/src/voice/recording-coordinator.js";
 
@@ -146,4 +147,170 @@ test("an unconfirmed capture release permanently disables restarting with the sa
     assert.equal(f.starts(), 1);
     f.mounted.dispose();
   }
+});
+
+test("file recording requires separate upload and transcription approvals and hides a late result after closing", async () => {
+  const root = new DocumentDouble().createElement();
+  let resolve!: (response: Response) => void;
+  const calls: string[] = [];
+  const mounted = mountRecordingFiles(root as unknown as HTMLElement, async (url, init) => {
+    // The saved upload's course picker reads the overview; that read is not a recording call.
+    if (String(url) === "/api/student/overview") return Response.json({ status: "ready", courses: [] });
+    calls.push(String(url));
+    if (String(url).endsWith("/status")) return Response.json({ available: true, tenantId: input.recording.tenantId });
+    if (String(url).endsWith("/transcribe")) {
+      assert.deepEqual(JSON.parse(String(init?.body)), input);
+      return new Promise(done => { resolve = done; });
+    }
+    assert.equal(new Headers(init?.headers).get("x-recording-expected-tenant"), input.recording.tenantId);
+    assert.ok(init?.body instanceof File);
+    return Response.json(input);
+  });
+  const button = (label: string) => root.find(item => item.textContent === label)!;
+  assert.deepEqual(calls, []);
+  button("녹음 파일 열기").click(); await flush();
+  const file = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+  Object.assign(file, { files: [new File(["RIFF", new Uint8Array(4), "WAVE", new Uint8Array(34)], "합성.wav")] });
+  file.dispatchEvent(new Event("change"));
+  assert.equal(calls.length, 1);
+  button("녹음 파일 업로드에 동의").click(); await flush();
+  assert.equal(calls.length, 2);
+  button("전사 비용 사용에 동의하고 시작").click();
+  assert.equal(calls.length, 3);
+  button("닫기").click(); resolve(Response.json(result)); await flush();
+  assert.ok(!root.find(item => item.textContent === "합성 전사"));
+  mounted.dispose();
+});
+test("file recording leaves unauthorized status closed and drops an upload on file or student change", async () => {
+  const root = new DocumentDouble().createElement();
+  let ready = false;
+  const uploads: ((response: Response) => void)[] = [];
+  const mounted = mountRecordingFiles(root as unknown as HTMLElement, async (url) => {
+    if (String(url).endsWith("/status")) return Response.json(ready ? { available: true, tenantId: "fixture" } : { available: false });
+    assert.equal(String(url), "/api/student/recordings");
+    return new Promise(resolve => uploads.push(resolve));
+  });
+  const button = (label: string) => root.find(item => item.textContent === label)!;
+  const picker = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+  const select = (name: string) => {
+    Object.assign(picker, { files: [new File([new Uint8Array(48)], name)] });
+    picker.dispatchEvent(new Event("change"));
+  };
+  button("녹음 파일 열기").click(); await flush();
+  assert.ok(root.find(item => item.textContent === "녹음 및 전사 연결을 사용할 수 없습니다."));
+  select("미허용.wav"); button("녹음 파일 업로드에 동의").click(); assert.equal(uploads.length, 0);
+  ready = true; button("녹음 파일 열기").click(); await flush();
+  select("합성-1.wav"); button("녹음 파일 업로드에 동의").click();
+  select("합성-2.wav"); uploads[0]!(Response.json(input)); await flush();
+  button("전사 비용 사용에 동의하고 시작").click();
+  button("녹음 파일 업로드에 동의").click();
+  assert.equal(uploads.length, 2);
+  mounted.invalidate(); uploads[1]!(Response.json(input)); await flush();
+  assert.equal(button("녹음 파일 열기").disabled, true);
+  assert.equal((picker as unknown as HTMLInputElement).value, "");
+  mounted.changed(); assert.equal(button("녹음 파일 열기").disabled, false);
+  mounted.dispose();
+});
+test("closing a dispatched transcription keeps its possible cost visible", async () => {
+  const root = new DocumentDouble().createElement();
+  let statusCode = 503;
+  const panel = mountRecordingFiles(root as unknown as HTMLElement, async url =>
+    String(url).endsWith("/status") ? Response.json({ available: true, tenantId: "fixture" })
+    : String(url).endsWith("/transcribe") ? new Response(null, { status: statusCode }) : Response.json(input));
+  const click = (label: string) => root.find(item => item.textContent === label)!.click();
+  const message = () => root.find(item => item.attrs.has("data-recording-status"))!.textContent;
+  const picker = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+  const select = () => {
+    Object.assign(picker, { files: [new File([new Uint8Array(46)], "합성.wav")] });
+    picker.dispatchEvent(new Event("change"));
+  };
+  const begin = async () => {
+    click("녹음 파일 열기"); await flush(); select();
+    click("녹음 파일 업로드에 동의"); await flush(); click("전사 비용 사용에 동의하고 시작");
+  };
+  await begin(); click("닫기"); await flush(); assert.match(message(), /비용이 발생할 수/);
+  await begin(); select(); await flush(); assert.match(message(), /비용이 발생할 수/);
+  click("닫기"); await begin(); await flush(); assert.match(message(), /확인하지 못했어요.*비용이 발생할 수/);
+  statusCode = 422;
+  await begin(); await flush(); assert.match(message(), /길이.*전사.*비용.*없/);
+  panel.dispose();
+});
+
+// U40: after an upload is saved, the student assigns it to one course meeting.
+function attributionFixture(overview: () => Response | Promise<Response>, attribute?: (body: unknown) => Response) {
+  const root = new DocumentDouble().createElement(), sent: unknown[] = [];
+  const mounted = mountRecordingFiles(root as unknown as HTMLElement, async (url, init) => {
+    if (String(url).endsWith("/status")) return Response.json({ available: true, tenantId: input.recording.tenantId });
+    if (String(url) === "/api/student/overview") return overview();
+    if (String(url).endsWith("/attribute")) { const body = JSON.parse(String(init?.body)); sent.push(body); return attribute!(body); }
+    return Response.json(input);
+  });
+  const find = (predicate: (item: Element) => boolean) => root.find(predicate)!;
+  const named = (label: string) => find(item => item.attrs.get("aria-label") === label) as Element & { value: string };
+  const status = () => find(item => item.attrs.has("data-attribution-status")).textContent;
+  const submit = () => find(item => item.textContent === "이 수업으로 지정");
+  const save = async () => {
+    find(item => item.textContent === "녹음 파일 열기").click(); await flush();
+    const file = named("PCM WAV 파일");
+    Object.assign(file, { files: [new File(["RIFF", new Uint8Array(4), "WAVE", new Uint8Array(34)], "합성.wav")] });
+    file.dispatchEvent(new Event("change"));
+    find(item => item.textContent === "녹음 파일 업로드에 동의").click(); await flush(); await flush();
+  };
+  return { root, mounted, sent, named, status, submit, save };
+}
+const readyOverview = () => Response.json({ status: "ready", courses: [{ id: "2026-2/CSE101/01", name: "자료구조",
+  schedule: null, room: null, meetings: [{ dayOfWeek: "mon", periodText: "3-4교시", room: null, start: null, end: null }] }] });
+
+test("U40 UI: the attribution control is disabled until a course and a date are chosen, then sends exactly that selection", async () => {
+  const f = attributionFixture(readyOverview, () => Response.json({ attributed: { ...input.recording, artifactId: "offline" },
+    replayed: false, recording: input.recording,
+    occurrence: { courseKey: "2026-2/CSE101/01", date: "2026-12-14", dayOfWeek: "mon", meetings: [{ periodText: "3-4교시", room: "101" }] } }));
+  await f.save();
+  assert.equal(f.status(), "녹음한 수업의 과목과 날짜를 골라 주세요.");
+  assert.equal(f.submit().disabled, true);
+  f.submit().click(); await flush();
+  assert.deepEqual(f.sent, []);
+  const course = f.named("과목"), date = f.named("수업 날짜");
+  course.value = "2026-2/CSE101/01"; course.dispatchEvent(new Event("change"));
+  assert.equal(f.submit().disabled, true);
+  assert.equal(f.root.find(item => item.attrs.has("data-attribution-days"))!.textContent, "수업: 월 3-4교시");
+  date.value = "2026-12-14"; date.dispatchEvent(new Event("change"));
+  assert.equal(f.submit().disabled, false);
+  f.submit().click(); await flush(); await flush();
+  assert.deepEqual(f.sent, [{ recording: input.recording, selection: { courseKey: "2026-2/CSE101/01", date: "2026-12-14" } }]);
+  assert.equal(f.status(), "자료구조 2026-12-14 (월) 3-4교시 수업으로 지정했어요.");
+  f.mounted.dispose();
+});
+
+test("U40 UI: refusals, empty timetable, reauth and load failure are stated plainly", async () => {
+  const conflict = attributionFixture(readyOverview, () => Response.json({ reason: "attribution_conflict" }, { status: 409 }));
+  await conflict.save();
+  conflict.named("과목").value = "2026-2/CSE101/01"; conflict.named("수업 날짜").value = "2026-12-21";
+  conflict.named("수업 날짜").dispatchEvent(new Event("change"));
+  conflict.submit().click(); await flush(); await flush();
+  assert.equal(conflict.status(), "이 녹음은 이미 다른 수업으로 지정돼 있어요.");
+  conflict.mounted.dispose();
+  for (const [overview, message] of [
+    [() => Response.json({ status: "ready", courses: [] }), "시간표에 과목이 없어 수업을 지정할 수 없어요."],
+    [() => Response.json({ status: "reauth_required", courses: [] }), "LMS에 다시 로그인해야 과목을 고를 수 있어요."],
+    [() => new Response("", { status: 503 }), "과목 목록을 불러오지 못했어요."],
+  ] as const) {
+    const f = attributionFixture(overview);
+    await f.save();
+    assert.equal(f.status(), message);
+    assert.equal(f.submit().disabled, true);
+    assert.equal(f.named("과목").disabled, true);
+    f.mounted.dispose();
+  }
+});
+
+test("U40 UI: offline, the course list is not requested and the student is told why", async () => {
+  let reads = 0;
+  const f = attributionFixture(() => { reads++; return readyOverview(); });
+  Object.assign(f.root.ownerDocument.defaultView, { navigator: { onLine: false } });
+  await f.save();
+  assert.equal(reads, 0);
+  assert.equal(f.status(), "오프라인이에요. 연결되면 다시 열어 주세요.");
+  assert.equal(f.submit().disabled, true);
+  f.mounted.dispose();
 });

@@ -11,6 +11,7 @@ BODY = "## Blast radius\nGateway contract; synthetic tests."
 HEADER = "시각\t결정\t이유\t주체\t근거\n"
 ROW = "2026-11-29T00:00Z\tfixture\tbecause\tfixture\tchecks\n"
 KST_ROW = "2026-11-29 15:34 KST\tfixture\tbecause\tfixture\tchecks\n"
+TSV = "decisions.tsv"
 GEN_ROW_A = "2026-11-30 01:00 KST\t결정 A\t이유\t주체\t근거"
 GEN_ROW_B = "2026-11-30 02:00 KST\t결정 B\t이유\t주체\t근거"
 GEN_FILES = {"20261130-0100-001-a.tsv": GEN_ROW_A, "20261130-0200-002-b.tsv": GEN_ROW_B}
@@ -20,28 +21,30 @@ GENERATED_TEXTS = {name: line + "\n" for name, line in GEN_FILES.items()}
 class Policy(unittest.TestCase):
     def test_structural_cases(self):
         # Legacy era: tsv append, row-file-only, and mixed recording all pass.
-        self.assertEqual(check(BODY, ["workers/gateway/src/index.ts"], HEADER, HEADER + ROW), [])
+        # A fixture whose head decisions.tsv differs from base models a PR
+        # that edits it, so decisions.tsv is in its diff paths.
+        self.assertEqual(check(BODY, ["workers/gateway/src/index.ts", TSV], HEADER, HEADER + ROW), [])
         self.assertEqual(check(BODY, ["docs/example.md"], "", ""), [])
-        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + KST_ROW, HEADER + KST_ROW + ROW + KST_ROW), [])
+        self.assertEqual(check(BODY, ["packages/a.ts", TSV], HEADER + KST_ROW, HEADER + KST_ROW + ROW + KST_ROW), [])
         self.assertEqual(check(BODY, ["packages/a.ts"], HEADER, HEADER,
                                head_row_files={"note.tsv": ROW}), [])
         self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW,
                                base_row_files={"note.tsv": ROW},
                                head_row_files={"note.tsv": ROW, "more.tsv": KST_ROW}), [])
         # Malformed appends and history edits fail.
-        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER + KST_ROW.replace(" KST", "")))
+        self.assertTrue(check(BODY, ["packages/a.ts", TSV], HEADER, HEADER + KST_ROW.replace(" KST", "")))
         for body in ("", "## Blast radius\n## Other\ntext", "```md\n"+BODY+"\n```", "<!--\n"+BODY+"\n-->"):
             self.assertTrue(check(body, [], "", ""))
         for path in ("src/old.ts", "plugins/local/index.mts", "migrations/0001.sql"):
             for blob in (HEADER, ROW, HEADER + ROW.replace("Z", ""), HEADER + ROW.replace("because", "")):
-                self.assertTrue(check(BODY, [path], HEADER, blob))
-        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW.replace("because", "edited") + ROW))
+                self.assertTrue(check(BODY, [path, TSV], HEADER, blob))
+        self.assertTrue(check(BODY, ["packages/a.ts", TSV], HEADER + ROW, HEADER + ROW.replace("because", "edited") + ROW))
         # A code change with no recorded decision fails; so do bad row files.
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER))
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, head_row_files={"note.tsv": "nope\n"}))
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER,
                               head_row_files={"note.tsv": ROW + KST_ROW}))
-        self.assertTrue(check(BODY, ["docs/example.md"], HEADER + ROW, HEADER))
+        self.assertTrue(check(BODY, ["docs/example.md", TSV], HEADER + ROW, HEADER))
         # Deleting a row file loses history even when decisions.tsv is untouched.
         self.assertTrue(check(BODY, ["docs/example.md"], HEADER + ROW, HEADER + ROW,
                               base_row_files={"note.tsv": KST_ROW}, head_row_files={}))
@@ -51,23 +54,23 @@ class Policy(unittest.TestCase):
         # carry every base row (plus new ones) passes with no code change.
         legacy = HEADER + GEN_ROW_A + "\n"
         migrated = {expected_row_name(k, v): v for k, v in GENERATED_TEXTS.items()}
-        self.assertEqual(check(BODY, ["docs/example.md"], legacy, GENERATED,
+        self.assertEqual(check(BODY, ["docs/example.md", TSV], legacy, GENERATED,
                                head_row_files=migrated), [])
         # A code change in the generated era records its decision as a row file.
         more = dict(GEN_FILES)
         row_c = "2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거"
         more[expected_row_name("c.tsv", row_c + "\n")] = row_c
-        self.assertEqual(check(BODY, ["packages/a.ts"], GENERATED, generate_index(more),
+        self.assertEqual(check(BODY, ["packages/a.ts", TSV], GENERATED, generate_index(more),
                                base_row_files=GENERATED_TEXTS,
                                head_row_files={k: v + "\n" for k, v in more.items()}), [])
         # Hand-editing the generated index fails: it equals neither a legacy
         # append nor the generated index of the row files.
-        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED,
+        self.assertTrue(check(BODY, ["docs/example.md", TSV], GENERATED,
                               GENERATED.replace("결정 A", "결정 A (edited)"),
                               base_row_files=GENERATED_TEXTS, head_row_files=GENERATED_TEXTS))
         # An orphan row appended to the generated index fails the same way.
         orphan = "2026-11-30 04:00 KST\t고아\t이유\t주체\t근거\n"
-        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, GENERATED + orphan,
+        self.assertTrue(check(BODY, ["docs/example.md", TSV], GENERATED, GENERATED + orphan,
                               base_row_files=GENERATED_TEXTS, head_row_files=GENERATED_TEXTS))
         # New row files in the generated era must follow the naming scheme.
         self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, GENERATED,
@@ -75,9 +78,25 @@ class Policy(unittest.TestCase):
                               head_row_files={**GENERATED_TEXTS, "loose.tsv": orphan}))
         # Dropping a row file (and regenerating to match) still loses history.
         shrunk = {"20261130-0200-002-b.tsv": GEN_ROW_B}
-        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, generate_index(shrunk),
+        self.assertTrue(check(BODY, ["docs/example.md", TSV], GENERATED, generate_index(shrunk),
                               base_row_files=GENERATED_TEXTS,
                               head_row_files={k: v + "\n" for k, v in shrunk.items()}))
+
+    def test_rows_only_pr_ignores_index_regenerated_on_main(self):
+        # The PR adds a row file and leaves decisions.tsv as it was at its
+        # merge base. Meanwhile main merged the decisions-index regeneration,
+        # so base's decisions.tsv differs from the head's. The PR did not
+        # touch the index, so the index is not the PR's to answer for.
+        row_c = "2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거\n"
+        row_d = "2026-11-30 04:00 KST\t결정 D\t이유\t주체\t근거\n"
+        landed = {**GENERATED_TEXTS, expected_row_name("c.tsv", row_c): row_c}
+        name_d = expected_row_name("d.tsv", row_d)
+        regenerated_on_main = generate_index({k: v.rstrip("\n") for k, v in landed.items()})
+        self.assertNotEqual(regenerated_on_main, GENERATED)
+        self.assertEqual(check(BODY, ["packages/a.ts", "decisions/rows/" + name_d],
+                               regenerated_on_main, GENERATED,
+                               base_row_files=landed,
+                               head_row_files={**landed, name_d: row_d}), [])
 
     def test_content_addressed_row_names(self):
         # New row files carry the row's KST time and the digest of their bytes;
@@ -131,6 +150,58 @@ class Policy(unittest.TestCase):
         # An unparsable board fails closed.
         self.assertTrue(check(BODY, [board_path], "", "",
                               head_board="{nope", head_versions=doc_with))
+
+    def test_entrypoint_keeps_rows_main_gained_after_the_fork(self):
+        # A PR that branched before main gained another lane's row file has
+        # not lost that row: the merge keeps it. History loss is judged
+        # against the merge base, not against main's tip.
+        entry = Path(__file__).with_name("bootstrap.py").resolve()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rows = root / "decisions" / "rows"
+            def git(*args):
+                return subprocess.check_output(["git", "-C", td, *args], stderr=subprocess.PIPE).decode().strip()
+            def commit():
+                git("add", "-A")
+                git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+                return git("rev-parse", "HEAD")
+            def add_row(line, slug):
+                path = rows / slug
+                path.write_text(line + "\n")
+                path.rename(rows / expected_row_name(slug, line + "\n"))
+            git("init", "-q")
+            rows.mkdir(parents=True)
+            for name, text in GENERATED_TEXTS.items():
+                (rows / name).write_text(text)
+            (root / TSV).write_text(GENERATED)
+            fork = commit()
+            (root / "src").mkdir()
+            (root / "src" / "a.ts").write_text("export {};")
+            add_row("2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거", "c.tsv")
+            head = commit()
+            git("checkout", "-q", "--detach", fork)
+            add_row("2026-11-30 04:00 KST\t결정 D\t이유\t주체\t근거", "d.tsv")
+            base = commit()
+            event = root / ".git" / "event.json"
+            event.write_text(json.dumps({"number": 1, "pull_request": {"body": BODY, "base": {"sha": base}, "head": {"sha": head}}}))
+            git("fetch", "-q", "--no-tags", ".", head)
+            run = subprocess.run([sys.executable, str(entry)], cwd=td, capture_output=True, text=True,
+                env=dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="pull_request_target"))
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(json.loads(run.stdout)["findings"], [])
+            # Deleting a row the merge base had is still history loss.
+            git("checkout", "-q", "--detach", head)
+            for f in rows.iterdir():
+                if f.read_text().startswith("2026-11-30 01:00 KST"):
+                    f.unlink()
+            dropped = commit()
+            git("checkout", "-q", "--detach", base)
+            git("fetch", "-q", "--no-tags", ".", dropped)
+            event.write_text(json.dumps({"number": 1, "pull_request": {"body": BODY, "base": {"sha": base}, "head": {"sha": dropped}}}))
+            run = subprocess.run([sys.executable, str(entry)], cwd=td, capture_output=True, text=True,
+                env=dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="pull_request_target"))
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            self.assertIn("decision history lost: 1 recorded row(s) missing at head", run.stdout)
 
     def test_entrypoint_runs_base_checker_on_exact_head(self):
         entry = Path(__file__).with_name("bootstrap.py").resolve()

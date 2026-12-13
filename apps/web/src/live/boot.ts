@@ -9,11 +9,11 @@
 // 4. DP03.3: the connection section's handle (mountStudentLive's return) is attached to the source for the onboarding
 //    gate, which borrows #live-connection and gives it back.
 import { boot } from "../core/context.js";
-import type { AppContext, OptionUI } from "../core/types.js";
+import type { AppContext, ConnectionHandle, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
-import { bindLiveVisibility, createLiveSource } from "./source.js";
+import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
 const FIRST_READ_WAIT_MS = 800;
@@ -26,13 +26,22 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
   doc.addEventListener(LECTURE_COMPARISON_SAVED_EVENT, () => void source.refreshLectureComparisons());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
+  // DP04.5 (#861): the connection section names a round's courses by the timetable's names, never by their keys. An
+  // overview can answer before mountStudentLive returns, so the latest names wait here for the handle.
+  let names: ReadonlyMap<string, string> = new Map(), handle: ConnectionHandle | null = null;
+  const nameCourses = (next: ReadonlyMap<string, string>) => { names = next; handle?.setCourseNames?.(names); };
   const { connection, refresh } = mountStudentLive(doc, { root: host,
-    onOverview: o => { invalidateLectures(); source.overview(o); },
-    onAccount: phase => { invalidateLectures(); source.account(phase); } });
+    onOverview: o => { invalidateLectures(); source.overview(o);
+      if (o.status === "ready") nameCourses(new Map(o.courses.map(course => [course.id, course.name]))); },
+    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") nameCourses(new Map()); } });
+  handle = connection;
+  connection.setCourseNames?.(names);
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
   // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).
   source.attach(connection, refresh);
   bindLiveVisibility(doc, source);
+  // DP04.5: offline keeps what was read and says so in every network-backed area; reconnecting reads once.
+  if (doc.defaultView) bindLiveConnectivity(doc.defaultView, source);
 
   const app = doc.querySelector<HTMLElement>("#app");
   if (app) app.textContent = "학생 계정 상태를 확인하고 있어요…";

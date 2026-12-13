@@ -87,6 +87,20 @@ class OKFTests(unittest.TestCase):
         put(self.base,"b.md",doc("lms.design.b",relations=[{"kind":"supersedes","target":"lms.design.a"}],status="superseded"))
         errors,_=validate_bundle(self.base)
         self.assertTrue(any(e["code"]=="LMS013" for e in errors))
+    def test_d8_classifies_named_paths_but_not_unknown_directories(self):
+        for path in ("astra-round4-original/upstream.md", "astra-sk03-original/upstream.md", "ui/studio.md"):
+            put(self.head, path, "# Inventory fixture\n")
+        out = self.tmp / "out"
+        build(self.head, out, self.base, self.head)
+        report = json.loads((out / "impact.json").read_text())
+        coverage = json.loads((out / "coverage.json").read_text())
+        self.assertEqual(report["analysis_status"], "complete")
+        self.assertEqual(coverage["inventory_only"], ["ui/studio.md"])
+        put(self.head, "astra-future-original/unknown.md", "# Unknown fixture\n")
+        report = impact(snapshot(self.base), snapshot(self.head))
+        self.assertEqual(report["analysis_status"], "incomplete")
+        self.assertEqual(report["unmigrated"]["head"], ["astra-future-original/unknown.md"])
+
     def test_unmigrated_marks_incomplete(self):
         put(self.base,"legacy.md","# no metadata\n"); put(self.head,"legacy.md","# no metadata\n")
         report=impact(snapshot(self.base),snapshot(self.head))
