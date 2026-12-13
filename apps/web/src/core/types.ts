@@ -440,6 +440,8 @@ export interface LiveSource {
   confirmStudy?(draft: DraftPin): Promise<boolean | "session_expired">;
   snapshot(): LiveSnapshot;
   calendarPage?(mode: "first" | "refresh" | "next" | "comparisons"): void;
+  /** DP04.34: the student's confirm, dismiss or undo on a proposed calendar event (stored by the gateway). */
+  calendarDecide?(eventKey: string, action: import("../live/applied-calendar.js").CalendarDecisionAction, date?: string): void;
   /** Called after every snapshot change; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
@@ -450,6 +452,9 @@ export interface LiveSource {
    *  panel's own 다시 확인 buttons send (no new endpoint). The snapshot clears first, so nothing stale is shown while the
    *  answers come. DP03.3 repair R15: the onboarding gate calls it when 04 opens. */
   refresh(): void;
+  /** DP04.17: a visible 다시 확인 — reads every source read again without clearing first, so what was read stays until
+   *  its answer replaces it and only what failed changes. */
+  retry?(): void;
   loadMoreInbox?(kind?: "comparisons"): Promise<void>;
   refreshLectureComparisons?(): Promise<void>;
 }
@@ -577,6 +582,8 @@ export interface AppContext {
   ui: {
     announce(message: string): void;
     renderStudyDrafts?(host: HTMLElement): boolean;
+    /** DP04.17: live only — a view's own 다시 확인 for a read that failed (LiveSource.retry); absent in preview. */
+    retryReads?(): void;
     /** SK06.1: live only. Renders the cold-start next-study list into `host` and returns its disposer; false in preview. */
     renderNextStudy?(host: HTMLElement): false | (() => void);
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */

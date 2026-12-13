@@ -7,9 +7,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt
 
 /** The live agent accepts only note-summary and board-quiz (workers/gateway student-agent-proposals.ts): on the board
  *  that is the note quiz (board-quiz.ts). Board tidy has no live route, so it says so; the agent's own state decides. */
-export function boardAgent(vm: ViewModel): { quiz: boolean; reason: string; tidy: string } {
+export function boardAgent(vm: ViewModel): { quiz: boolean; reason: string; tidy: string; retry: boolean } {
   const av = vm.availability.agent, quiz = av.state === "ok";
-  return { quiz, reason: av.reason, tidy: quiz ? "보드 정리 제안은 아직 연결 전이에요 · 노트로 퀴즈 만들기는 쓸 수 있어요" : av.reason };
+  // core words a failed proposal read as '…읽지 못했어요 · 다시 확인하면 새로 읽어요': only then is a 다시 확인 offered
+  return { quiz, reason: av.reason, retry: av.state === "unavailable" && /읽지 못했어요/.test(av.reason), tidy: quiz ? "보드 정리 제안은 아직 연결 전이에요 · 노트로 퀴즈 만들기는 쓸 수 있어요" : av.reason };
 }
 
 /** The 수집함's caption: core's inbox label (첫 수집 · 새 소식 n건 · 전체 모름), never the preview's 오늘. */

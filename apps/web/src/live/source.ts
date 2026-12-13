@@ -152,12 +152,23 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
+    retry() {
+      if (offline || changing || suspended) return;
+      handle?.reload();
+      rereadTimetable?.();
+      void source.load();
+      void source.loadProposalProgress();
+    },
     calendarPage(mode) {
       if (changing || suspended || offline || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       if (mode === "first" && calendar.page) return;
       // 일정 새로고침 sits beside the date candidates' state: a failed date read is read again with it
       if (mode === "refresh") syncDates();
       void calendar.load(mode === "comparisons" ? "comparisons" : mode === "next");
+    },
+    calendarDecide(eventKey, action, date) {
+      if (changing || suspended || offline || livePhase({ overview, connection }) !== "verified") return;
+      void calendar.decide(eventKey, action, date);
     },
     snapshot: () => ({ ...(offline && { offline: true as const }), overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
       ...(calendar.page && { appliedCalendar: calendar.page }),
