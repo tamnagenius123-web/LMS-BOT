@@ -32,17 +32,30 @@ export function usageView(read?: UsageRead): { availability: Availability; usage
       forbidden: "이 계정은 사용량을 조회할 수 없어요.", unavailable: "지금은 사용량을 확인할 수 없어요." };
     return { usage, availability: { state: read?.status === "loading" ? "loading" : "unavailable", reason: messages[read?.status ?? "unavailable"] } };
   }
-  const { day, metered, spentUSD, heldUSD, capUSD, byRoute } = read.value;
+  const { day, metered, spentUSD, heldUSD, capUSD, capSource, capReached, byRoute } = read.value;
   const date = day + " (한국 시간)";
+  // BK04.1: the cap the counter enforces today, and whether it is the default or a configured one.
+  const limit = currency(capUSD), capLabel = capSource === "default" ? "기본 한도" : "설정된 한도";
+  const cap = "일일 한도 " + limit + " (" + capLabel + ")";
   if (!metered) {
-    return { usage: { ...usage, spent: "유료 호출 없음" }, availability: { state: "ok", reason: date + " · 유료 호출 없음" } };
+    return { usage: { ...usage, spent: "유료 호출 없음", limit, capLabel },
+      availability: { state: "ok", reason: [date, "유료 호출 없음", cap].join(" · ") } };
   }
-  const spent = currency(spentUSD), limit = capUSD === null ? "—" : currency(capUSD);
-  const fraction = (amount: number) => capUSD && capUSD > 0 ? Math.min(1, amount / capUSD) : 0;
+  const spent = currency(spentUSD);
+  const fraction = (amount: number) => Math.min(1, amount / capUSD);
   const parts = Object.entries(byRoute).map(([route, amount]) => ({
     label: labels[route as RouteCapability], amount: currency(amount), fraction: fraction(amount),
   }));
-  const summary = [date, "정산 " + spent, "오늘 접수분 예약 " + currency(heldUSD),
-    capUSD === null ? "일일 한도 정보 없음" : "일일 한도 " + limit, ...parts.map(p => p.label + " " + p.amount)];
-  return { usage: { spent, limit, fraction: fraction(spentUSD), parts, held: currency(heldUSD), heldFraction: fraction(heldUSD) }, availability: { state: "ok", reason: summary.join(" · ") } };
+  // A paid call refused at the cap today: say why it stopped and when the counter's Seoul day boundary refills the cap.
+  const stopped = capReached ? `일일 한도에 닿아 유료 호출이 멈췄어요 · 한도는 ${nextDay(day)} 0시(한국 시간)에 다시 채워져요` : undefined;
+  const summary = [date, "정산 " + spent, "오늘 접수분 예약 " + currency(heldUSD), cap, ...parts.map(p => p.label + " " + p.amount)];
+  return { usage: { spent, limit, fraction: fraction(spentUSD), parts, held: currency(heldUSD), heldFraction: fraction(heldUSD),
+    capLabel, ...(stopped && { capReached: stopped }) }, availability: { state: "ok", reason: summary.join(" · ") } };
+}
+
+/** The calendar day after a YYYY-MM-DD Seoul day (the counter's day boundary). */
+function nextDay(day: string): string {
+  const d = new Date(day + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 }
