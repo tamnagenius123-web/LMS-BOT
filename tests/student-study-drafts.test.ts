@@ -31,7 +31,7 @@ test("a verified private student lists and confirms only their current draft rev
       sourceMap: [], integrity: { violations: state === "failed" ? ["missing source"] : [] } };
     await vault.putArtifact({ schemaVersion: "1", ...ref, kind, state, courseKey, weekKey: week, observedAt: now,
       contentHash: revisionId, inputRefs: [], evidenceRefs: [], provenance: { state: "derived", method: "fixture" },
-      producer: { pluginId: "study-page-builder", version: "1", runId: "fixture", release: "fixture" }, data });
+      producer: { pluginId: "study-page-builder", version: "1", runId: "build-" + week + "-" + revisionId, release: "fixture" }, data });
     await vault.commitHead(ref, await vault.headRevision(tenant, artifactId));
     return { artifactId, revisionId };
   };
@@ -50,6 +50,8 @@ test("a verified private student lists and confirms only their current draft rev
   const drafts = [...first.drafts, ...second.drafts];
   assert.deepEqual(drafts.map((row: { draft: unknown }) => row.draft), [current, failed]);
   assert.equal(drafts[0].publication, null);
+  // TF02: each draft names the build run that produced it, so the student can rate that result.
+  assert.deepEqual(drafts.map((row: { runId: unknown }) => row.runId), ["build-w1-r2", "build-w2-r1"]);
   assert.equal((await send({ action: "confirm", draft: { ...current, revisionId: "missing" } })).status, 409);
   assert.equal((await send({ action: "confirm", draft: { artifactId: "study-page/absent/w", revisionId: "r" } })).status, 404);
   assert.equal((await send({ action: "confirm", draft: old })).status, 409);

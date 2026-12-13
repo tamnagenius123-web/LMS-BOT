@@ -15,6 +15,8 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
 import { isAppTenant } from "./authority-scope.js";
 import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
+import { StudentAiKeyStore } from "./student-ai-key.js";
+import type { StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
 import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { WorkspaceAuthority } from "./workspace-authority.js";
@@ -158,6 +160,24 @@ export class UserSecretAuthority {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("invalid usage day");
     return readPaidUsage(this.sql, tenantId, day);
   }
+  // The student's own SSU gateway key (BK11). The key enters here once
+  // and leaves only as the Authorization header of gateway reads.
+  async studentAiKeyView(tenantId: string, userId: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().view(tenantId, userId);
+  }
+  async studentAiKeyConnect(tenantId: string, userId: string, key: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    if (typeof key !== "string" || !/^\S{8,512}$/.test(key)) throw new TypeError("invalid gateway key shape");
+    return this.aiKeys().connect(tenantId, userId, key);
+  }
+  async studentAiKeyDisconnect(tenantId: string, userId: string): Promise<StudentAiKeyView> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().disconnect(tenantId, userId);
+  }
+  private aiKeys(): StudentAiKeyStore {
+    return new StudentAiKeyStore(this.sql, this.vaultEnv, this.proposalTransport ?? fetch);
+  }
   async providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
     await this.authorize(tenantId, userId);
     return this.providers.validate(tenantId, userId, connectionId);
@@ -194,6 +214,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
   | "generateAssignmentDraft" | "assignmentDraftReady"
+  | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
   | "workspaceUploadRecording" | "workspaceCreateEvent">;
 
