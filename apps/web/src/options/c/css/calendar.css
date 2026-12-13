@@ -191,6 +191,7 @@
 .lms-ac-open, .lms-cd-open { width: 100%; min-height: 28px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--pane); box-shadow: var(--bevel); font-size: 12.5px; font-weight: 650; line-height: 1.5; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
 .lms-ac-event[data-status="confirmed"] .lms-ac-open { background: var(--field-2); }
 .lms-ac-event[data-status="proposed"] .lms-ac-open, .lms-cd-open { background: transparent; box-shadow: none; border-color: transparent; outline: 1px dashed var(--ink-soft); outline-offset: -1px; }
+.lms-ac-event[data-removed] .lms-ac-open { box-shadow: inset 4px 0 0 var(--need); }
 .lms-ac-event[data-status="cancelled"] .lms-ac-open { background: transparent; box-shadow: none; color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .lms-ac-excerpt, .lms-cd-excerpt { font-size: 13px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
 .lms-ac-excerpt:not(:empty), .lms-cd-excerpt:not(:empty) { margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--field); }

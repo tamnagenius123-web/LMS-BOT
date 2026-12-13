@@ -174,3 +174,13 @@ test("U57: a source the school deleted is read as cited but proposes no date and
   assert.deepEqual(result.rows.map(row => row.artifactId), ["kept"]);
   assert.deepEqual(result.deadlines ?? [], []);
 });
+
+test("U57: the applied calendar keeps a confirmed event's 학교에서 삭제됨 mark so the student can review it", async () => {
+  const body = "시험은 2026년 12월 10일입니다.", [candidate] = extractDateCandidates(body, null);
+  const row = { eventKey: "k", courseKey: "course-a", status: "confirmed", date: "2026-12-10", time: null, periodStart: null, reason: null,
+    source: { artifactId: "gone", revisionId: "r" }, candidate, ref: null, decision: null, decisionStale: false };
+  const calendar = appliedCalendar(() => {}, async () => Response.json({ events: [{ ...row, removed: true }, { ...row, eventKey: "kept" }],
+    cursor: null, pending: false }));
+  await calendar.load();
+  assert.deepEqual(calendar.page?.events.map(event => [event.eventKey, event.removed]), [["k", true], ["kept", undefined]]);
+});

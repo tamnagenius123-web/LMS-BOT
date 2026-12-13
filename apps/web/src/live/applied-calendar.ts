@@ -11,6 +11,8 @@ const event = z.object({
   date: z.string().nullable(), time: z.string().nullable(), periodStart: z.string().nullable(), reason: z.string().nullable(),
   source: ref, candidate: dateCandidateSchema,
   ref: ref.nullable().optional(), decision: decision.nullable().optional(), decisionStale: z.boolean().optional(),
+  // U57: the school deleted this event's item. Only a confirmed event arrives so; it stays for the student to review.
+  removed: z.literal(true).optional(),
 });
 const pageSchema = z.object({ events: z.array(event), pending: z.boolean(), cursor: z.string().min(1).nullable(),
   lectureComparisons: studentLectureNoticesPageSchema.optional() });
