@@ -25,6 +25,11 @@ let outbound = 0;
 globalThis.fetch = async () => { outbound++; throw new Error("external network forbidden"); };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
   args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+// Ordering control for the applied-calendar loop: course-date reads are held until the student has opened an excerpt
+// (its date-source read was sent), so the view re-renders AFTER the click every time. An opened excerpt must survive
+// that re-render; before the fix it was dropped about one run in three, depending on which read finished first.
+let holdDates = null;
+const releaseDates = () => { const h = holdDates; holdDates = null; h?.release(); };
 try {
   const cookie = await fixture.connect(), owner = await fixture.owner(cookie), peer = { ...owner, userId: "fixture-peer" };
   const token = cookie.slice(cookie.indexOf("=") + 1), namespace = await collectionNamespace(owner);
@@ -99,6 +104,9 @@ try {
       calendarRequests.push(input);
       return route.fulfill({ json: calendarResponses(input) });
     }
+    const command = req.method() === "POST" && url.pathname === "/api/student/course-notices" ? req.postDataJSON() : null;
+    if (holdDates && command?.action === "date-source") setTimeout(releaseDates, 0);
+    if (holdDates && command?.action === "dates") await holdDates.held;
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
     if (url.pathname === "/api/student/course-notices" && req.postDataJSON().action === "dates" && response.ok) {
       const data = await response.clone().json();
@@ -201,12 +209,16 @@ try {
     : { events: [confirmed], cursor: "next-applied", pending: true };
   for (const theme of ["a", "b", "c", "d"]) {
     const before = calendarRequests.length;
+    let release; holdDates = { held: new Promise(done => { release = done; }), release: () => release() };
     await page.goto(origin + "/?onboarding=0&ui=" + theme + "#calendar");
     const pin = page.locator('lms-applied-calendar[day="3"]:visible button').filter({ hasText: "확정" }).first();
     await pin.click();
     assert.deepEqual(await pin.evaluate(node => [node.className, node.parentElement?.className, node.parentElement?.dataset.status]),
       ["lms-ac-open", "lms-ac-event", "confirmed"]);
     await pin.locator("..").locator("mark").waitFor();
+    assert.equal(holdDates, null, "the course-date reads finished after the excerpt was opened");
+    await page.waitForFunction(() => [...document.querySelectorAll("lms-course-dates")].every(el => el.getAttribute("data-state") !== "loading"));
+    await pin.locator("..").locator("mark").waitFor(); // still open after the view re-rendered
     assert.equal(await pin.locator("..").locator("mark").textContent(), candidate.text);
     assert.equal(await page.locator('lms-course-dates[day="3"]:visible button').filter({ hasText: dateOriginal.title }).count(), 0);
     assert.equal(calendarRequests.length - before, 1, "renders must not follow a cursor or repeatedly drain pending rounds");
@@ -230,4 +242,4 @@ try {
   assert.deepEqual(external, []);
   assert.equal(outbound, 0);
   console.log("PASS 390px production student collection namespace: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved; four live calendars opened exact spans, paged and refreshed only on click, and cleared on pagehide.");
-} finally { globalThis.fetch = originalFetch; await browser.close(); fixture.close(); }
+} finally { releaseDates(); globalThis.fetch = originalFetch; await browser.close(); fixture.close(); }
