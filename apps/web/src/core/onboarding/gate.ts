@@ -18,7 +18,7 @@
 // gates), so a first read the stage sent is known to the sheet opened after it, and the other way round.
 import { animate, SPRING } from "../motion.js";
 import type { GateView } from "./flow.js";
-import { describeIdField, shouldOpenForm, TRUST_LINE_ID, trustBlock, type GateMemory } from "./gate-sheet.js";
+import { describeIdField, paintGateWords, shouldOpenForm, TRUST_LINE_ID, type GateMemory } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -104,7 +104,6 @@ export interface StageGate {
 }
 
 const NARROW = "(max-width: 640px)";
-const DOT: Record<GateView["steps"][number]["state"], string> = { done: "✓", fail: "!", todo: "", run: "", later: "", unknown: "?" };
 
 export function createStageGate(d: StageGateDeps): StageGate {
   const { doc, live, motion, memory } = d;
@@ -159,23 +158,11 @@ export function createStageGate(d: StageGateDeps): StageGate {
     chip.textContent = v.chip;
     title.textContent = v.title;
     // the trust block's first lines describe the id field while this cell holds it
-    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, TRUST_LINE_ID.stage) : make("p", "", l.text)));
-    // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
-    const aux = v.lines.filter(l => l.aux);
-    why.hidden = !aux.length;
-    whyBody.replaceChildren(...aux.map(l => make("p", "", l.text)));
     const before = prev?.steps.map(s => s.state) ?? null;
-    steps.replaceChildren(...v.steps.map((s, i) => {
-      const li = make("li", "lms-gate__step");
-      li.dataset.state = s.state;
-      const dot = make("span", "lms-gate__dot", DOT[s.state] || String(i + 1));
-      dot.setAttribute("aria-hidden", "true");
-      li.append(dot, make("span", "lms-gate__label", s.label));
-      if (s.note) li.append(make("span", "lms-gate__note", s.note));
+    paintGateWords(doc, { lines, why, whyBody, steps }, v, TRUST_LINE_ID.stage).forEach((dot, i) => {
       // A cell changes only on a real answer; when it does, its dot springs once.
-      if (before && before[i] !== s.state) motion.play(animate(dot, [{ transform: "scale(.6)" }, { transform: "none" }], { duration: SPRING.snap.duration, easing: SPRING.snap.easing }));
-      return li;
-    }));
+      if (before && before[i] !== v.steps[i]?.state) motion.play(animate(dot, [{ transform: "scale(.6)" }, { transform: "none" }], { duration: SPRING.snap.duration, easing: SPRING.snap.easing }));
+    });
     const had = acts.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.action ?? null : null;
     const b = stageGateButtons(v).body;
     acts.replaceChildren(...b ? [(() => {
