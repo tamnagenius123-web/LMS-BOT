@@ -54,7 +54,7 @@ Budgets are in `tests/web-performance-budgets.json`, run with `--check`.
    - Nothing in apps/web or packages/contracts configures a locale.
    - The web build resolves zod's locale index to English alone (`apps/web/build.mjs`, `zodEnglishOnly`).
 2. **Options the student is not using are inert.**
-   - Option C, the default, stays in the executable script. A, B and D are built as their own IIFE bundles and carried as `<script type="text/plain" data-lms-option>`.
+   - Option C, the default, stays in the executable script. A, B and D are built as their own IIFE bundles and carried as `<script type="text/x-lms-option" data-lms-option>` (the type DP04.24's serve-time CSP hashes; changed from `text/plain` in a follow-up).
    - `options/lazy.ts` evaluates one by inserting an inline `<script>` element the first time the switcher needs it. That is synchronous, so the switcher API is unchanged. It uses no `eval` or `new Function`, so a future CSP can allow it by hash.
    - Every module an option imports from outside its folder is taken from the main bundle's registry (`globalThis.__lmsShared`, registered before `main.ts` runs). Nothing is duplicated (the total document size is unchanged by the split) and shared module state stays single.
 
