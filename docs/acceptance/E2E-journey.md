@@ -24,10 +24,10 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 | 10 | Study draft: TF02 rating (아쉬워요 + reasons + purpose) | `/api/student/feedback` (rate) | works (new) | — |
 | 11 | Study draft: hold-to-confirm | `/api/student/study-drafts` (confirm) | works | — |
 | 12 | Course notes: create and read back | `/api/student/course-notes` | works (new) | — |
-| 13 | 과목: stored lectures | `/api/student/lectures` | works | Material bytes are an owner block (#832 family) |
+| 13 | 과목: stored lectures | `/api/student/lectures` | works | No student route supplies textbook material bytes (see step 16, gap a) |
 | 14 | Recording: WAV upload with consent, transcription after cost consent (with the #972 final stitch), U40 attribution to the timetable meeting | `/api/student/recordings`, `/transcribe`, attribution | works (new) | Speech provider HTTP is the only fake; the student's own key, route, grant and meter are real |
 | 15 | Recording: live microphone (Chromium fake device), one segment uploaded and transcribed, microphone released | `/api/student/recordings*` | works (new) | — |
-| 16 | Recording → textbook pages (F4) | — | target | Owner decision on student-uploaded materials: #832 |
+| 16 | Recording → textbook pages (F4) | `GET /api/student/recordings/alignment` | target | **U46–U48 lane.** #832's units are merged; two gaps remain. (a) No student route supplies textbook material: mapping runs come from `workers/study/src/offline-mapping.ts` over vault material anchors, and no gateway route feeds them. (b) The live 복습 노트 has no 매핑 검토 entry: `notes.ts` renders it only on the preview study model. |
 | 17 | 설정: today's usage, never an invented figure | `/api/student/usage` | works (tightened) | — |
 | 18 | 설정 → AI 모델 연결 (#951): type the BAZE key, checked by a credits read only, key never left in the page, then disconnect | `/api/student/ai-key`, `/ai-key/disconnect` | works (new) | BAZE HTTP is the only fake (on the student's secret DO); #1035 is fixed by #951 |
 | 19 | 설정 → Google Workspace (#1007, #1053, #1066): status read, OAuth connect round trip (consent → callback → one token exchange), disconnect revokes | `/api/student/workspace-proof`, `/workspace/connect`, `/workspace/oauth/callback`, `/workspace/disconnect` | works (new), target for a live receipt | Google token/revoke HTTP and the consent page are fakes; the gateway routes and secret DO are real. #1036 is fixed by #1007. A live Google receipt is an owner step after redeploy |
