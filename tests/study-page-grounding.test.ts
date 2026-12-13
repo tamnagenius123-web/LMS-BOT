@@ -100,3 +100,22 @@ test("a unit left with no source-supported body fails the draft with a named vio
   assert.match(result.value.detail.integrity.violations.join(" "), /unit-1: no body block survived the source check \(RAG-06\)/);
   assert.deepEqual(result.value.detail.units[0]!.body, []);
 });
+
+// DP04.55 (F5-R1, F5-R7): a unit writer's block without evidence never becomes a page block. The canon allows only
+// evidence-backed claims, so the build refuses the unit rather than showing it as an unlabelled generated block.
+test("a block the unit writer sends without evidence is refused: no draft carries an evidence-less block", async () => {
+  for (const evidence of [null, undefined]) {
+    const { result } = await build(c => ({
+      "unit-1": { cue: "성적", ...unitShape, blocks: [
+        { kind: "quote", text: "중간고사 반영률은 30%입니다.", locator: "canvas:grading", evidence: ev(c.grading, { kind: "span", start: 0, end: 17 }) },
+        { kind: "generated-interpretation", text: "근거 없이 만든 해설입니다.", locator: "canvas:grading", ...(evidence === undefined ? {} : { evidence }) }] },
+      "unit-2": { cue: "과제", ...unitShape, blocks: [{ kind: "quote", text: HOMEWORK, locator: "canvas:homework", evidence: ev(c.homework) }] },
+    }));
+    if (result.ok) {
+      assert.notEqual(result.value.status, "draft", "an evidence-less block never yields a usable draft");
+      const value = result.value;
+      if ("detail" in value) for (const unit of value.detail.units) for (const block of unit.body) assert.ok(block.evidence, "every stored block cites a source");
+    }
+    assert.ok(!result.ok || result.value.status === "failed", `refused (${evidence === null ? "null" : "missing"} evidence): ${JSON.stringify(result.ok ? result.value.status : result.code)}`);
+  }
+});
