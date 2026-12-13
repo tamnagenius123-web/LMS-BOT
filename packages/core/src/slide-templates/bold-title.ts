@@ -31,7 +31,8 @@ export const boldTitle: SlideTemplate = {
     ],
   },
   exportClaims: [
-    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; no text opacity is used, so no alpha approximation is expected, but none is claimed until read back" },
+    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; no text opacity is used, so no alpha approximation is expected, but none is claimed until read back",
+      synthetic: { result: "PASSED", ref: "tests/slides-export-templates.test.ts" } },
     { target: "pptx", status: "NOT_RUN", condition: "SK03.2 export-only adapter; no readback has been run for this template" },
   ],
   deviations: [
