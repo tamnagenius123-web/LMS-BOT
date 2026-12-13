@@ -53,6 +53,9 @@ export interface TenantProviderFactoryDeps {
     profiles: BazeProfilePort;
     settlement?: BazeUnbilledSettlementRule;
     uncappedOutputTokens?: Readonly<Record<string, number>>;
+    // A limiter the caller keeps across factory instances (one per
+    // member account); without it the factory keeps its own per instance.
+    rateLimiter?: BazeRateLimiter;
     onBillingDrift?: (validation: BazeReceiptValidation) => void;
   };
 }
@@ -95,7 +98,7 @@ export class TenantProviderFactory {
       if (!routed)
         throw new ProviderFactoryRefusal("adapter_unavailable",
           "BAZE dispatch requires the routed paid meter with durable attempt identity and native credit accounting");
-      let limiter = this.bazeLimiters.get(connection.connectionId);
+      let limiter = this.deps.baze.rateLimiter ?? this.bazeLimiters.get(connection.connectionId);
       if (!limiter) {
         limiter = new BazeRateLimiter();
         this.bazeLimiters.set(connection.connectionId, limiter);

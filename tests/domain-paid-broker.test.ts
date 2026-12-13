@@ -18,6 +18,7 @@ import { registerDomainPaidPolicy } from "../workers/gateway/src/durable/domain-
 import { domainSpeechAudio } from "../workers/gateway/src/durable/domain-speech-audio.js";
 import type { StudentCollectionAuthorityEnv } from "../workers/gateway/src/student-collection-authority.js";
 import test from "node:test";
+import { BAZE_CATALOG_REVISION } from "../packages/contracts/src/model-routing.js";
 import { domainPaidReady, domainPaidGateway } from "../workers/gateway/src/domain-paid.js";
 import type { StudentCollectionAuthority } from "../packages/contracts/src/student-collection.js";
 
@@ -25,6 +26,11 @@ const owner = "app:" + "9".repeat(32);
 const profileDate = Date.parse("2026-12-02T00:00:00Z");
 const authority: StudentCollectionAuthority = { tenantId: owner, userId: owner, generation: 1, sessionDigest: "1".repeat(64) };
 const actionId = "notice-digest.classify";
+// The BK11 grant pin: the deployment SSU connection under the owner's models.
+const BAZE_PIN = { subBudgetUSD: 0.2, connectionId: "deployment-ssu-baze", credentialVersion: 1, routeRevision: 1,
+  priceRevision: BAZE_CATALOG_REVISION, provider: "ssu-baze", reasoningEffort: "high",
+  lowModel: "glm-5.3-flash", mediumModel: "deepseek-v4.1-flash", highModel: "deepseek-v4.1-flash",
+  creditsPerUsd: 1000, maskingCreditsPerCall: 5 } as const;
 test("an unbound broker cannot admit or dispatch paid work", async () => {
   assert.equal(await domainPaidReady({}, authority, actionId), false);
   const response = await domainPaidGateway({}).generate(authority, actionId, {
@@ -34,11 +40,11 @@ test("an unbound broker cannot admit or dispatch paid work", async () => {
   assert.deepEqual(response, { ok: false, code: "budget_wait" });
 });
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, opts: { baze?: boolean } = {}) {
   const db = nodeSqlitePort(); t.after(db.close);
   const objects = new MemoryObjectStore(), vault = new VaultStore(objects);
-  let session = true, invalidateOnCount = false;
-  const calls: string[] = [];
+  let session = true, invalidateOnCount = false, bazeStatus = 200;
+  const calls: string[] = [], bazePayloads: Record<string, unknown>[] = [];
   const http: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname; calls.push(path);
     if (path.endsWith("/input_tokens")) {
@@ -47,8 +53,12 @@ async function fixture(t: TestContext) {
     }
     if (path.endsWith("/transcriptions")) return Response.json({ id: "fixture-audio", text: "sound",
       words: [{ word: "sound", start: 0, end: 0.5 }], usage: { cost: 0.0001 } });
-    assert.equal(path, "/v1/responses");
-    const input = JSON.parse(JSON.parse(String(init?.body)).input);
+    const bazeCall = path === "/v1/gateway/chat/completions";
+    if (!bazeCall) assert.equal(path, "/v1/responses");
+    const body = JSON.parse(String(init?.body));
+    if (bazeCall) bazePayloads.push(body);
+    if (bazeCall && bazeStatus !== 200) return Response.json({ error: { message: "fixture" } }, { status: bazeStatus });
+    const input = JSON.parse(bazeCall ? body.messages[1].content : body.input);
     const output = input.stage === "outline" ? { units: [{ unitId: "unit1", header: "Unit", memberArtifactIds: ["member"], expectedSelfTest: 0, expectedCheckpoints: 0 }] }
       : input.stage === "unit" ? { cue: "cue", summary: "summary", readCheck: "review",
         blocks: [{ kind: "generated-interpretation", text: "summary", locator: "fixture://item",
@@ -57,6 +67,10 @@ async function fixture(t: TestContext) {
       : input.stage === "final" ? { title: "Generated", overview: "Overview" }
       : { categories: [{ kind: "general", start: 0, end: 5 }], urgency: { level: "unspecified", spans: [] } };
     const text = JSON.stringify(output);
+    // The real BAZE shape: no billing block; usage includes reasoning tokens.
+    if (bazeCall) return Response.json({ id: "fixture-chatcmpl", object: "chat.completion", model: body.model,
+      choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: text } }], metadata: null, moderation: null,
+      usage: { prompt_tokens: 55, completion_tokens: 573, completion_tokens_details: { reasoning_tokens: 89 } } });
     return Response.json({ id: "synthetic-generation", status: "completed", model: TERRA_MODEL,
       output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: { input_tokens: 10, output_tokens: 10 } });
   };
@@ -69,6 +83,13 @@ async function fixture(t: TestContext) {
     routes.registerConnection({ ...ref, credentialKind: "api-key", provider, secretRef: provider,
       credentialVersion: 1, status: "active", routeRevision: 0, pricingRevision: provider === "openai" ? "test-rates" : MAI_TRANSCRIBE_PRICING.verifiedAt, capabilityObservations: {} });
     assert.equal(routes.switchRoute(owner, owner, provider === "openai" ? "generation" : "lecture-stt", provider).status, "switched");
+  }
+  if (opts.baze) { // The deployment SSU connection (SSU_API_KEY), as the operator registers it.
+    const ref = { tenantId: owner, userId: owner, connectionId: "deployment-ssu-baze" };
+    keys.store(ref, { kind: "ssu-baze-api-key", apiKey: "fixture-only" });
+    routes.registerConnection({ ...ref, credentialKind: "api-key", provider: "ssu-baze", secretRef: "vault-ref:ssu-baze",
+      credentialVersion: 1, status: "active", routeRevision: 0, pricingRevision: BAZE_CATALOG_REVISION, capabilityObservations: {} });
+    assert.equal(routes.switchRoute(owner, owner, "generation", "deployment-ssu-baze").status, "switched");
   }
   const secret = new UserSecretAuthority(db.sql, strings, async id => id === owner, http, {
     sessionCurrent: async a => session && a.sessionDigest === authority.sessionDigest, audio: domainSpeechAudio(objects), now: () => profileDate,
@@ -86,7 +107,7 @@ async function fixture(t: TestContext) {
   };
   const grant = (actions: DomainPaidAction[]) => registerDomainPaidPolicy(db.sql, owner, {
     capUSD: 0.5, startsAtMs: profileDate - 1000, endsAtMs: profileDate + 60_000, actions,
-    generation: { subBudgetUSD: 0.2, connectionId: "openai", credentialVersion: 1, routeRevision: 1,
+    generation: opts.baze ? BAZE_PIN : { subBudgetUSD: 0.2, connectionId: "openai", credentialVersion: 1, routeRevision: 1,
       priceRevision: "test-rates", model: TERRA_MODEL, inputUpperPerMillion: TERRA_PRICING.inputUpperPerMillion,
       outputPerMillion: TERRA_PRICING.outputPerMillion },
     speech: { subBudgetUSD: 0.2, connectionId: "openrouter", credentialVersion: 1, routeRevision: 1,
@@ -107,7 +128,7 @@ async function fixture(t: TestContext) {
       actionId, tenantId: owner, userId: owner, requestId, authority: a, input,
     }) }), ports);
   };
-  return { env, calls, grant, send, original, secret, objects, db, gateway, revokeOnCount() { invalidateOnCount = true; } };
+  return { env, calls, bazePayloads, setBazeStatus(status: number) { bazeStatus = status; }, grant, send, original, secret, objects, db, gateway, revokeOnCount() { invalidateOnCount = true; } };
 }
 
 test("a service-bound paid classification requires its own grant and debits the selected student's ledger", async t => {
@@ -165,4 +186,42 @@ test("media's bound speech port reads a pinned chunk and charges once across ide
   assert.deepEqual(f.calls, ["/api/v1/audio/transcriptions"]);
   const receipts = f.db.sql.rows("SELECT route,status,accounted_usd FROM paid_receipts");
   assert.deepEqual(receipts.map(r => ({ ...r })), [{ route: "lecture-stt", status: "settled", accounted_usd: 0.0001 }]);
+});
+
+const noticeInput = async (f: Awaited<ReturnType<typeof fixture>>) => ({ tenantId: owner, userId: owner, runId: "run1",
+  source: await f.original("RawItem", "notice", { tenantId: owner, sourceId: "fixture", itemId: "notice", courseKey: "course",
+    kind: "notice", modifiedAt: "2026-11-30T00:00:00Z", body: "hello students", title: "hello", bodyFetched: true, attachments: [], sourceLocator: "fixture://notice" }) });
+
+test("a BAZE-pinned grant classifies through the deployment SSU connection and settles native credits", async t => {
+  const f = await fixture(t, { baze: true });
+  f.grant([actionId]);
+  assert.equal(await domainPaidReady(f.env, authority, actionId), true);
+  assert.equal((await (await f.send(actionId, await noticeInput(f), "baze-funded")).json()).value.status, "classified");
+  assert.deepEqual(f.calls, ["/v1/gateway/chat/completions"]); // no Terra call, no token-count preflight
+  assert.equal(f.bazePayloads[0]!.model, "deepseek-v4.1-flash"); // notice-extract is a medium-tier task
+  assert.equal(f.bazePayloads[0]!.reasoning_effort, "high");
+  const receipts = f.db.sql.rows("SELECT route,status,connection_id,native_amount,native_unit FROM paid_receipts");
+  assert.deepEqual(receipts.map(r => ({ ...r })), [{ route: "generation", status: "settled",
+    connection_id: "deployment-ssu-baze", native_amount: 5.7041, native_unit: "credits" }]);
+});
+
+test("exhausted BAZE credits refuse as budget_wait with no substitute route", async t => {
+  const f = await fixture(t, { baze: true });
+  f.grant([actionId]); f.setBazeStatus(402);
+  const r = await f.gateway.generate(authority, actionId, { tenantId: owner, requestId: "synthetic/credits",
+    task: "notice-extract", effort: "medium", maxOutputTokens: 100, instructions: "classify", input: "{}" });
+  assert.deepEqual(r, { ok: false, code: "budget_wait" });
+  assert.deepEqual(f.calls, ["/v1/gateway/chat/completions"]);
+});
+
+test("the grant's BAZE pin accepts only the owner models, the deployment connection and the measured rule", async t => {
+  const f = await fixture(t, { baze: true });
+  const bad = (over: Record<string, unknown>) => () => registerDomainPaidPolicy(f.db.sql, owner, {
+    capUSD: 0.5, startsAtMs: 0, endsAtMs: 1, actions: [actionId], generation: { ...BAZE_PIN, ...over } as never });
+  assert.throws(bad({ highModel: "claude-opus-5-5" }));
+  assert.throws(bad({ lowModel: "deepseek-v4.1-flash" }));
+  assert.throws(bad({ reasoningEffort: "medium" }));
+  assert.throws(bad({ connectionId: "openai" }));
+  assert.throws(bad({ maskingCreditsPerCall: 0 }));
+  assert.throws(bad({ model: TERRA_MODEL })); // never both pins in one route
 });
