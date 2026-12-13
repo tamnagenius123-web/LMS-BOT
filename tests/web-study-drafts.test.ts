@@ -94,3 +94,16 @@ test("the excerpt marks the cited span, lists the cited transcript time, and nam
   assert.deepEqual(studyExcerpt(source, { kind: "body" }), { before: "", mark: "", after: "공지: 기말은 12월 셋째 주" });
   assert.equal(studyExcerpt(null, { kind: "page", page: 4 }), null);
 });
+
+// U51.2: F5-R4 markers, one meaning per kind, never by colour alone.
+import { studyMarkerLabel } from "../apps/web/src/live/study-drafts.js";
+
+test("markers survive the page read with their evidence, and each kind has one short Korean label", async () => {
+  const marked = { ...unitRow, units: [{ ...unitRow.units[0]!, markers: [{ kind: "keyword", text: "기말", evidence: ev({ kind: "body" }) }] }] };
+  const page = await readDraftPage(async () => Response.json({ drafts: [marked], cursor: null }));
+  assert.deepEqual(page!.drafts[0]!.units[0]!.markers, [{ kind: "keyword", text: "기말", evidence: ev({ kind: "body" }) }]);
+  assert.deepEqual(["core-sentence", "memorization", "evidence", "emphasis", "keyword", "exam-point"].map(k => studyMarkerLabel(k as never)),
+    ["핵심 문장", "암기 어휘", "근거·예시", "교수 강조", "대표 키워드", "시험 포인트"]);
+  const older = await readDraftPage(async () => Response.json({ drafts: [unitRow], cursor: null }));
+  assert.deepEqual(older!.drafts[0]!.units[0]!.markers, [], "a draft without markers reads as none");
+});

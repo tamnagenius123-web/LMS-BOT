@@ -564,7 +564,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const ratio = !total ? "—" : !round ? "모름" : `${round.retained ? "이전 " : ""}${counts.collected}/${total}`;
 
   const inbox = input.inbox !== undefined && phase === "verified"
-    ? projectStudentInbox(input.inbox, input.inboxEpoch ?? 0, stored?.retained) : null;
+    ? projectStudentInbox(input.inbox, input.inboxEpoch ?? 0, stored?.retained, now) : null;
   const timing = roundTiming(round?.result);
   const unknown = courses.filter(course => course.newCount === null);
   const stale = !round || round.retained || unknown.length > 0;

@@ -8,6 +8,7 @@ const anchor = z.discriminatedUnion("kind", [z.object({ kind: z.literal("body") 
   z.object({ kind: z.literal("page"), page: z.int().positive() }), z.object({ kind: z.literal("span"), start: offset, end: offset })]);
 // U51.1: every block names the source it came from; a block without one is shown as generated, never as a quote.
 const evidence = pin.extend({ anchor }).nullable().default(null);
+const markerKind = z.enum(["core-sentence", "memorization", "evidence", "emphasis", "keyword", "exam-point"]);
 const blockKind = z.enum(["quote", "professor-interpretation", "generated-interpretation", "body"]);
 const row = z.object({ draft: pin, title: z.string(), overview: z.string(), courseKey: z.string(), weekKey: z.string(),
   state: z.enum(["draft", "failed"]), observedAt: z.iso.datetime({ offset: true }), publication: pin.nullable(),
@@ -15,7 +16,8 @@ const row = z.object({ draft: pin, title: z.string(), overview: z.string(), cour
     body: z.array(z.object({ kind: blockKind, text: z.string(), evidence })).default([]),
     summary: z.string(), readCheck: z.string().default(""),
     selfTest: z.array(z.object({ question: z.string(), answer: z.string(), evidence })),
-    checkpoints: z.array(z.object({ text: z.string(), evidence })) })), violations: z.array(z.string()) });
+    checkpoints: z.array(z.object({ text: z.string(), evidence })),
+    markers: z.array(z.object({ kind: markerKind, text: z.string(), evidence })).default([]) })), violations: z.array(z.string()) });
 const list = z.object({ drafts: z.array(row).max(20), cursor: z.string().min(1).nullable() });
 export type DraftPage = z.infer<typeof list>;
 export type DraftPin = z.infer<typeof pin>;
@@ -82,3 +84,9 @@ export function studyExcerpt(source: StudySource | null, at: StudyAnchor): { bef
   }
   return { before: "", mark: "", after: text.slice(0, LEAD) + (text.length > LEAD ? "…" : "") };
 }
+
+const MARKER = { "core-sentence": "핵심 문장", memorization: "암기 어휘", evidence: "근거·예시", emphasis: "교수 강조",
+  keyword: "대표 키워드", "exam-point": "시험 포인트" } as const;
+export type StudyMarkerKind = keyof typeof MARKER;
+/** U51.2: F5-R4's one meaning per marker kind, said in words so colour is never the only signal. */
+export function studyMarkerLabel(kind: StudyMarkerKind): string { return MARKER[kind]; }

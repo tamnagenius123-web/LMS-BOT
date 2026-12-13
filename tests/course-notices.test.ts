@@ -32,11 +32,12 @@ async function fixture(t: TestContext) {
   const env = { AUDIT: audit as AuditPort, VAULT: bucket, STUDENT_OVERVIEW: timetableOverviewPort(timetable, term),
     APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
       enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
-  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string } = {}) {
+  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string;
+    dueAt?: string; sourceLocator?: string; attachments?: RawItem["attachments"] } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
     const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, code, section), kind: opts.kind ?? "notice",
-      sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: "fixture:original", attachments: [],
-      modifiedAt: stamp, bodyFetched: true };
+      sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: opts.sourceLocator ?? "fixture:original",
+      attachments: opts.attachments ?? [], modifiedAt: stamp, bodyFetched: true, ...(opts.dueAt ? { dueAt: opts.dueAt } : {}) };
     const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,
       revisionId: opts.revision ?? "r1", contentHash: id + (opts.revision ?? "r1"), kind: "RawItem", state: "complete",
       courseKey: data.courseKey, data, producer: { pluginId: "lms-watch", version: "1", runId: "test", release: "fixture" },
@@ -95,6 +96,23 @@ test("date pages bind course, cursor and original revision and preserve unconfir
   assert.equal((await f.send({ action: "dates" })).status, 503);
 });
 
+// U54: an assignment whose description omits its deadline still shows as due. The LMS deadline is offered as one
+// 'LMS 마감' candidate in KST that cites the assignment revision; it is a candidate the student confirms, like body dates.
+test("the dates route offers an assignment's LMS deadline in KST as an 'LMS 마감' candidate citing the assignment", async t => {
+  const f = await fixture(t);
+  const late = await f.seed("a", { kind: "assignment", body: "보고서를 제출하세요.", dueAt: "2026-12-14T14:59:59Z" });
+  const midnight = await f.seed("b", { kind: "assignment", body: "", dueAt: "2026-12-14T15:00:00Z" });
+  await f.seed("c", { kind: "assignment", body: "마감 없음" });
+  await f.seed("d", { body: "공지", dueAt: "2026-12-14T14:59:59Z" });
+  const { sources } = await (await f.send({ action: "dates" })).json();
+  const byId = new Map(sources.map((source: { artifactId: string }) => [source.artifactId, source]));
+  assert.deepEqual(byId.get(late.artifactId), { ...late, kind: "assignment", title: "공지 a", dates: [],
+    lmsDeadline: { label: "LMS 마감", dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59" }, cancellation: null });
+  assert.deepEqual((byId.get(midnight.artifactId) as { lmsDeadline: object }).lmsDeadline,
+    { label: "LMS 마감", dueAt: "2026-12-14T15:00:00Z", date: "2026-12-15", time: "00:00" });
+  for (const source of sources) if (source.title !== "공지 a" && source.title !== "공지 b") assert.equal("lmsDeadline" in source, false);
+});
+
 test("the student's timetable opens only current, personally observed notices for its exact source and section", async t => {
   const f = await fixture(t);
   const wanted = await f.seed("wanted"), other = await f.seed("other", { section: "02" }), peer = await f.seed("peer", { peer: true });
@@ -106,7 +124,8 @@ test("the student's timetable opens only current, personally observed notices fo
     const page = await response.json(); notices.push(...page.notices); cursor = page.cursor;
   } while (cursor);
   assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
-  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted", classification: null });
+  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted",
+    classification: null, sourceUrl: null, attachmentCount: 0 });
   for (const ref of [other, peer, wrongSource]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
   assert.equal((await f.send({ action: "read", ...assignment })).status, 200);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
@@ -129,7 +148,7 @@ test("only ordinary notice detail discloses stored evidence, after rechecking th
   assert.deepEqual(await detail.json(), { title: "공지 exam", body, classification: {
     categories: [{ kind: "exam", evidence: { start: 0, end: 2, text: "시험" } }],
     urgency: { level: "unspecified", evidence: [] },
-  } });
+  }, sourceUrl: null, attachmentCount: 0 });
   assert.deepEqual(await (await f.send({ action: "date-source", ...pin })).json(), { title: "공지 exam", body });
   assert.equal(generations, 1);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /시험 범위|fixture-generation/);
@@ -253,4 +272,22 @@ test("date pages carry a stored notice's class-cancellation span, and a withdraw
   const pin2 = await f.seed("cancel", { body: revised, revision: "r2" });
   await classifier({ kind: "general", text: "수업은" }).classify({ ...f.owner, source: { ...pin2, tenantId: f.owner.tenantId }, runId: "r2" });
   assert.equal((await read()).find(x => x.artifactId === pin2.artifactId)?.cancellation, null);
+});
+
+test("an attachment-only notice reads with its attachment count and the LMS link, never the file locators", async t => {
+  const f = await fixture(t), lms = "https://canvas.ssu.ac.kr/courses/1/discussion_topics/9";
+  const files = [{ name: "", sourceLocator: "https://canvas.ssu.ac.kr/files/555/download" },
+    { name: "", sourceLocator: "https://canvas.ssu.ac.kr/files/556/download" }];
+  const pin = await f.seed("files", { body: "", sourceLocator: lms, attachments: files });
+  const read = await f.send({ action: "read", ...pin });
+  assert.equal(read.status, 200);
+  const detail = await read.json();
+  assert.deepEqual(detail, { title: "공지 files", body: "", classification: null, sourceUrl: lms, attachmentCount: 2 });
+  assert.doesNotMatch(JSON.stringify(detail), /\/files\//);
+  // The date projection is unchanged: it never carries the link or the attachments.
+  assert.deepEqual(await (await f.send({ action: "date-source", ...pin })).json(), { title: "공지 files", body: "" });
+  // A locator that carries a capability never becomes a browser link.
+  const signed = await f.seed("signed", { sourceLocator: lms + "?verifier=abc", attachments: files.slice(0, 1) });
+  assert.deepEqual(await (await f.send({ action: "read", ...signed })).json(),
+    { title: "공지 signed", body: "원문 signed", classification: null, sourceUrl: null, attachmentCount: 1 });
 });

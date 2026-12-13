@@ -9,6 +9,8 @@ export const studentInboxIntentSchema = z.strictObject({ requestId: browserRefSc
   cursor: z.string().min(1).max(2048).optional(), comparisonCursor: z.string().min(1).max(4096).optional() });
 export const studentInboxItemSchema = studentNotebookPinSchema.extend({
   kind: z.enum(["notice", "assignment"]), title: z.string(), modifiedAt: z.string(), classification: noticeClassificationSchema.nullable(),
+  // U54: an assignment's LMS deadline exactly as the school served it (RawItem.dueAt); absent when none was stored.
+  dueAt: z.string().optional(),
 });
 export const studentInboxSchema = z.strictObject({
   roundId: browserRefSchema, sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), baseline: z.boolean(),

@@ -6,7 +6,10 @@ const detail = z.strictObject({ title: z.string(), body: z.string() });
 // U52.1: a notice's stored class-cancellation span, quoted from its body (null when its classification is anything else)
 const evidence = z.strictObject({ start: z.number().int().nonnegative(), end: z.number().int().positive(), text: z.string().min(1) });
 const source = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string(),
-  kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema), cancellation: evidence.nullable().optional() });
+  kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema),
+  // U54: accepted so the page still parses; the calendar list does not draw the 'LMS 마감' candidate yet.
+  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string() }).optional(),
+  cancellation: evidence.nullable().optional() });
 const page = z.strictObject({ sources: z.array(source), cursor: z.string().min(1).nullable() });
 export interface CourseDate extends Omit<z.infer<typeof source>, "dates"> { courseKey: string; candidate: DateCandidate }
 /** A stored notice whose body cancels a class (its class-cancellation span), whichever round stored it. */
@@ -40,7 +43,7 @@ async function readCourse(courseKey: string, signal: AbortSignal, send: typeof f
     if (seen.size >= MAX_COURSE_PAGES || budget.remaining === 0) return { rows, cancellations, complete: false };
     budget.remaining--;
     const result = page.parse(await read({ action: "dates", courseKey, cursor }, signal, send));
-    for (const { dates, cancellation, ...original } of result.sources) {
+    for (const { dates, cancellation, lmsDeadline: _deadline, ...original } of result.sources) {
       for (const candidate of dates) rows.push({ ...original, courseKey, candidate });
       if (cancellation) cancellations.push({ courseKey, artifactId: original.artifactId, revisionId: original.revisionId, title: original.title, evidence: cancellation });
     }

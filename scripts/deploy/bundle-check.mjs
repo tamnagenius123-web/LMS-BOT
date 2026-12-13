@@ -11,7 +11,7 @@
 //   3. `wrangler dev <bundle> --no-bundle --local`: the dry-run output itself starts under the pinned workerd with the
 //      Worker's declared bindings simulated locally, and GET /health must answer 200 {"worker": <name>, "status": "ok"}.
 // Never runs `wrangler deploy` without --dry-run, `wrangler login`, or anything that needs an account.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -26,7 +26,29 @@ const root = resolve(flag("root", join(repo, "workers")));
 const names = flag("workers", "") ? flag("workers").split(",") : readdirSync(root).filter(n => existsSync(join(root, n, "wrangler.toml"))).sort();
 const gzipLimit = Number(flag("gzip-limit-kib", "3072")) * 1024;
 const smoke = !args.includes("--no-smoke");
-const wranglerBin = join(createRequire(join(repo, "package.json")).resolve("wrangler/package.json"), "..", "bin", "wrangler.js");
+// Preflight: wrangler and the workerd binary must run here before any Worker is tried. A missing install or a platform
+// without a workerd build fails loudly with the cause and the fix (exit 2), never as an empty red.
+// BUNDLE_CHECK_RESOLVE_FROM and BUNDLE_CHECK_WORKERD exist only so tests/deploy-bundle-check.test.ts can prove this.
+const preflightFail = (cause, fix) => { console.log(`FAIL preflight: ${cause}; ${fix}`); process.exit(2); };
+const INSTALL = "run pnpm install --frozen-lockfile at the repo root (wrangler is a pinned devDependency; workerd comes with it)";
+let wranglerPkg;
+try { wranglerPkg = createRequire(join(resolve(process.env.BUNDLE_CHECK_RESOLVE_FROM ?? repo), "package.json")).resolve("wrangler/package.json"); }
+catch { preflightFail("wrangler is not installed (node cannot resolve wrangler/package.json)", INSTALL); }
+const wranglerBin = join(wranglerPkg, "..", "bin", "wrangler.js");
+let workerdBin = process.env.BUNDLE_CHECK_WORKERD;
+if (!workerdBin) {
+  try { workerdBin = createRequire(createRequire(wranglerPkg).resolve("miniflare/package.json"))("workerd").default; }
+  catch (error) {
+    const why = String(error?.message ?? error).split("\n").map(line => line.trim()).find(Boolean);
+    preflightFail(`the workerd binary is missing for ${process.platform}-${process.arch}${why ? ` (${why})` : ""}`,
+      `${INSTALL}; workerd ships builds for linux, darwin and windows on x64 and arm64 only`);
+  }
+}
+const probe = spawnSync(workerdBin, ["--version"], { encoding: "utf8", timeout: 30_000 });
+if (probe.status !== 0) {
+  preflightFail(`the workerd binary at ${workerdBin} does not run here (${probe.error?.code ?? `exit ${probe.status}`}${probe.stderr ? ": " + probe.stderr.trim().split("\n")[0] : ""})`,
+    `${INSTALL}; if it is installed, this machine cannot run the workerd build for its platform`);
+}
 
 // No credentials, no telemetry, no update notice: nothing here may reach an account.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLOUDFLARE_|CF_)/.test(k)));
@@ -48,6 +70,9 @@ const freePort = () => new Promise((ok, fail) => {
 // wrangler colours its output even off a TTY; reports here are plain text.
 const plain = text => text.replace(/\x1b\[[0-9;]*m/g, "");
 const kib = bytes => (bytes / 1024).toFixed(2) + " KiB";
+// The lines that say why: wrangler's errors when it printed any, otherwise its last lines (never an empty reason).
+const tail = text => { const lines = text.trim().split("\n"), errors = lines.filter(l => /ERROR|Could not resolve|No such module/.test(l));
+  return (errors.length ? errors : lines).slice(-8).join("\n"); };
 // esbuild names each missing module: `Could not resolve "x"`; workerd names one it cannot load: `No such module "x"`.
 const missing = text => [...new Set([...text.matchAll(/(?:Could not resolve|No such module) "([^"]+)"/g)].map(m => m[1]))];
 
@@ -80,6 +105,7 @@ async function smokeHealth(name, dir, main) {
 
 const outRoot = mkdtempSync(join(tmpdir(), "lms-bot-bundle-"));
 const rows = [];
+const report = row => { rows.push(row); console.log(row.line); };
 try {
   for (const name of names) {
     const dir = join(root, name), outdir = join(outRoot, name), started = Date.now();
@@ -87,8 +113,8 @@ try {
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
     if (dry.code !== 0) {
       const modules = missing(dry.out);
-      rows.push({ name, ok: false, line: `FAIL ${name}: wrangler deploy --dry-run exited ${dry.code}`
-        + (modules.length ? `; unresolved module(s): ${modules.join(", ")}` : "") + "\n" + dry.out.trim().split("\n").filter(l => /ERROR|Could not resolve|No such module/.test(l)).slice(0, 8).join("\n") });
+      report({ name, ok: false, line: `FAIL ${name}: wrangler deploy --dry-run exited ${dry.code}`
+        + (modules.length ? `; unresolved module(s): ${modules.join(", ")}` : "") + "\n" + tail(dry.out) });
       continue;
     }
     const files = readdirSync(outdir).filter(f => /\.(m?js|wasm|bin|txt|html)$/.test(f) && f !== "README.md");
@@ -96,15 +122,14 @@ try {
     const gzip = gzipSync(Buffer.concat(files.map(f => readFileSync(join(outdir, f))))).length;
     const main = files.find(f => /\.m?js$/.test(f));
     const size = `${kib(raw)} raw, ${kib(gzip)} gzip (limit ${kib(gzipLimit)} gzip), bundled in ${seconds} s`;
-    if (gzip > gzipLimit) { rows.push({ name, ok: false, line: `FAIL ${name}: bundle ${kib(gzip)} gzip is over the ${kib(gzipLimit)} limit · ${size}` }); continue; }
-    if (!smoke) { rows.push({ name, ok: true, line: `ok   ${name}: ${size}` }); continue; }
+    if (gzip > gzipLimit) { report({ name, ok: false, line: `FAIL ${name}: bundle ${kib(gzip)} gzip is over the ${kib(gzipLimit)} limit · ${size}` }); continue; }
+    if (!smoke) { report({ name, ok: true, line: `ok   ${name}: ${size}` }); continue; }
     const health = await smokeHealth(name, dir, join(outdir, main));
-    rows.push(health.ok ? { name, ok: true, line: `ok   ${name}: ${size}; workerd GET /health 200 ${JSON.stringify(health.body)}` }
+    report(health.ok ? { name, ok: true, line: `ok   ${name}: ${size}; workerd GET /health 200 ${JSON.stringify(health.body)}` }
       : { name, ok: false, line: `FAIL ${name}: ${size}; ${health.reason}` });
   }
 } finally { rmSync(outRoot, { recursive: true, force: true }); }
 
-for (const row of rows) console.log(row.line);
 const failed = rows.filter(r => !r.ok).length;
 console.log(`${rows.length - failed}/${rows.length} Workers bundle${smoke ? " and answer /health" : ""}; ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

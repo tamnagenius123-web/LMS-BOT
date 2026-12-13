@@ -18,7 +18,7 @@ function routes(page, { generation }) {
       verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
     if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: [course], updatedAt: null } });
     if (url.pathname === "/api/student/tasks") return route.fulfill({ json: { generationReady: generation, tasks: [] } });
-    if (url.pathname === "/api/student/usage") return route.fulfill({ json: { day: "2026-09-15", metered: true, spentUSD: 1.5, heldUSD: 0.2, capUSD: 3,
+    if (url.pathname === "/api/student/usage") return route.fulfill({ json: { day: "2026-09-15", metered: true, spentUSD: 1.5, heldUSD: 0.2, capUSD: 3, capSource: "explicit", capReached: false,
       byRoute: { generation: 1, transcription: 0.5 } } });
     return route.fulfill({ status: 503, json: {} });
   });
