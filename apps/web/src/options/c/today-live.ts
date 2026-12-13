@@ -24,6 +24,9 @@ import { dateWords, inboxCell, studyWords } from "./today-words.js";
 /** Server reasons arrive verbatim and may already end a sentence. */
 const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
 
+/** A course chip's next meeting, in the strip and on each minute tick. */
+const meetWord = (c: ViewModel["courses"][number]) => c.next ? `다음 ${c.next}` : "시간표에 요일 없음";
+
 export function initTodayLive(app: AppC): ViewMod {
   const { ctx } = app;
   const m = () => app.m();
@@ -147,7 +150,7 @@ export function initTodayLive(app: AppC): ViewMod {
     wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(`${c.name} · ${c.caption}`)}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.firstCollection ? "첫 수집" : c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
-        <span class="cc-meet t-cap">${esc(c.next ? `다음 ${c.next}` : "시간표에 요일 없음")}</span></button>`).join("")}</div>
+        <span class="cc-meet t-cap">${esc(meetWord(c))}</span></button>`).join("")}</div>
       <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${vm.term ? `<span class="t-cap">${esc(vm.term.label)}</span>` : ""}${vm.run.duration !== "—" ? `<span class="t-cap">${retainedRound(vm) ? "이전 수집" : "수집"} ${esc(vm.run.window)} · ${esc(vm.run.duration)}</span>` : ""}${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
   }
 
@@ -199,6 +202,27 @@ export function initTodayLive(app: AppC): ViewMod {
       <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(study.text)}</p>${study.href ? `<a class="btn btn-ghost btn-sm rail-go" href="${study.href}">${esc(study.cta)}</a>` : ""}</div>`;
   }
 
+  /** U74: a minute tick, in place: the LCD (a passed date drops out), each chip's next meeting, and the now-line. Nothing
+   *  focusable is replaced. */
+  function paintClock() {
+    const vm = m();
+    paintIdent(vm);
+    for (const b of document.querySelectorAll<HTMLElement>("#c-strip .cchip[data-course]")) {
+      const c = vm.courses.find(x => x.id === b.dataset.course), meet = b.querySelector(".cc-meet");
+      if (c && meet) meet.textContent = meetWord(c);
+    }
+    const tl = $("#c-trail .tl");
+    if (!tl || !vm.classes.length) return;
+    const t = document.createElement("template");
+    t.innerHTML = timelineHTML(vm);
+    const fresh = t.content.querySelector(".tl");
+    tl.querySelector(".now")?.remove();
+    const line = fresh?.querySelector(".now");
+    if (line) tl.append(line);
+    const hrs = fresh ? [...fresh.querySelectorAll(".hr")] : [];
+    tl.querySelectorAll(".hr").forEach((h, i) => h.classList.toggle("hide", !!hrs[i]?.classList.contains("hide")));
+  }
+
   function paint() {
     if (!built) return;
     const vm = m();
@@ -218,6 +242,7 @@ export function initTodayLive(app: AppC): ViewMod {
     hide() { if (built) app.account.hide(must("#c-today-slot")); },
     onChange(_vm: ViewModel, c: Change) {
       if (!built) return;
+      if (c.scopes.length && c.scopes.every(s => s === "clock")) { paintClock(); return; }
       if (c.scopes.some(s => ["run", "inbox", "calendar", "study", "materials", "review", "agent", "board", "notes", "plan", "todos"].includes(s))) paint();
     },
   };
