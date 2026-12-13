@@ -40,6 +40,7 @@
     {"file": "tests/c-session-lifecycle-chromium.mjs", "seconds": 102, "heavy": true, "paths": []},
     {"file": "tests/c-study-confirm-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/c-study-slides-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "packages/**"]},
+    {"file": "tests/c-study-unit-chromium.mjs", "seconds": 3, "paths": ["@web"]},
     {"file": "tests/c-usage-held-chromium.mjs", "seconds": 6, "paths": ["@web"]},
     {"file": "tests/c-workspace-failures-chromium.mjs", "seconds": 23, "paths": ["@web"]},
     {"file": "tests/c-workspace-pane-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
