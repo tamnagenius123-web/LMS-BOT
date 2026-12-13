@@ -14,7 +14,14 @@ export type ExamItemKind = (typeof EXAM_ITEM_KINDS)[number];
 // review (SK05.2); a rejected one (two valid choices but one accepted, an omitted source exception) is never shown for
 // an attempt and never scored as student weakness.
 export const ITEM_VALIDITY = ["proposed", "validated", "rejected"] as const;
-export type ItemValidity = { status: "proposed" | "validated"; reason: string | null } | { status: "rejected"; reason: string };
+/** Why the ItemValidityGate (SK05.2) rejected an item: an anchor that does not resolve to the declared source, or that
+ *  points at an older revision of it; quiz choices that are not distinct, non-empty with one correct index; an answer
+ *  or accepted alternative the anchored text does not support; another choice equally supported (ambiguous); or a
+ *  prompt that already contains its answer. */
+export const ITEM_REJECTIONS = ["anchor_unresolved", "stale_source", "invalid_choices", "answer_unsupported",
+  "alternative_unsupported", "ambiguous", "answer_in_prompt"] as const;
+export type ItemRejection = (typeof ITEM_REJECTIONS)[number];
+export type ItemValidity = { status: "proposed" | "validated"; reason: string | null } | { status: "rejected"; reason: ItemRejection };
 
 /** What an item says; its revision is derived from exactly this. */
 export interface ExamItemContent {

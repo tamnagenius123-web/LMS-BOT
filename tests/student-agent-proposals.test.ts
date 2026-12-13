@@ -78,8 +78,9 @@ test("owner proposals audit before generation, replay without another call, and 
     calls.push(req.task);
     if (withdraw) enrolled = false;
     const text = req.task === "summary-notes" ? JSON.stringify([{ text: "grounded point", sources: [0] }])
-      : JSON.stringify([{ kind: "quiz", prompt: "fixture question?", answer: "beta", topic: "fixture",
-        choices: ["alpha", "beta"], correctChoice: 1, sources: [0] }]);
+      // SK05.2: the quiz is answerable from the note's own text, so the ItemValidityGate offers it
+      : JSON.stringify([{ kind: "quiz", prompt: "fixture question?", answer: "exclusive", topic: "fixture",
+        choices: ["inclusive", "exclusive"], correctChoice: 1, sources: [0] }]);
     return { provider: "openai", model: "fixture", effort: req.effort, text,
       receipt: { accountedUSD: 0.01, accounting: "conservative-upper-bound", providerRequestId: "fixture",
         inputTokens: 10, outputTokens: 3 } };
