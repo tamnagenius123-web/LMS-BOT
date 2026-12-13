@@ -68,7 +68,13 @@ function fixture(t: TestContext) {
         size: body.length, sha256Checksum: sha256(body) };
       files.set(file.id, { token, file, body: new Uint8Array(body) }); return file;
     },
-    async get(token, id) { external("drive.get", token, id); const found = files.get(id); return found?.token === token ? found.file : null; },
+    async get(token, id) {
+      external("drive.get", token, id);
+      // U131: the student-chosen destination folders exist in Drive; the upload reads them before creating a file.
+      if (id.endsWith("student-chosen-folder")) return { id, name: id, mimeType: "application/vnd.google-apps.folder", parents: ["root"],
+        size: 0, sha256Checksum: null, appProperties: {} };
+      const found = files.get(id); return found?.token === token ? found.file : null;
+    },
     async download(token, id) {
       external("drive.download", token, id); const found = files.get(id); assert.equal(found?.token, token); return new Uint8Array(found!.body);
     },

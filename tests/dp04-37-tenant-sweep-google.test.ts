@@ -17,6 +17,7 @@ const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body), h
 const read = async (r: Response) => ({ status: r.status, location: r.headers.get("location"), body: await r.text() });
 
 // A fake Google: one Gmail thread, a draft store, Drive app folders and upload, and Calendar insert, enough for each proof.
+const FOLDERS = new Set(["f1"]);
 function google() {
   const thread = { id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1765584000000", payload: { mimeType: "text/plain",
     headers: [{ name: "From", value: "Prof. Kim <kim@example.edu>" }, { name: "Subject", value: "합성 과제 안내" }],
@@ -24,6 +25,9 @@ function google() {
   return (url: URL, init: RequestInit) => {
     if (url.pathname === "/gmail/v1/users/me/threads/t1") return Response.json(thread);
     if (url.pathname === "/gmail/v1/users/me/drafts" && init.method === "POST") return Response.json({ id: "r-draft", message: { id: "m9", threadId: "t1" } });
+    // U131: the destination folder is read before any upload.
+    const folder = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (folder && FOLDERS.has(folder)) return Response.json({ id: folder, name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder", parents: ["root"] });
     if (url.pathname === "/drive/v3/files") return Response.json({ files: [] });
     if (url.pathname.endsWith("/events") && init.method === "POST") return Response.json(JSON.parse(String(init.body)));
     if (url.pathname.endsWith("/events")) return Response.json({ items: [] });

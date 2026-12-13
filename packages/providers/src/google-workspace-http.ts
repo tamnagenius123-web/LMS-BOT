@@ -22,19 +22,24 @@ const json = (accessToken: string, method: string, body?: unknown): RequestInit 
 // ---------- Drive ----------
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
-const DRIVE_FIELDS = "id,name,mimeType,parents,size,sha256Checksum,appProperties";
+const DRIVE_FIELDS = "id,name,mimeType,parents,size,sha256Checksum,appProperties,trashed";
+const FOLDER = "application/vnd.google-apps.folder";
 // Drive query literals escape backslash and single quote.
 const driveLiteral = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
+// Drive answers a folder without a size, and with no parents when the parent is not visible to drive.file (U131).
 function driveFile(raw: unknown): GoogleDriveFile {
+  const folder = isObject(raw) && raw.mimeType === FOLDER;
   if (!isObject(raw) || !str(raw.id) || typeof raw.name !== "string" || typeof raw.mimeType !== "string"
-    || !Array.isArray(raw.parents) || !Number.isFinite(Number(raw.size))) throw malformed("drive_file");
+    || !(Array.isArray(raw.parents) || folder && raw.parents === undefined)
+    || !(Number.isFinite(Number(raw.size)) || folder && raw.size === undefined)) throw malformed("drive_file");
   return { id: raw.id as string, name: raw.name, mimeType: raw.mimeType,
-    parents: raw.parents.filter((p): p is string => typeof p === "string"), size: Number(raw.size),
-    sha256Checksum: str(raw.sha256Checksum), appProperties: isObject(raw.appProperties) ? raw.appProperties : {} };
+    parents: Array.isArray(raw.parents) ? raw.parents.filter((p): p is string => typeof p === "string") : [],
+    size: raw.size === undefined ? 0 : Number(raw.size),
+    sha256Checksum: str(raw.sha256Checksum), appProperties: isObject(raw.appProperties) ? raw.appProperties : {},
+    ...typeof raw.trashed === "boolean" ? { trashed: raw.trashed } : {} };
 }
 
-const FOLDER = "application/vnd.google-apps.folder";
 const folderChoice = (raw: unknown): DriveFolderChoice => {
   if (!isObject(raw) || !str(raw.id) || typeof raw.name !== "string") throw malformed("drive_folder");
   return { folderId: raw.id as string, name: raw.name };

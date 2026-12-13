@@ -30,6 +30,7 @@ export interface GoogleDriveFile {
   size: number;
   sha256Checksum: string | null; // Drive's own checksum of the stored bytes
   appProperties: Partial<DriveAppProperties>;
+  trashed?: boolean; // Drive's trashed flag; a get by id still returns a trashed file (U131)
 }
 
 // The Google-facing seam. There is no permissions, sharing or delete

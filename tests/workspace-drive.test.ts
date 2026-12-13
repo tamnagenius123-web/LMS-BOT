@@ -20,6 +20,7 @@ const KEY = Buffer.alloc(32, 7).toString("base64");
 const TENANT = "tenant-a";
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
 const AUDIO = new TextEncoder().encode("synthetic lecture recording bytes");
+const FOLDER = "application/vnd.google-apps.folder";
 
 class FakeOAuth implements GoogleOAuthPort {
   constructor(private readonly scopes: string[]) {}
@@ -34,17 +35,27 @@ class FakeDrive implements GoogleDrivePort {
   readonly files = new Map<string, { file: GoogleDriveFile; body: Uint8Array }>();
   readonly calls: string[] = [];
   corruptChecksum = false;
+  private created = 0;
+  constructor() { this.addFolder("folder-chosen"); }
+  // Folders live beside files, as in Drive; a trashed item keeps its id and reads back with trashed: true.
+  addFolder(id: string, over: Partial<GoogleDriveFile> = {}) {
+    this.files.set(id, { file: { id, name: id, mimeType: FOLDER, parents: ["root"], size: 0, sha256Checksum: null,
+      appProperties: {}, trashed: false, ...over }, body: new Uint8Array() });
+  }
+  remove(id: string) { this.files.delete(id); }
+  trash(id: string) { this.files.get(id)!.file.trashed = true; }
+  move(id: string, parent: string) { this.files.get(id)!.file.parents = [parent]; }
   async findByRecordingKey(_t: string, folderId: string, key: string) {
     this.calls.push(`find:${key}`);
     for (const { file } of this.files.values())
-      if (file.parents.includes(folderId) && file.appProperties.lmsBotRecordingKey === key) return file;
+      if (!file.trashed && file.parents.includes(folderId) && file.appProperties.lmsBotRecordingKey === key) return file;
     return null;
   }
   async create(_t: string, m: DriveFileMetadata, body: Uint8Array) {
-    const id = `drive-file-${this.files.size + 1}`;
+    const id = `drive-file-${++this.created}`;
     this.calls.push(`create:${id}:${m.parents[0]}`);
     const file: GoogleDriveFile = { id, name: m.name, mimeType: m.mimeType, parents: [...m.parents], size: body.length,
-      sha256Checksum: this.corruptChecksum ? "0".repeat(64) : sha(body), appProperties: { ...m.appProperties } };
+      sha256Checksum: this.corruptChecksum ? "0".repeat(64) : sha(body), appProperties: { ...m.appProperties }, trashed: false };
     this.files.set(id, { file, body: new Uint8Array(body) });
     return file;
   }
@@ -98,7 +109,8 @@ test("repeating an export never uploads twice, even after the local link was los
     const callsBefore = s.drive.calls.length;
     const again = await s.service.exportRecording(request());
     assert.equal(again.status, "already-uploaded");
-    assert.equal(s.drive.calls.length, callsBefore, "a repeat is answered from the stored link without a Drive call");
+    // U131: the stored link is checked with Drive (one lookup), and a file still in place is never uploaded again.
+    assert.deepEqual(s.drive.calls.slice(callsBefore), [`find:${first.link.recordingKey}`]);
     assert.deepEqual(again.link, first.link);
     const lost = await setup(undefined, { drive: s.drive, objects: s.objects });
     const adopted = await lost.service.exportRecording(request());
@@ -171,5 +183,77 @@ test("an imported recording is committed: readable as the head, and a later re-i
       workspace: s.workspace, drive: s.drive, objects: s.objects, vault, now: () => clock++,
     });
     assert.deepEqual(await later.importRecording(link.driveFileId), imported);
+  } finally { s.close(); }
+});
+
+// U131: a stored link is only a hint. Drive is asked whether the file is still there before the answer is
+// already-uploaded, and the chosen folder is checked before any upload, so a deleted file or folder never reads as done.
+for (const [label, gone] of [
+  ["deleted", (d: FakeDrive, id: string) => d.remove(id)],
+  ["trashed", (d: FakeDrive, id: string) => d.trash(id)],
+  ["moved out of the folder", (d: FakeDrive, id: string) => d.move(id, "folder-elsewhere")],
+] as const)
+  test(`U131: a linked Drive file that was ${label} is uploaded again and the link points at the new file`, async () => {
+    const s = await setup();
+    try {
+      const first = await s.service.exportRecording(request());
+      gone(s.drive, first.link.driveFileId);
+      const again = await s.service.exportRecording(request());
+      assert.equal(again.status, "uploaded");
+      assert.notEqual(again.link.driveFileId, first.link.driveFileId);
+      assert.deepEqual(s.drive.files.get(again.link.driveFileId)!.body, AUDIO);
+      assert.deepEqual(s.service.links(), [again.link]);
+      assert.equal(s.drive.calls.filter(c => c.startsWith("create")).length, 2);
+    } finally { s.close(); }
+  });
+
+test("U131: a linked Drive file that is still in place answers already-uploaded with no upload", async () => {
+  const s = await setup();
+  try {
+    const first = await s.service.exportRecording(request());
+    const again = await s.service.exportRecording(request());
+    assert.deepEqual([again.status, again.link], ["already-uploaded", first.link]);
+    assert.equal(s.drive.calls.filter(c => c.startsWith("create")).length, 1);
+  } finally { s.close(); }
+});
+
+test("U131: when Drive holds the file under another id the stored link is refreshed to it", async () => {
+  const s = await setup();
+  try {
+    const first = await s.service.exportRecording(request());
+    const moved = s.drive.files.get(first.link.driveFileId)!;
+    s.drive.remove(first.link.driveFileId);
+    s.drive.files.set("drive-file-copy", { body: moved.body, file: { ...moved.file, id: "drive-file-copy" } });
+    const again = await s.service.exportRecording(request());
+    assert.deepEqual([again.status, again.link.driveFileId], ["already-uploaded", "drive-file-copy"]);
+    assert.deepEqual(s.service.links().map(l => l.driveFileId), ["drive-file-copy"]);
+    assert.equal(s.drive.calls.filter(c => c.startsWith("create")).length, 1);
+  } finally { s.close(); }
+});
+
+for (const [label, prepare] of [
+  ["deleted", (d: FakeDrive) => d.remove("folder-chosen")],
+  ["trashed", (d: FakeDrive) => d.trash("folder-chosen")],
+  ["not a folder", (d: FakeDrive) => d.addFolder("folder-chosen", { mimeType: "text/plain" })],
+] as const)
+  test(`U131: a chosen folder that is ${label} is refused as folder_not_found before any upload`, async () => {
+    const s = await setup();
+    try {
+      prepare(s.drive);
+      await assert.rejects(s.service.exportRecording(request()), refused("folder_not_found"));
+      assert.equal(s.drive.calls.filter(c => c.startsWith("create")).length, 0);
+      assert.deepEqual(s.service.links(), []);
+    } finally { s.close(); }
+  });
+
+test("U131: a folder deleted after an upload is refused on the next export, and its stale link is dropped", async () => {
+  const s = await setup();
+  try {
+    await s.service.exportRecording(request());
+    s.drive.remove("drive-file-1");
+    s.drive.remove("folder-chosen");
+    await assert.rejects(s.service.exportRecording(request()), refused("folder_not_found"));
+    assert.deepEqual(s.service.links(), []);
+    assert.equal(s.drive.calls.filter(c => c.startsWith("create")).length, 1);
   } finally { s.close(); }
 });

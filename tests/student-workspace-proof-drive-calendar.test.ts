@@ -12,10 +12,14 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body), headers: { origin, "content-type": "application/json" } });
 
 // A fake Drive (list, multipart upload with Drive's own checksum of the media part, get) and Calendar (list, insert, get).
-function googleApi(calls: string[]) {
+// Folders the fake Drive holds (U131: the destination is read before any upload); a missing id answers 404.
+function googleApi(calls: string[], folders = new Set(["folder-1"])) {
   const files = new Map<string, Record<string, unknown>>(), events = new Map<string, Record<string, unknown>>();
   return (url: URL, init: RequestInit) => {
     calls.push(`${init.method ?? "GET"} ${url.pathname}`);
+    const folderId = url.pathname.split("/drive/v3/files/")[1];
+    if (folderId && folders.has(folderId))
+      return Response.json({ id: folderId, name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder", parents: ["root"], trashed: false });
     if (url.pathname === "/drive/v3/files") return Response.json({ files: [] });
     if (url.pathname === "/upload/drive/v3/files") {
       const boundary = /boundary=(.+)$/.exec(new Headers(init.headers).get("content-type")!)![1]!;
@@ -65,6 +69,20 @@ test("Drive upload sends only the owner's own stored recording and records Drive
     assert.equal(calls.filter(c => c.startsWith("POST /upload")).length, 1);
     assert.equal((await s.call("/api/student/workspace/proof/drive-upload", tokenA, post({ revisionId: "x", folderId: "folder-1" }))).status, 400);
     assert.equal((await s.statuses(tokenB)).driveUpload, "missing/no_receipt");
+  } finally { s.close(); }
+});
+
+test("U131: an upload into a deleted Drive folder is refused as folder_not_found (409) before any upload, not a bare 404", async () => {
+  const calls: string[] = [], objects = new MemoryObjectStore();
+  const bytes = new Uint8Array([82, 73, 70, 70, 9, 9]), revisionId = sha(bytes);
+  await objects.put(`student-recording-audio/${await hashValue(["student-recording-owner", A, A])}/${revisionId}`, bytes);
+  const s = await setup({ api: googleApi(calls, new Set()), objects });
+  try {
+    await s.connected();
+    const gone = await s.call("/api/student/workspace/proof/drive-upload", tokenA, post({ revisionId, folderId: "folder-1" }));
+    assert.deepEqual([gone.status, await gone.json()], [409, { status: "refused", code: "folder_not_found" }]);
+    assert.ok(calls.includes("GET /drive/v3/files/folder-1"));
+    assert.equal(calls.filter(c => c.startsWith("POST /upload")).length, 0);
   } finally { s.close(); }
 });
 

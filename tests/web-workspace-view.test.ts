@@ -31,6 +31,8 @@ test("each operation answer becomes done (with the server's value) or failed wit
   assert.deepEqual(calls, ['POST /api/student/workspace/proof/gmail-read {"threadId":"t1"}']);
   assert.deepEqual(await runProof("professor-draft", {}, answer(409, { status: "refused", code: "citation_not_read" })),
     { status: "failed", reason: "먼저 이 앱에서 읽은 메일만 근거로 쓸 수 있어요." });
+  assert.deepEqual(await runProof("drive-upload", {}, answer(409, { status: "refused", code: "folder_not_found" })),
+    { status: "failed", reason: "업로드 폴더를 찾지 못했어요. 폴더를 다시 골라 주세요." }); // U131: a deleted or trashed folder
   assert.deepEqual(await runProof("drive-upload", {}, answer(502, { status: "failed", googleStatus: 403 })),
     { status: "failed", reason: "Google이 요청을 거절했어요 (HTTP 403)." });
   assert.deepEqual(await runProof("calendar-event", {}, answer(503, { status: "unavailable", reason: "oauth_app_not_configured" })),
