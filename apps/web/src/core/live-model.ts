@@ -32,14 +32,15 @@
 import { AREAS, materialViews, needsCount, SESSION_WORD } from "./model.js";
 import { projectStudentInbox } from "../live/inbox.js";
 import { kst, pad, timetableReference } from "./kst.js";
-import { periodsConsecutive, SOONGSIL_PERIOD_TABLE, type PeriodTable, type Weekday } from "../../../../packages/contracts/src/timetable.js";
+import { periodsConsecutive, SOONGSIL_PERIOD_TABLE, weekdayOfDate, type PeriodTable, type Weekday } from "../../../../packages/contracts/src/timetable.js";
 import type {
-  AllDayFixture, AppState, Area, Availability, BoardView, ClassView, CourseMeeting, CourseStatus, CourseView, LiveCapabilities, LiveConnection, LivePhase,
+  AllDayFixture, AppState, Area, Availability, BoardView, CandidateView, ClassView, CourseMeeting, CourseStatus, CourseView, LiveCapabilities, LiveConnection, LivePhase,
   LiveSnapshot, MascotArt, MascotPose, MaterialAnalysis, NeedView, NotePageView, RunView, SessionState, StatusTone, StudentConnectionView,
   StudentCourse, StudentOverview, StudyView, Swatch, ViewModel, WeekEventView,
 } from "./types.js";
 
 import { usageView } from "../live/usage.js";
+import { judgeCancellations } from "../live/class-cancellations.js";
 
 export { AREAS };
 
@@ -90,6 +91,7 @@ const DAY_MS = 86_400_000;
 
 // ---------- timetable meetings (U29.2) ----------
 const DAY_OF: Record<Weekday, number> = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
+const weekdayIndex = (date: string): number => DAY_OF[weekdayOfDate(date) ?? "mon"];
 const minutes = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /** The overview's structured meetings, as they are. Clock times are kept only under a published period table (the
  *  gateway already refuses any other); the period wording is never parsed. */
@@ -580,18 +582,49 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   // U29.2: a meeting with clock times (from a published period table) sits in its time slot; one without keeps its
   // weekday and period wording as an all-day chip.
   const cite = periodCitation(o), blocks = classBlocks(courses, heldTable(o));
+  // U52: 휴강 from notice bodies (live/class-cancellations): a judged mark, or a 확인 전 candidate the student confirmed,
+  // cancels that course's occurrence on its date this week. The class stays on the timetable, drawn as cancelled, and
+  // opens a source that quotes the body's class-cancellation span (본문 확인 opens the whole notice).
+  const iso = (k: ReturnType<typeof kst>) => `${k.y}-${pad(k.m)}-${pad(k.d)}`, weekISO = week.map(iso);
+  const judged = inbox && courseDates?.state === "ready"
+    ? judgeCancellations(inbox.items, courseDates.rows, new Map(courses.map(x => [x.id, x.meetings]))) : { marks: [], candidates: [] };
+  const sources = { ...(inbox?.sources ?? {}) }, cancelled = new Map<string, { sourceId: string; by: "notice" | "me" }>();
+  const cancelSource = (id: string, sourceId: string, text: string) => {
+    const from = sources[sourceId];
+    if (from) sources[id] = { ...from, id, chip: "휴강 근거", body: text, highlight: { start: 0, end: text.length } };
+    return from ? id : null;
+  };
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}(${WEEK[weekdayIndex(date)]})`;
+  for (const m of judged.marks) {
+    const src = cancelSource(m.id, m.sourceId, m.evidence.text);
+    if (src) cancelled.set(`${m.courseId}|${m.date}`, { sourceId: src, by: "notice" });
+  }
+  const candidates: CandidateView[] = judged.candidates.map(c => {
+    const name = courses.find(x => x.id === c.courseId)?.name ?? "", src = cancelSource(c.id, c.sourceId, c.evidence.text) ?? c.sourceId;
+    const options = c.dates.map(d => ({ label: md(d.date), day: weekISO.indexOf(d.date) >= 0 ? weekISO.indexOf(d.date) : null }));
+    const confirmed = s.candidates[c.id] ?? null, picked = confirmed && c.dates[options.findIndex(o => o.label === confirmed.label)];
+    if (picked) cancelled.set(`${c.courseId}|${picked.date}`, { sourceId: src, by: "me" });
+    return { id: c.id, courseId: c.courseId, kind: "휴강", title: `${name} · 휴강 확인 전`, why: `${c.reason} · “${c.evidence.text}”`,
+      sourceId: src, options, confirmed, nodate: options.length === 0 };
+  });
+  const cancelOf = (courseId: string, day: number) => cancelled.get(`${courseId}|${weekISO[day]}`);
   const classes: ClassView[] = blocks.filter(b => b.day === t.day).map(b => ({ courseId: b.courseId, title: b.title,
-    start: hours(b.start), end: hours(b.end), state: "normal", sourceId: null,
+    start: hours(b.start), end: hours(b.end), state: cancelOf(b.courseId, b.day) ? "cancelled" : "normal", sourceId: cancelOf(b.courseId, b.day)?.sourceId ?? null,
     note: [`${b.start}–${b.end}`, b.rooms.join(", ") || "강의실 모름", b.periods.join(" + "), cite].filter(Boolean).join(" · ") }));
   const events: WeekEventView[] = blocks.map(b => ({ id: `class-${b.courseId}-${b.day}-${b.start}`, day: b.day, courseId: b.courseId,
-    title: b.title, start: hours(b.start), end: hours(b.end), kind: "class", cancelled: false, sourceId: null, state: "class" }));
+    title: b.title, start: hours(b.start), end: hours(b.end), kind: "class", cancelled: !!cancelOf(b.courseId, b.day),
+    sourceId: cancelOf(b.courseId, b.day)?.sourceId ?? null, state: cancelOf(b.courseId, b.day) ? "cancelled" : "class" }));
   const untimed = courses.reduce((n, c) => n + c.meetings.filter(m => !m.start).length, 0);
   const allDay: AllDayFixture[] = courses
     .flatMap((course, ci) => course.meetings.map((m, mi) => ({ ci, mi, course, m })))
     .filter(x => !x.m.start)
     .sort((a, b) => a.m.day - b.m.day || a.ci - b.ci || a.mi - b.mi)
-    .map(({ course, m, mi }) => ({ id: `class-${course.id}-${mi}`, day: m.day, text: `${course.name} ${m.period}`, courseId: course.id,
-      kind: "class", note: "시간표 · 요일과 교시만 알아요", sourceId: null }));
+    .map(({ course, m, mi }) => {
+      const x = cancelOf(course.id, m.day);
+      return { id: `class-${course.id}-${mi}`, day: m.day, text: `${x ? "휴강 · " : ""}${course.name} ${m.period}`, courseId: course.id,
+        kind: "class", note: x ? (x.by === "me" ? "휴강 · 내가 확정 · 공지 본문 근거" : "휴강 · 공지 본문 기준") : "시간표 · 요일과 교시만 알아요",
+        sourceId: x?.sourceId ?? null };
+    });
 
   const board: BoardView = {
     id: s.board.id, title: s.board.title, subtitle: s.board.subtitle,
@@ -655,12 +688,12 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
       : courseDates?.state === "loading" ? A("loading", "공지와 과제에서 날짜를 읽고 있어요")
       : courseDates ? A("unavailable", "날짜 후보를 읽지 못했어요")
       : untilVerified(phase, "공지·과제 본문의 날짜 후보를") ?? A("unavailable", MISSING.deadlines),
-    calendar: coursesAv.state !== "ok" ? coursesAv : A("ok", blocks.length
+    calendar: coursesAv.state !== "ok" ? coursesAv : A("ok", (judged.marks.length ? `휴강 ${judged.marks.length}건 · 공지 본문 기준 · ` : "") + (blocks.length
       ? [`수업 시각은 ${cite}`, courseDates?.state === "ready" ? "본문의 날짜 후보예요" : courseDates?.state === "loading" ? "날짜 후보를 읽고 있어요"
         : courseDates?.state === "unavailable" ? "날짜 후보를 읽지 못했어요" : ""].filter(Boolean).join(" · ")
       : courseDates?.state === "ready" ? "시간표의 요일·교시와 본문의 날짜 후보예요"
       : courseDates?.state === "loading" ? "요일과 교시만 보여요 · 날짜 후보를 읽고 있어요"
-      : courseDates?.state === "unavailable" ? "요일과 교시만 보여요 · 날짜 후보를 읽지 못했어요" : MISSING.calendar),
+      : courseDates?.state === "unavailable" ? "요일과 교시만 보여요 · 날짜 후보를 읽지 못했어요" : MISSING.calendar)),
     board: hasBoard ? A("ok") : A("empty", MISSING.board),
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
     study: studyPage ? (studyPage.drafts.length || studyPage.cursor ? A("ok") : A("empty", "아직 복습 노트 초안이 없어요."))
@@ -703,7 +736,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
       agentRead: progress ? "read" : progressRead === "unavailable" ? "failed" : "unread" },
     week: { label: `${week[0]!.m}월 ${week[0]!.d}일 – ${week[6]!.m}월 ${week[6]!.d}일`,
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events, allDay },
-    candidates: [], fleet: { subWorkers: [] }, tools: [],
+    candidates, fleet: { subWorkers: [] }, tools: [],
     activity: turns.map(x => ({ time: x.time, text: x.label, turn: x.turn, undone: x.undone })),
     usage: dailyUsage.usage,
     segments: [], board,
@@ -711,7 +744,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     study,
     proposals: s.proposals.map(p => ({ ...p, pending: p.steps.filter(x => x.status === "pending").length, accepted: p.steps.filter(x => x.status === "accepted").length })),
     undo: turns.find(x => !x.undone) ?? null,
-    sources: inbox?.sources ?? {},
+    sources,
     materials: materialViews(s, input.analyses),
     readback: null,
     prefs: s.prefs,

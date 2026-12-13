@@ -282,7 +282,9 @@ export function initShell(app: AppC) {
     const nx = must<HTMLAnchorElement>("#c-next");
     if (m.source === "live" && m.classes.length) {
       // U29.2: with clock times from the published period table, the chip names the class going on now or the next one
-      const now = toMin(m.clock.time), cur = m.classes.find(c => c.start * 60 <= now && now < c.end * 60) ?? m.classes.find(c => c.start * 60 > now);
+      // a class cancelled by a notice body (U52) is never the class going on now or the next one
+      const held = m.classes.filter(c => c.state !== "cancelled"), now = toMin(m.clock.time);
+      const cur = held.find(c => c.start * 60 <= now && now < c.end * 60) ?? held.find(c => c.start * 60 > now);
       const course = cur && m.courses.find(c => c.id === cur.courseId);
       nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
       nx.innerHTML = cur ? `<span class="sw"></span>${cur.start * 60 <= now ? "지금 수업" : "다음 수업"} <span class="num">${esc(cur.note.split(" · ")[0] ?? "")}</span> ${esc(cur.title)}` : '<span class="sw"></span>오늘 수업 끝';
