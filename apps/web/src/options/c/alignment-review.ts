@@ -6,6 +6,7 @@
 // listed beside the text and never applied to it. The primary anchor, its
 // alternatives and unresolved spans stay inspectable. Read only.
 import { dialogHistory } from "../../core/back.js";
+import { COURSE_UNKNOWN } from "../../live/study-words.js";
 import { loadAlignmentReviews, type AlignmentLoad, type ReviewedRun } from "../../live/alignment-client.js";
 import type { ProposalView, ReviewSpan } from "../../live/alignment-review.js";
 import { esc } from "./kit.js";
@@ -46,11 +47,11 @@ const STYLE = `
 .ar-where{font-size:.8rem;opacity:.8}
 `;
 
-const occurrenceLine = (r: ReviewedRun, courseName: (key: string) => string | null): string => {
+const occurrenceLine = (r: ReviewedRun, courseName: (key: string) => string): string => {
   const a = r.attribution;
   if (!a) return "과목·수업 지정 없음";
   const periods = a.meetings.map(m => m.periodText).join(", ");
-  return `${courseName(a.courseKey) ?? a.courseKey} · ${a.date} (${days[a.dayOfWeek] ?? ""}) ${periods}`.trim();
+  return `${courseName(a.courseKey)} · ${a.date} (${days[a.dayOfWeek] ?? ""}) ${periods}`.trim();
 };
 const proposals = (list: readonly ProposalView[]) =>
   `<ul>${list.map(p => `<li><del>${esc(p.heard)}</del> → <ins>${esc(p.suggested)}</ins></li>`).join("")}</ul>`;
@@ -73,7 +74,7 @@ function spanHTML(s: ReviewSpan): string {
     <div class="ar-top"><span class="num">${esc(s.time)}</span>${state}</div>${parts}${alts}</li>`;
 }
 
-function runHTML(r: ReviewedRun, index: number, courseName: (key: string) => string | null): string {
+function runHTML(r: ReviewedRun, index: number, courseName: (key: string) => string): string {
   const c = r.review.counts;
   return `<section class="ar-run" aria-labelledby="ar-run-${index}"><h3 id="ar-run-${index}">${esc(occurrenceLine(r, courseName))}</h3>
     <p class="ar-sum">구간 ${r.review.spans.length}개 · 매핑 ${c.mapped} · 미해결 ${c.unresolved} · 전사 교정 제안 ${c.sttCorrections} · 교재 오타 의심 ${c.textbookTypos}</p>
@@ -81,11 +82,12 @@ function runHTML(r: ReviewedRun, index: number, courseName: (key: string) => str
     <ol class="ar-spans">${r.review.spans.map(spanHTML).join("")}</ol></section>`;
 }
 
-export interface AlignmentReviewOptions { send?: typeof fetch; courseName?: (courseKey: string) => string | null; online?: () => boolean }
+/** U123: courseName names a course for the student (studyCourseName); it never returns the key. */
+export interface AlignmentReviewOptions { send?: typeof fetch; courseName?: (courseKey: string) => string; online?: () => boolean }
 
 /** Open the review over the page; focus returns to `opener` on close. */
 export function openAlignmentReview(opener: HTMLElement, options: AlignmentReviewOptions = {}): HTMLDialogElement {
-  const doc = opener.ownerDocument, courseName = options.courseName ?? (() => null);
+  const doc = opener.ownerDocument, courseName = options.courseName ?? (() => COURSE_UNKNOWN);
   doc.querySelector("dialog.ar-dlg")?.remove();
   const dialog = doc.createElement("dialog");
   dialog.className = "ar-dlg"; dialog.setAttribute("aria-labelledby", "ar-title");
