@@ -200,3 +200,13 @@ export function planHybridRetrieval(input: HybridPlanInput, parameters: HybridPl
     },
   };
 }
+
+/** Counts-only view of a receipt for audit journals: no candidate IDs, source locators or query text. */
+export function summarizeHybridReceipt(receipt: HybridRetrievalReceipt) {
+  const tally = (stage: "buffer" | "shortlist") => receipt.entries.reduce<Record<string, number>>((n, e) => {
+    n[e[stage]] = (n[e[stage]] ?? 0) + 1; return n;
+  }, {});
+  return { lanes: receipt.lanes, buffer: tally("buffer"), shortlist: tally("shortlist"), links: receipt.links,
+    groups: receipt.groups.map(({ kind, members, buffer, shortlist }) => ({ kind, members, buffer, shortlist })),
+    ...(receipt.overflow && { overflow: receipt.overflow }) };
+}

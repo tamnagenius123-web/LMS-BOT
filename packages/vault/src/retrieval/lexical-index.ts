@@ -71,7 +71,8 @@ export function notebookPassageRanking(sql: SqlPort, query: string, limit: numbe
   function result() {
     const ranked = search.plan(limit);
     return { hits: ranked.visible.map(({ ref, contentHash }) => ({ ref, contentHash })),
-      coverage: { matchingSources, ...(ranked.requiresSelectionNarrowing && { requiresSelectionNarrowing: true as const }) } };
+      coverage: { matchingSources, ...(ranked.protectedCount && { protectedHits: Math.min(ranked.protectedCount, ranked.visible.length) }),
+        ...(ranked.requiresSelectionNarrowing && { requiresSelectionNarrowing: true as const }) } };
   }
   return { add, result };
 }
