@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 266 + GitHub PR merged_at timeline",
-  "units_revision": 266,
-  "total_units": 276,
+  "generated_from": "units.json revision 267 + GitHub PR merged_at timeline",
+  "units_revision": 267,
+  "total_units": 278,
   "states": {
-    "merged": 209,
+    "merged": 211,
     "blocked_source": 9,
     "unclaimed": 42,
     "claimed": 15,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 209,
+  "merged_units_on_curve": 211,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T01:17:02+09:00",
-  "merged_prs_total": 1023,
+  "last_unit_merge_kst": "2026-12-14T01:25:43+09:00",
+  "merged_prs_total": 1026,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T01:25:52+09:00",
+  "last_pr_merge_kst": "2026-12-14T01:30:07+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -64,7 +64,7 @@
     "12-13 22:00": 20,
     "12-13 23:00": 98,
     "12-14 00:00": 100,
-    "12-14 01:00": 33
+    "12-14 01:00": 36
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -83,7 +83,7 @@
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 159,
+      "descendants_total": 161,
       "descendants_not_merged": 47
     }
   },
@@ -179,9 +179,9 @@
       }
     },
     "0.10.0": {
-      "total": 15,
+      "total": 16,
       "states": {
-        "merged": 11,
+        "merged": 12,
         "unclaimed": 3,
         "claimed": 1
       }
@@ -196,9 +196,9 @@
     "0.12.0": {
       "total": 48,
       "states": {
-        "merged": 43,
+        "merged": 44,
         "unclaimed": 3,
-        "claimed": 2
+        "claimed": 1
       }
     },
     "1.0.0": {
@@ -235,11 +235,11 @@
       }
     },
     "1.5.0": {
-      "total": 50,
+      "total": 51,
       "states": {
         "blocked_authorization": 1,
         "merged": 36,
-        "claimed": 12,
+        "claimed": 13,
         "unclaimed": 1
       }
     }
@@ -265,7 +265,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 597,
+  "version_edges": 603,
   "version_order_violations": 15,
   "cross_version_flows": [
     {
@@ -401,7 +401,7 @@
     {
       "from": "0.12.0",
       "to": "1.5.0",
-      "count": 4
+      "count": 9
     },
     {
       "from": "1.1.0",
