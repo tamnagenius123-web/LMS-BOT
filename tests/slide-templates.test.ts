@@ -174,3 +174,33 @@ test("a deck's mode must equal its template's mode", async () => {
   const deck = await courseDeck("card-grid");
   assert.throws(() => validateReportDeck({ ...deck, mode: "ink" }), /registered template is card-grid@c5.1 \(paper\)/);
 });
+
+// SK03.13 (memo C6): dark-keynote renders in ink mode; citation marks move off primary, which fails on the ink canvas.
+const dark = SLIDE_TEMPLATES["dark-keynote"]!;
+
+test("dark-keynote is an ink template that lints clean, and the citation pair is checked wherever marks sit", () => {
+  assert.equal(dark.mode, "ink"); assert.equal(dark.revision, "dark-keynote@c6.1"); assert.equal(dark.grid, "columns");
+  assert.deepEqual(lintTemplate(dark, tokens), []);
+  const roles = Object.values(dark.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  assert.ok(!roles.includes("primary"), roles.join(","));
+  // Placement check: primary citation marks on the ink canvas are refused (3.09:1), and the same check guards paper templates.
+  assert.match(lintTemplate({ ...dark, citation: undefined }, tokens).join("\n"), /citation primary on canvas is 3\.09:1, below 4\.5:1/);
+  assert.match(lintTemplate({ ...grid, citation: "surface-2" }, tokens).join("\n"), /card-grid\.content\.bullets: citation surface-2 on surface-1/);
+  // The effective surface is the card fill: data-focus stat labels carry citations on their surface-1 cards.
+  assert.match(lintTemplate({ ...SLIDE_TEMPLATES["data-focus"]!, citation: "surface-2" }, tokens).join("\n"),
+    /data-focus\.data\.stats: citation surface-2 on surface-1/);
+  for (const t of Object.values(SLIDE_TEMPLATES)) assert.deepEqual(lintTemplate(t, tokens), [], t.id);
+});
+
+test("a dark-keynote deck renders with the ink role map, ink-strong citations and no 3D, poster or shadow", async () => {
+  const deck = await courseDeck("dark-keynote");
+  assert.equal(deck.mode, "ink"); validateReportDeck(deck);
+  assert.throws(() => validateReportDeck({ ...deck, mode: "paper" }), /registered template is dark-keynote@c6\.1 \(ink\)/);
+  const html = renderReportDeck(deck, tokens);
+  assert.match(html, /--slide-canvas:#0B0D10/i, "the ink overlay supplies the canvas");
+  assert.match(html, /\.cite\{[^}]*color:var\(--slide-ink-strong\)/);
+  assert.match(html, /class="cite" data-cite="S1"/);
+  assert.doesNotMatch(html, /box-shadow|#6E9BFF|three|webgl|<canvas|<img/i);
+  // Paper templates keep primary citations, byte for byte.
+  assert.match(renderReportDeck(await courseDeck("card-grid"), tokens), /\.cite\{[^}]*color:var\(--slide-primary\)/);
+});
