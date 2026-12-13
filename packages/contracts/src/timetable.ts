@@ -25,6 +25,19 @@ export const timetableCourseKeySchema = z.string().max(256).regex(/^\P{Cc}+$/u)
 // Existing overview providers can also use opaque identifiers that predate composite timetable keys.
 export const studentCourseIdSchema = z.union([browserRefSchema, timetableCourseKeySchema]);
 
+// DP04.29: the academic term an overview describes. The id is the collector's configured ACTIVE_TERM, never a guess
+// from dates; the label is the Korean name for the known "YYYY-N" shape and the id itself for anything else.
+export const academicTermSchema = z.strictObject({
+  id: z.string().min(1).max(32).regex(/^\P{Cc}+$/u), label: z.string().min(1).max(40).regex(/^[^<>\p{Cc}]+$/u),
+});
+export type AcademicTerm = z.infer<typeof academicTermSchema>;
+export function academicTermOf(rawId: string): AcademicTerm | null {
+  const id = normalizeCoursePart(rawId);
+  if (!id) return null;
+  const known = /^(\d{4})-([12])$/.exec(id);
+  return { id, label: known ? `${known[1]}학년도 ${known[2]}학기` : id };
+}
+
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];

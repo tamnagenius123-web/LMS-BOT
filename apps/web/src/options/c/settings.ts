@@ -11,6 +11,7 @@ import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
 import { disconnectAiKey, readAiKey, sendAiKey } from "../../live/ai-key.js";
 import { mountAiKey, type AiKeyState } from "./ai-key.js";
 import { mountBrowserStatus } from "./browser-status.js";
+import { mountRunHistory } from "./run-history.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 import { mountWorkspace } from "./workspace.js";
 
@@ -21,7 +22,7 @@ export function initSettings(app: AppC): ViewMod {
   const m = () => app.m();
   const sec = must("#v-settings");
   let built = false, ai: ReturnType<typeof mountAiKey> | null = null, refreshAi = () => { /* set on build */ };
-  let workspace: ReturnType<typeof mountWorkspace> | null = null;
+  let workspace: ReturnType<typeof mountWorkspace> | null = null, runs: ReturnType<typeof mountRunHistory> | null = null;
 
   function build() {
     const live = app.live();
@@ -33,7 +34,7 @@ export function initSettings(app: AppC): ViewMod {
           ${live ? '<p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>' : ""}
           <div class="acct-slot" id="c-set-slot"></div>
         </section>
-        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-browser"></div><div id="c-set-side"></div></aside>
+        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-browser"></div><div id="c-set-runs"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
     // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
@@ -44,6 +45,7 @@ export function initSettings(app: AppC): ViewMod {
     // GW06.2: the Google Workspace pane, after the AI key, in its own persistent host (state is pane-local).
     workspace = mountWorkspace(must("#c-set-ws"), { live });
     mountBrowserStatus(must("#c-set-browser"), { live }); // BA10: browser status from the #833 handoff, in its own host
+    runs = mountRunHistory(must("#c-set-runs"), { live }); // TF01.1: the student's own runs, read on each open
   }
 
   /** A state word in c's tags (glyph + word): ok · run (checking) · line for anything not known. */
@@ -141,10 +143,12 @@ export function initSettings(app: AppC): ViewMod {
   });
   return {
     show() {
+      const first = !built;
       if (!built) build();
       paint();
       refreshAi();
       void workspace?.refresh();
+      if (!first) runs?.refresh();
       app.account.show(must("#c-set-slot"));
     },
     hide() { if (built) app.account.hide(must("#c-set-slot")); },

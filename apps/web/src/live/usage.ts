@@ -23,7 +23,7 @@ const labels: Record<RouteCapability, string> = {
   image: "이미지", embedding: "임베딩",
 };
 
-const currency = (n: number) => "US$" + (Number.isInteger(n * 100) ? n.toFixed(2) : String(n));
+export const currency = (n: number) => "US$" + (Number.isInteger(n * 100) ? n.toFixed(2) : String(n));
 
 export function usageView(read?: UsageRead): { availability: Availability; usage: ViewModel["usage"] } {
   const usage: ViewModel["usage"] = { spent: "모름", limit: "—", fraction: 0, parts: [] };
