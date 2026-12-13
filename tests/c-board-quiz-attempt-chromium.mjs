@@ -129,5 +129,99 @@ try {
       } finally { await ctx2.close(); }
     }
   }
-  console.log("c-board-quiz-attempt-chromium: passed (answer hidden until the attempt, hint recorded, server-scored reveal with alternatives and source, retry stores nothing new, expired and offline keep the choice; 1440 and 390)");
+  // U63: hiding the page keeps the quiz, and asking again shows the same cards and recorded answers without a second
+  // generation. The gateway answers 409 to an admitted request id (student-agent-proposals.ts), as this mock does.
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const ctx3 = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
+    try {
+      const seen = new Set(), generations = [], attempts = [];
+      let hold = null;
+      await ctx3.route("**/*", async route => {
+        const req = route.request(), url = new URL(req.url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+        if (url.pathname === "/api/student/connection") return route.fulfill({ json: { state: "connected", loginId: null,
+          credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
+        if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: [course], updatedAt: null } });
+        if (url.pathname === "/api/student/tasks") return route.fulfill({ json: { generationReady: true, tasks: [] } });
+        if (url.pathname === "/api/student/course-notes") return route.fulfill({ json: { context: "e".repeat(64), notes: [note], cursor: null } });
+        if (url.pathname === "/api/student/agent/proposals") {
+          const { requestId } = req.postDataJSON();
+          if (seen.has(requestId)) return route.fulfill({ status: 409, json: {} }); // an admitted request id
+          seen.add(requestId); generations.push(requestId);
+          if (hold) await hold;
+          return route.fulfill({ json: { proposal: { kind: "board-quiz", title: "합성 퀴즈",
+            steps: [{ kind: "add-card", sourceId: pin, title: item.prompt, text: "1. 스택\n2. 큐\n3. 힙", quizId: "quiz-1", item }] } } });
+        }
+        if (url.pathname === "/api/student/quiz-attempts") {
+          const body = req.postDataJSON(); attempts.push(body);
+          return route.fulfill({ json: { status: "admitted", reveal: reveal(body.choice === 1 ? "correct" : "incorrect"), hintShown: body.hintShown } });
+        }
+        return route.fulfill({ status: 503, json: {} });
+      });
+      let page = await ctx3.newPage(); page.setDefaultTimeout(8000);
+      await page.goto(origin + "/?ui=c&onboarding=0#board");
+      let dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
+      const expectGenerations = async n => { for (let i = 0; i < 50 && generations.length < n; i++) await page.waitForTimeout(50);
+        assert.equal(generations.length, n); };
+      const ask = async () => {
+        await page.getByRole("button", { name: /노트로 퀴즈/ }).click();
+        await dialog.getByLabel("과목", { exact: true }).selectOption(course.id);
+        await dialog.getByLabel("저장된 노트").selectOption(pin);
+        await dialog.getByRole("button", { name: /퀴즈 제안 받기/ }).click();
+      };
+      await ask();
+      let card = dialog.getByRole("group", { name: item.prompt });
+      await card.getByRole("radio", { name: "스택" }).check();
+      await card.getByRole("button", { name: "답 제출" }).click();
+      await card.getByText("틀렸어요").waitFor();
+
+      // (a) the page goes hidden (a phone switching apps) and comes back: the quiz and its answer are still there
+      const setHidden = hidden => page.evaluate(h => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => h ? "hidden" : "visible" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+      await setHidden(true); await page.waitForTimeout(200); await setHidden(false);
+      assert.equal(await dialog.isVisible(), true, `${width}: hiding the page keeps the quiz open`);
+      await card.getByText("틀렸어요").waitFor();
+
+      // (b) closed and asked again: the same card with the recorded answer, no second generation, never '이미 처리한 요청'
+      await dialog.getByRole("button", { name: "닫기" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await ask();
+      await card.getByText("틀렸어요").waitFor();
+      await card.getByText("정답 · 2. 큐").waitFor();
+      assert.equal(await card.getByRole("radio", { name: "스택" }).isChecked(), true, `${width}: the recorded choice is shown`);
+      assert.equal(generations.length, 1, `${width}: reopening sends no second generation`);
+      assert.equal(await page.getByText(/이미 처리한 요청이에요/).count(), 0, `${width}: no 'already handled' close`);
+      // a retry on the reopened card keeps the attempt key, so nothing new is stored
+      await card.getByRole("button", { name: "다시 풀기" }).click();
+      await card.getByRole("radio", { name: "큐" }).check();
+      await card.getByRole("button", { name: "답 제출" }).click();
+      await card.getByText("맞았어요").waitFor();
+      assert.equal(attempts[1].attemptKey, attempts[0].attemptKey, `${width}: the reopened card reuses its attempt key`);
+
+      // (c) a fresh page asks, and the dialog is closed while the generation is still running: the generation is not
+      // abandoned, and asking again shows its cards with no second generation (the mock would answer the repeat with 409)
+      await page.close();
+      page = await ctx3.newPage(); page.setDefaultTimeout(8000);
+      await page.goto(origin + "/?ui=c&onboarding=0#board");
+      dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
+      card = dialog.getByRole("group", { name: item.prompt });
+      let release; hold = new Promise(r => { release = r; });
+      await ask();
+      await expectGenerations(2);
+      await dialog.getByRole("button", { name: "닫기" }).click();
+      await dialog.waitFor({ state: "detached" });
+      release(); hold = null;
+      await page.waitForTimeout(300);
+      await ask();
+      await card.waitFor();
+      assert.equal(generations.length, 2, `${width}: one generation for the fresh page, even after closing mid-way`);
+      assert.equal(await page.getByText(/이미 처리한 요청이에요/).count(), 0, `${width}: the in-flight quiz is not lost`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}: no horizontal scroll`);
+    } finally { await ctx3.close(); }
+  }
+  console.log("c-board-quiz-attempt-chromium: passed (answer hidden until the attempt, hint recorded, server-scored reveal with alternatives and source, retry stores nothing new, expired and offline keep the choice; U63: hiding the page keeps the quiz, reopening shows the same cards and recorded answers with one generation, also after closing mid-generation; 1440 and 390)");
 } finally { await browser.close(); }
