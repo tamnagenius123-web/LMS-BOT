@@ -38,7 +38,13 @@ export interface ConnectionSubmission {
   pending: boolean;
   /** The server's view of the attempt (state and verification only); null while pending, or when the answer carried no
    *  view (invalid input, a failed request, a recovery status such as sign_in_required). */
-  answer: Pick<StudentConnectionView, "state" | "verification"> | null;
+  answer: (Pick<StudentConnectionView, "state" | "verification"> & {
+    /** U72: true only when this answer is a verified connection for the same login as the last verified connected view
+     *  this page read (kept even after an expired session's read forgets it). False when unknown or different. The login
+     *  id itself never leaves this module, so callers learn only "same student or not". This module always sets it;
+     *  absent (a caller's own fixture) reads as false. */
+    sameAccount?: boolean;
+  }) | null;
 }
 
 /** The connection section's handle for core's onboarding gate (DP03.3). Defined here, next to the form it drives; core
@@ -433,6 +439,8 @@ const RECOVERY_PRESENTATIONS: Record<Exclude<ConnectionRead["kind"], "view">, Co
   },
 };
 
+const isVerified = (view: StudentConnectionView) => view.state === "connected" && view.verification.status === "verified" && !!view.loginId;
+
 export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): ConnectionHandle {
   const status = doc.createElement("div");
   status.setAttribute("role", "status");
@@ -506,6 +514,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
 
   let busy = false, collecting = false, collects = 0;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
+  // U72: the login of the last verified connected view this page read. Memory only; never logged, rendered or handed out.
+  let lastAccount: string | null = null;
   // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
   let submitted: ConnectionSubmission | null = null;
   let courseNames: ReadonlyMap<string, string> = new Map();
@@ -530,6 +540,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       : read.kind === "verification_required" || read.kind === "identity_mapping_required");
     else if (read.kind === "view" && read.view.verification.status === "verified") signOut.show(true);
     if (read.kind === "view") current = { view: read.view, source };
+    if (read.kind === "view" && isVerified(read.view)) lastAccount = read.view.loginId;
     else if (read.kind === "sign_in_required" || read.kind === "unavailable") current = null;
     const presentation = read.kind === "view" ? describeConnection(read.view, source, courseName) : RECOVERY_PRESENTATIONS[read.kind];
     status.setAttribute("data-presentation", presentation.kind);
@@ -682,6 +693,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       formError.textContent = "";
       // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
       submitted = null;
+      lastAccount = null; // a removed account is never "the same" again on this page
       handoff = null; submitButton.textContent = "연결하기"; handoffBox.hidden = true; handoffBox.replaceChildren();
       onChanging();
     }
@@ -726,6 +738,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       return;
     }
     submitted = { pending: true, answer: null };
+    const before = lastAccount;
     onChanging();
     const loginId = idInput.value;
     const password = passwordInput.value;
@@ -736,7 +749,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     void (async () => {
       const result = await submitStudentConnection(fetch, loginId, password);
       submitted = { pending: false, answer: result.kind === "view"
-        ? { state: result.view.state, verification: { status: result.view.verification.status, reason: result.view.verification.reason } } : null };
+        ? { state: result.view.state, verification: { status: result.view.verification.status, reason: result.view.verification.reason },
+          sameAccount: before !== null && isVerified(result.view) && result.view.loginId === before } : null };
       // A new session cookie can arrive even if the response body is unreadable.
       onChanged();
       if (result.kind === "view" && result.view.state === "failed") {
@@ -787,6 +801,6 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       if (focused >= 0) (actionsRow.children[focused] as HTMLElement | undefined)?.focus();
     },
     submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
-      state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
+      state: submitted.answer.state, verification: { ...submitted.answer.verification }, sameAccount: submitted.answer.sameAccount } },
   };
 }
