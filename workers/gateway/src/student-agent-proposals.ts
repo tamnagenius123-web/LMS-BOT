@@ -2,6 +2,7 @@ import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
 import { decodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
@@ -114,7 +115,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
           // TF02: the proposal generation is one TF01 run, rated by its runId (the admitted request id).
           run = capturing({ generate: async modelRequest => {
             await readSource();
-            return stub.generateStudentProposal(tenantId, userId, modelRequest);
+            return unwrapDomainReply(await stub.generateStudentProposal(tenantId, userId, modelRequest));
           } });
           const model: ModelPort = run.port;
           const tasks = proposalTaskPort(env.USER_RUNTIME, tenantId);
