@@ -282,3 +282,22 @@ test("invalid comparison data cannot assert video-only dates or unpaired transcr
     assert.ok(!f.panel.textContent.includes(entry.quote)); assert.match(f.panel.textContent, /불러오지 못/); f.view.dispose();
   }
 });
+
+test("#1060: a pending comparison says why, quoting the undated notice phrase, and a match is not hidden by it", async () => {
+  const video = comparison().entries[0]!, noticeRef = { ...ref("notice/raw"), anchor: { kind: "span", start: 12, end: 17 } };
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, comparedPage(comparison({ status: "pending", pendingReason: "notice_dates_unresolved",
+    unresolvedNotices: [{ quote: "이번 주", noticeRef }, { quote: "<b>다음 시간</b>", noticeRef }],
+    entries: [
+      { ...video, id: "u-1", status: "matched", asOf: null, pendingReason: null, quote: "같은 날짜" },
+      { ...video, id: "u-2", status: "comparison_pending", asOf: null, pendingReason: "notice_dates_unresolved", quote: "다른 날짜" },
+      { ...video, id: "u-3", status: "comparison_pending", asOf: null, pendingReason: "transcript_incomplete", quote: "전사 대기" },
+    ] })));
+  const text = f.panel.textContent;
+  assert.match(text, /서면 공지의 「이번 주」, 「<b>다음 시간<\/b>」를 날짜로 확정하지 못해 비교를 기다려요/);
+  assert.match(text, /서면 공지에 같은 날짜 있음/);
+  assert.match(text, /전사가 아직 끝나지 않아 비교를 기다려요/);
+  assert.ok(!text.includes("공지 수집 범위와 전사 근거를 확인해야 해요"));
+  assert.equal(f.panel.all(e => e.children.length > 0 && e.text.includes("<b>")).length, 0, "quotes stay plain text");
+  f.view.dispose();
+});

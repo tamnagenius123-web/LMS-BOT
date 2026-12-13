@@ -177,3 +177,6 @@
 .ai-m { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
 .ai-acts { display: flex; gap: 6px; margin-top: 10px; }
 .ai-cr { margin-top: 8px; }
+/* the reserved (not yet settled) amount: a hatched lime segment after the settled ones, on the LCD in both themes */
+.use-meter span.held { background: repeating-linear-gradient(135deg, var(--acc) 0 2px, transparent 2px 5px); box-shadow: inset 1px 0 0 var(--lcd); }
+.use-held .num { color: var(--ink-soft); }

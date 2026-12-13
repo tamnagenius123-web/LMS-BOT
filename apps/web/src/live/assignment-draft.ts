@@ -1,5 +1,6 @@
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
+import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
 
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
@@ -15,6 +16,8 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   // DP04.5 (#1037): the refinement (PD01, POST /refine) — its own paid click after a first draft. The first draft stays
   // shown and savable; the refinement is a second draft that cites the same original and is never submitted from here.
   const refine = doc.createElement("button"), refinedPreview = doc.createElement("div"), saveRefined = doc.createElement("button");
+  // TF02 (DP04.5): each draft whose generation recorded a run can be rated; without a runId there is no control.
+  const firstRating = doc.createElement("div"), refinedRating = doc.createElement("div");
   section.setAttribute("aria-label", "과제 초안");
   status.setAttribute("role", "status");
   generate.type = save.type = open.type = refine.type = saveRefined.type = "button";
@@ -22,7 +25,8 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   save.textContent = "내 강의 노트로 저장"; open.textContent = "저장한 강의 노트 열기";
   refine.textContent = "이 초안을 내 모델에 한 번 더 보내 다듬기"; saveRefined.textContent = "다듬은 초안을 내 강의 노트로 저장";
   save.hidden = open.hidden = refine.hidden = saveRefined.hidden = true;
-  section.append(generate, status, preview, save, refine, refinedPreview, saveRefined, open); parent.append(section);
+  firstRating.hidden = refinedRating.hidden = true;
+  section.append(generate, status, preview, firstRating, save, refine, refinedPreview, refinedRating, saveRefined, open); parent.append(section);
   const assignment = { artifactId: ref.artifactId, revisionId: ref.revisionId }, courseId = ref.courseKey;
   const key = JSON.stringify([courseId, assignment.artifactId, assignment.revisionId]);
   let ids = admissions.get(doc);
@@ -67,6 +71,49 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     for (const span of value.evidence) { const li = doc.createElement("li"); li.textContent = span.text; evidence.append(li); }
     return [title, body, label, evidence];
   }
+  const RATED: Partial<Record<SendResult, string>> = { stored: "보냈어요. 고마워요!", duplicate: "이미 보낸 평가예요." };
+  const NOT_RATED: Partial<Record<SendResult, string>> = { "signed-out": "로그인이 필요해요.", refused: "이 결과는 평가할 수 없어요.",
+    conflict: "이미 다른 평가를 보냈어요.", invalid: "평가를 보낼 수 없어요.", unavailable: "지금은 보낼 수 없어요. 다시 눌러 주세요." };
+  const REASONS: [RatingReason, string][] = [["inaccurate", "부정확해요"], ["format", "형식이 별로예요"], ["length", "길이가 안 맞아요"], ["other", "기타"]];
+  /** One rating per run (POST /api/student/feedback via sendRating): 도움이 됐어요 sends at once; 아쉬워요 asks reasons
+   *  first. The request id is reused on a retry; a stored or duplicate answer ends it. */
+  function mountRating(host: HTMLElement, runId: string | undefined) {
+    host.replaceChildren();
+    host.hidden = !runId;
+    if (!runId) return;
+    const requestId = crypto.randomUUID(), reasons = new Set<RatingReason>();
+    const label = doc.createElement("p"), up = doc.createElement("button"), down = doc.createElement("button");
+    const picker = doc.createElement("div"), send = doc.createElement("button"), note = doc.createElement("p");
+    label.textContent = "이 초안 어땠나요?";
+    up.type = down.type = send.type = "button";
+    up.textContent = "도움이 됐어요"; down.textContent = "아쉬워요"; send.textContent = "평가 보내기";
+    note.setAttribute("role", "status");
+    picker.hidden = true;
+    for (const [reason, text] of REASONS) {
+      const chip = doc.createElement("button");
+      chip.type = "button"; chip.textContent = text; chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => {
+        if (reasons.has(reason)) reasons.delete(reason); else reasons.add(reason);
+        chip.setAttribute("aria-pressed", String(reasons.has(reason)));
+      });
+      picker.append(chip);
+    }
+    picker.append(send);
+    const controls = [up, down, send];
+    const submit = async (rating: "up" | "down") => {
+      if (!current() || controls.some(c => c.disabled)) return;
+      for (const c of controls) c.disabled = true;
+      const result = await sendRating({ requestId, runId, rating, reasons: rating === "down" ? [...reasons] : [], freeText: null,
+        purposeContext: "assignment", inputFormat: "none" }, fetcher);
+      if (!current()) return;
+      note.textContent = RATED[result] ?? NOT_RATED[result] ?? "지금은 보낼 수 없어요. 다시 눌러 주세요.";
+      if (!RATED[result] && result !== "refused" && result !== "conflict") for (const c of controls) c.disabled = false;
+    };
+    up.addEventListener("click", () => void submit("up"));
+    down.addEventListener("click", () => { if (current() && !down.disabled) picker.hidden = false; });
+    send.addEventListener("click", () => void submit("down"));
+    host.append(label, up, down, picker, note);
+  }
   generate.addEventListener("click", async () => {
     if (!current() || generate.disabled) return;
     generate.disabled = true; status.textContent = "과제 초안을 만들고 있어요.";
@@ -78,6 +125,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       const parsed = checkedDraft(data);
       draft = parsed;
       preview.replaceChildren(...draftNodes(parsed)); save.hidden = false; refine.hidden = false;
+      mountRating(firstRating, parsed.runId);
       status.textContent = "초안과 원문 근거를 검토한 뒤 노트로 저장할 수 있어요.";
     } catch {
       if (!current()) return;
@@ -116,6 +164,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       const mark = doc.createElement("h4");
       mark.textContent = "다듬은 초안 · 검토 전 · 제출은 직접 해요";
       refinedPreview.replaceChildren(mark, ...draftNodes(next)); saveRefined.hidden = false; refine.hidden = true;
+      mountRating(refinedRating, next.runId);
       status.textContent = "두 초안과 원문 근거를 비교한 뒤 원하는 초안을 노트로 저장할 수 있어요.";
     } catch {
       if (!current()) return;

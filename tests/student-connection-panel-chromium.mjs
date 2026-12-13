@@ -85,7 +85,7 @@ try {
   await panel.getByText("학교 로그인을 직접 마쳐 주세요.", { exact: true }).waitFor();
   assert.equal((await focused()).text, "학교 로그인을 직접 마쳐 주세요.");
   await panel.getByText(/학교 LMS 사이트에 직접 로그인/).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기"]);
+  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
 
   // 4. A stored round names its courses by the timetable; the unnamed one is numbered; no key is printed.
   connection = collected;
