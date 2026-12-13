@@ -1,4 +1,5 @@
-// U82 · Option C 설정 · Google Workspace: exporting a date nobody confirmed is not a failure to retry.
+// U82 · Option C 설정 · Google Workspace: the export picker offers a date the student confirmed (내가 확정) at their date,
+// labelled as theirs, and never one they dismissed; exporting a date nobody confirmed is not a failure to retry.
 // The gateway answers action "proposal" (no write) for a date the school left open and the student has not confirmed;
 // the pane says so and points to confirming it in the calendar — 실행 가능, never 실패 with 다시 시도 — and once the
 // student confirms it (내가 확정) the same press writes it: 넣었어요 · 완료.
@@ -27,7 +28,12 @@ function gateway(outcomes) {
     if (path === "/api/student/workspace/pick/folders") return [200, { status: "ok", folders: [] }];
     if (path === "/api/student/workspace/pick/recordings") return [200, { status: "ok", recordings: [] }];
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-"))
-      return [200, { events: [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
+      // the calendar read the picker uses: a proposal the student confirmed (내가 확정, at their date) and one they dismissed
+      return [200, { events: [
+        { eventKey: "course-a#exam", status: "proposed", date: "2026-12-17", time: null, courseKey: "course-a", candidate: { text: "12월 17일 2시 기말고사" },
+          decision: { decision: "confirmed", date: "2026-12-17", time: null }, decisionStale: false },
+        { eventKey: "course-a#quiz", status: "proposed", date: "2026-12-18", time: null, courseKey: "course-a", candidate: { text: "12월 18일 퀴즈" },
+          decision: { decision: "dismissed", date: null, time: null }, decisionStale: false }], cursor: null }];
     if (path === "/api/student/workspace/proof/calendar-event") {
       s.posts++;
       const { action, present } = outcomes.shift();
@@ -61,6 +67,11 @@ try {
     };
     const status = () => cal.locator(".ws-why").innerText();
     const tagText = () => cal.locator(".sess-row .tag").innerText();
+
+    // the picker offers the student's own date, labelled as theirs, and never the dismissed one
+    const options = await cal.getByLabel("수집된 일정").locator("option").allTextContents();
+    assert.deepEqual(options, ["내가 확정 · 2026-12-17 · course-a · 12월 17일 2시 기말고사"], `${width}: picker offers only the 내가 확정 date`);
+    await cal.getByText("넣을 일정 · 내가 확정 · 2026-12-17 · course-a · 12월 17일 2시 기말고사").waitFor();
 
     await press(1);
     await cal.getByText("아직 확정하지 않은 일정이라 넣지 않았어요. 캘린더에서 확정하면 넣을 수 있어요.").waitFor();
