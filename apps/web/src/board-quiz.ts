@@ -24,7 +24,7 @@ const whereOf = (a: z.infer<typeof revealSchema>["reveal"]["anchors"][number]["a
 const attempts = new Map<string, string>();
 // U63: the quiz a request id delivered, kept per (context, note) for this page, so asking again shows the same cards
 // instead of re-sending the admitted request id (the gateway answers that with 409). A generation keeps running after
-// its dialog closes; a refusal before anything was generated is dropped so the student can ask again.
+// its dialog closes; a failed ask is not kept.
 type Quiz = z.infer<typeof quiz>["proposal"];
 const delivered = new Map<string, Promise<Quiz>>();
 // U63: each card's attempt key and recorded answer, by quiz item revision, so a reopened card shows what was recorded
@@ -125,10 +125,9 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         asked = post("agent/proposals", { kind: "board-quiz", requestId, courseKey, sourceId }, new AbortController())
           .then(data => quiz.parse(data).proposal);
         delivered.set(key, asked);
-        asked.catch((error: unknown) => {
-          // nothing was generated: the student may ask again (unfunded drops the id too, expired keeps it for after sign-in)
-          if (error instanceof Error && ["unfunded", "expired", "own-key"].includes(error.message)) delivered.delete(key);
-        });
+        // Only a quiz in flight or delivered is kept. A failed ask is forgotten, so asking again re-sends the same request
+        // id (the gateway never generates twice for it) and shows what that answer says.
+        asked.catch(() => { if (delivered.get(key) === asked) delivered.delete(key); });
       }
       try {
         const proposal = await asked;
