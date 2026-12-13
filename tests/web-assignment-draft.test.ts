@@ -228,3 +228,13 @@ test("after a 409 the draft request is not re-sent; the next click opens a new r
   assert.equal(f.calls[3]!.data.retryOf, first, "every retry names the run's first request");
   assert.notEqual(f.calls[3]!.data.requestId, f.calls[2]!.data.requestId);
 });
+
+// U56: the gateway answers 422 when the stored assignment has no body text. A model call cannot fix that, so the
+// student is told why and is not offered the same request again.
+test("an assignment with no body text says so on 422 and offers no retry", async () => {
+  const f = fixture(); f.click(generate);
+  f.calls[0]!.resolve(new Response(null, { status: 422 })); await tick();
+  assert.ok(f.dialog.find("이 과제는 본문이 비어 있어서 초안을 만들 수 없어요. LMS에서 과제 원문과 첨부파일을 확인해 주세요."));
+  assert.equal(f.dialog.find(generate)?.disabled, true);
+  assert.equal(f.calls.length, 1);
+});

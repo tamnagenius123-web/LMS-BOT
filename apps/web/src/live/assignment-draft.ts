@@ -175,6 +175,11 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       if (!current() || stopped(error, generate)) return;
       // TF01.3: 409 means this request already failed after admission and is closed; it is never sent again. The next
       // click is a new paid request in the same logical run (retryOf names the first), and only the student starts it.
+      // U56: 422 is an assignment with no body text. A model call cannot fix it, so the request is not offered again.
+      if (error instanceof DraftRequestError && error.status === 422) {
+        status.textContent = "이 과제는 본문이 비어 있어서 초안을 만들 수 없어요. LMS에서 과제 원문과 첨부파일을 확인해 주세요.";
+        return;
+      }
       if (error instanceof DraftRequestError && error.status === 409) {
         requests.set("retry-of:" + key, retryOf ?? requestId); requests.set(key, crypto.randomUUID());
         status.textContent = "이전 요청은 실패한 채로 닫혔어요. 다시 누르면 새 요청으로 초안을 만들어요 (새 유료 호출).";
