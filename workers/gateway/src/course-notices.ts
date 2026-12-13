@@ -13,6 +13,7 @@ import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
 import { readStoredNoticeClassification } from "../../digest/src/notice-classification.js";
+import type { NoticeBodyEvidence } from "../../../packages/contracts/src/notice-classification.js";
 import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
@@ -178,6 +179,13 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice
       && (notice.data.kind === "notice" || notice.data.kind === "assignment")
       ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
+    // U52.1: a date page also carries each notice's stored class-cancellation span (the stored classification of this
+    // exact revision, read without a model call), so a cancellation stays visible in every later round; null otherwise.
+    const cancellations = new Map<string, NoticeBodyEvidence | null>();
+    if (intent.action === "dates") await Promise.all(candidates.map(async source => {
+      if (source?.data.kind === "notice") cancellations.set(source.artifactId + "\n" + source.revisionId, (await readStoredNoticeClassification(vault, owner, source,
+        source.data.body))?.categories.find(c => c.kind === "class-cancellation")?.evidence ?? null);
+    }));
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
@@ -209,7 +217,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
         kind: source.data.kind, title: source.data.title,
         dates: extractDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
-          !!(source.sourceOccurredAt || source.data.modifiedAt)) }] : []);
+          !!(source.sourceOccurredAt || source.data.modifiedAt)),
+        cancellation: cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null }] : []);
       return reply({ sources, cursor: next }, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,

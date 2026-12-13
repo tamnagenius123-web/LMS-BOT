@@ -944,3 +944,15 @@ export async function classCancelStep({ page, must, go }) {
     await page.keyboard.press("Escape");
   });
 }
+/** U52.1: a later collection round brings nothing new; the cancellation stored in the earlier round still marks the class. */
+export async function classCancelLaterRoundStep({ page, must, go, collectAgain }) {
+  const name = TIMED_COURSE.title;
+  await must("today (U52.1): after a later round with no new items, the class is still 휴강 from the stored notice body", async () => {
+    assert.equal((await collectAgain()).status, 200, "the second collection round ran");
+    await page.reload();
+    await go(page, "today");
+    const why = page.locator('#c-trail [data-lms-region="classes"] [data-cancel-why]', { hasText: name });
+    await why.waitFor({ timeout: 20_000 });
+    assert.match((await why.innerText()).replace(/\s+/g, " "), new RegExp(`휴강 ${name} · 본문 “${CANCEL_SPAN}”`));
+  });
+}

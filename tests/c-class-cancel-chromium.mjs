@@ -1,8 +1,10 @@
 // U52 · option C marks a class 휴강 on its calendar occurrence only from a notice BODY: the stored classification's
 // class-cancellation span plus exactly one date in the body that is a meeting day of the course. The class stays on the
 // timetable, drawn as cancelled, and cites the span; a body with two dates is a 확인 전 candidate the student confirms;
-// a notice whose title says 휴강 but whose body does not cancel marks nothing. Calendar and Today at 1440 and 390, over a
-// synthetic live account served same-origin. Build apps/web first.
+// a notice whose title says 휴강 but whose body does not cancel marks nothing. U52.1: the notices come from the stored
+// course-dates read (each with its cancellation span), and the inbox is a later round with no new items, so the mark
+// does not depend on the round that stored the notice. Calendar and Today at 1440 and 390, over a synthetic live account
+// served same-origin. Build apps/web first.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -31,10 +33,8 @@ const NOTICES = [
 const dateOf = text => { const [, m, d] = /(\d+)월 (\d+)일/.exec(text); return `2026-${m.padStart(2, "0")}-${d.padStart(2, "0")}`; };
 const candidate = (body, text) => ({ text, span: { start: body.indexOf(text), end: body.indexOf(text) + text.length }, status: "resolved",
   basis: "inferred", date: dateOf(text), endDate: null, time: null, weekday: null, reason: null, flags: [], segmentIndex: null });
-const INBOX = { roundId: "round-1", sequence: 1, cursor: null, baseline: true, courses: [A, B, C].map(courseKey => ({ courseKey, state: "known",
-  items: NOTICES.filter(n => n.course === courseKey).map(n => ({ artifactId: n.id, revisionId: "rev-1", title: n.title, kind: "notice",
-    modifiedAt: "2026-09-14T00:00:00Z", classification: { categories: [{ kind: n.kind, evidence: ev(n.body, n.span) }],
-      urgency: { level: "unspecified", evidence: [] } } })) })) };
+// Round 2: the notices were stored by round 1; this round brought nothing new.
+const INBOX = { roundId: "round-2", sequence: 2, cursor: null, baseline: false, courses: [A, B, C].map(courseKey => ({ courseKey, state: "known", items: [] })) };
 
 async function open(browser, width, height, hash) {
   const ctx = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
@@ -52,7 +52,8 @@ async function open(browser, width, height, hash) {
     if (url.pathname === "/api/student/course-notices") {
       const cmd = req.postDataJSON() ?? {};
       if (cmd.action === "dates") return route.fulfill({ json: { cursor: null, sources: NOTICES.filter(n => n.course === cmd.courseKey)
-        .map(n => ({ artifactId: n.id, revisionId: "rev-1", title: n.title, kind: "notice", dates: n.dates.map(t => candidate(n.body, t)) })) } });
+        .map(n => ({ artifactId: n.id, revisionId: "rev-1", title: n.title, kind: "notice", dates: n.dates.map(t => candidate(n.body, t)),
+          cancellation: n.kind === "class-cancellation" ? ev(n.body, n.span) : null })) } });
     }
     return route.fulfill({ status: 503, json: { status: "unavailable" } });
   });
@@ -118,4 +119,4 @@ try {
     done.push(tag);
   }
 } finally { await browser.close(); }
-console.log(`PASS U52 option C 휴강 at ${done.join(" and ")}: body-only mark on its occurrence with the span, candidate confirmed by the student, title-only marks nothing`);
+console.log(`PASS U52/U52.1 option C 휴강 at ${done.join(" and ")}: body-only mark on its occurrence with the span from a stored notice in a later round, candidate confirmed by the student, title-only marks nothing`);

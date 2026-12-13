@@ -72,7 +72,7 @@ test("date pages bind course, cursor and original revision and preserve unconfir
   assert.equal((await f.send({ action: "list", cursor })).status, 409);
   assert.deepEqual(sources.map((source: { kind: string }) => source.kind), ["assignment", "notice"]);
   const [first, second] = sources;
-  assert.deepEqual(Object.keys(first).sort(), ["artifactId", "dates", "kind", "revisionId", "title"]);
+  assert.deepEqual(Object.keys(first).sort(), ["artifactId", "cancellation", "dates", "kind", "revisionId", "title"]);
   assert.equal(first.artifactId, assignment.artifactId);
   assert.equal(first.revisionId, assignment.revisionId);
   assert.equal(first.dates.length, 1);
@@ -225,4 +225,32 @@ test("replaying the same read after audit completion cannot retain access across
   f.audit.complete = async (...args) => { await complete(...args); f.state.actor = f.peer; };
   const result = await f.send(intent);
   assert.equal(result.status, 403); assert.deepEqual(await result.json(), {});
+});
+
+// U52.1: the date read carries each stored notice's class-cancellation span (from its stored classification, read
+// without a model call), whichever round stored it; a later revision that withdraws the cancellation drops it.
+test("date pages carry a stored notice's class-cancellation span, and a withdrawing revision drops it", async t => {
+  const f = await fixture(t);
+  const cancel = "1월 2일 수업은 휴강합니다.", span = "수업은 휴강합니다";
+  const classifier = (store: { kind: string; text: string }) => new NoticeClassificationStore({ vault: f.vault, release: "fixture",
+    modelProfileRevision: "fixture-profile", now: () => "2026-01-01T00:00:00Z", model: { async generate(req) {
+      const { body } = JSON.parse(req.input) as { body: string }, at = body.indexOf(store.text);
+      return { provider: "openai", model: "fixture-model", effort: "medium", text: JSON.stringify({
+        categories: [{ kind: store.kind, start: Math.max(at, 0), end: at >= 0 ? at + store.text.length : 2 }], urgency: { level: "unspecified", spans: [] } }),
+        receipt: { providerRequestId: "fixture", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+    } } });
+  // round 1: a cancellation notice (classified) and an ordinary one (unclassified)
+  const pin = await f.seed("cancel", { body: cancel });
+  await f.seed("plain", { body: "1월 3일 실습은 합니다." });
+  assert.equal((await classifier({ kind: "class-cancellation", text: span }).classify({ ...f.owner, source: { ...pin, tenantId: f.owner.tenantId }, runId: "r1" })).status, "classified");
+  // round 2 stores nothing new: the date read still serves the stored span
+  const read = async () => (await (await f.send({ action: "dates" })).json()).sources as Array<{ artifactId: string; cancellation: unknown }>;
+  const first = await read();
+  assert.deepEqual(first.find(x => x.artifactId === pin.artifactId)?.cancellation, { start: cancel.indexOf(span), end: cancel.indexOf(span) + span.length, text: span });
+  assert.equal(first.find(x => x.artifactId !== pin.artifactId)?.cancellation, null, "an unclassified notice carries no span");
+  // a later revision says class runs as usual and is classified general: the span is gone
+  const revised = "1월 2일 수업은 정상 진행합니다.";
+  const pin2 = await f.seed("cancel", { body: revised, revision: "r2" });
+  await classifier({ kind: "general", text: "수업은" }).classify({ ...f.owner, source: { ...pin2, tenantId: f.owner.tenantId }, runId: "r2" });
+  assert.equal((await read()).find(x => x.artifactId === pin2.artifactId)?.cancellation, null);
 });

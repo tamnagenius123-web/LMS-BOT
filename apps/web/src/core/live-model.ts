@@ -41,6 +41,7 @@ import type {
 
 import { usageView } from "../live/usage.js";
 import { judgeCancellations } from "../live/class-cancellations.js";
+import type { CourseCancellation } from "../live/course-dates.js";
 
 export { AREAS };
 
@@ -584,23 +585,25 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const cite = periodCitation(o), blocks = classBlocks(courses, heldTable(o));
   // U52: 휴강 from notice bodies (live/class-cancellations): a judged mark, or a 확인 전 candidate the student confirmed,
   // cancels that course's occurrence on its date this week. The class stays on the timetable, drawn as cancelled, and
-  // opens a source that quotes the body's class-cancellation span (본문 확인 opens the whole notice).
+  // opens a source that quotes the body's class-cancellation span (본문 확인 opens the whole notice). U52.1: the notices
+  // are every stored one the course-dates read returns with that span, not only the latest round's inbox.
   const iso = (k: ReturnType<typeof kst>) => `${k.y}-${pad(k.m)}-${pad(k.d)}`, weekISO = week.map(iso);
-  const judged = inbox && courseDates?.state === "ready"
-    ? judgeCancellations(inbox.items, courseDates.rows, new Map(courses.map(x => [x.id, x.meetings]))) : { marks: [], candidates: [] };
+  const judged = courseDates?.state === "ready" ? judgeCancellations(courseDates.cancellations ?? [], courseDates.rows,
+    new Map(courses.map(x => [x.id, x.meetings]))) : { marks: [], candidates: [] };
   const sources = { ...(inbox?.sources ?? {}) }, cancelled = new Map<string, { sourceId: string; by: "notice" | "me" }>();
-  const cancelSource = (id: string, sourceId: string, text: string) => {
-    const from = sources[sourceId];
-    if (from) sources[id] = { ...from, id, chip: "휴강 근거", body: text, highlight: { start: 0, end: text.length } };
-    return from ? id : null;
+  const cancelSource = ({ id, notice }: { id: string; notice: CourseCancellation }) => {
+    const text = notice.evidence.text;
+    sources[id] = { id, kind: "notice", courseId: notice.courseKey, title: notice.title, label: "공지 · 저장된 원문", chip: "휴강 근거",
+      body: text, highlight: { start: 0, end: text.length }, timecode: null, note: "본문에서 휴강을 말한 부분이에요.",
+      readRef: { courseKey: notice.courseKey, artifactId: notice.artifactId, revisionId: notice.revisionId, epoch: input.inboxEpoch ?? 0 } };
+    return id;
   };
   const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}(${WEEK[weekdayIndex(date)]})`;
   for (const m of judged.marks) {
-    const src = cancelSource(m.id, m.sourceId, m.evidence.text);
-    if (src) cancelled.set(`${m.courseId}|${m.date}`, { sourceId: src, by: "notice" });
+    cancelled.set(`${m.courseId}|${m.date}`, { sourceId: cancelSource(m), by: "notice" });
   }
   const candidates: CandidateView[] = judged.candidates.map(c => {
-    const name = courses.find(x => x.id === c.courseId)?.name ?? "", src = cancelSource(c.id, c.sourceId, c.evidence.text) ?? c.sourceId;
+    const name = courses.find(x => x.id === c.courseId)?.name ?? "", src = cancelSource(c);
     const options = c.dates.map(d => ({ label: md(d.date), day: weekISO.indexOf(d.date) >= 0 ? weekISO.indexOf(d.date) : null }));
     const confirmed = s.candidates[c.id] ?? null, picked = confirmed && c.dates[options.findIndex(o => o.label === confirmed.label)];
     if (picked) cancelled.set(`${c.courseId}|${picked.date}`, { sourceId: src, by: "me" });

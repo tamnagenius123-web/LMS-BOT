@@ -31,7 +31,7 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep,
+  classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, classCancelLaterRoundStep, kstDate, quizDiagnosisStep,
   remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
@@ -640,6 +640,8 @@ async function times(browser) {
     await armNoticeClassification(s.fixture, cookie.value);
     await classCancelStep({ page: s.page, must, go });
     await snap(s.page, "times-cancel");
+    await classCancelLaterRoundStep({ page: s.page, must, go,
+      collectAgain: () => s.fixture.request("/api/student/collect", "__Host-lms-session=" + cookie.value, {}) });
     await must("times: no page errors", async () => { assert.deepEqual([...s.errors], []); });
   } finally { await s.close(); }
 }
