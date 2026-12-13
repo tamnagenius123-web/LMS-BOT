@@ -14,35 +14,51 @@ const view = (state: "connected" | "unconnected", loginId: string | null): Conne
 
 /** Tabs of one origin: every BroadcastChannel of a name hears the others' messages (never its own). */
 function tabs() {
-  const all: { name: string; onmessage: ((e: { data: unknown }) => void) | null }[] = [];
+  const all: { name: string; onmessage: ((e: { data: unknown }) => void) | null }[] = [], sent: unknown[] = [];
   class Channel {
     onmessage: ((e: { data: unknown }) => void) | null = null;
     constructor(readonly name: string) { all.push(this); }
-    postMessage(data: unknown) { for (const c of all) if (c !== this && c.name === this.name) c.onmessage?.({ data }); }
+    postMessage(data: unknown) { sent.push(data); for (const c of all) if (c !== this && c.name === this.name) c.onmessage?.({ data }); }
   }
-  return () => ({ BroadcastChannel: Channel, addEventListener() {}, localStorage: null }) as unknown as Window;
+  const win = () => { const focus: (() => void)[] = [];
+    return { BroadcastChannel: Channel, addEventListener(type: string, f: () => void) { if (type === "focus") focus.push(f); }, localStorage: null,
+      focus: () => focus.forEach(f => f()) } as unknown as Window & { focus(): void }; };
+  return { win, sent };
 }
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-test("a fingerprint never carries the login id, and a failed read names no account", () => {
-  const f = accountFingerprint(view("connected", "test-student"));
-  assert.ok(f && !f.includes("test-student"));
-  assert.notEqual(f, accountFingerprint(view("connected", "test-student-2")));
+test("a tab's own fingerprint names the account; the channel never carries it", async () => {
+  assert.notEqual(accountFingerprint(view("connected", "test-student")), accountFingerprint(view("connected", "test-student-2")));
   assert.equal(accountFingerprint({ kind: "unavailable" }), null);
-  assert.equal(accountFingerprint({ kind: "sign_in_required" }), "sign_in_required");
+  const { win, sent } = tabs();
+  const a = bindAccountSignal(win(), async () => view("connected", "test-student"), () => undefined);
+  await a.watch(async () => view("connected", "test-student"))();
+  assert.ok(sent.length > 0 && sent.every(m => typeof m === "number"), JSON.stringify(sent));
 });
 
-test("another tab that reads a different account makes this tab re-read once; the same account does nothing", async () => {
-  const win = tabs();
-  let aHeard = 0, bHeard = 0, bRead: ConnectionRead = view("connected", "test-student");
-  const a = bindAccountSignal(win(), () => aHeard++), b = bindAccountSignal(win(), () => bHeard++);
-  const readA = a.watch(async () => view("connected", "test-student")), readB = b.watch(async () => bRead);
-  await readA(); await readB();
+test("another tab that reads a different account makes this tab drop and re-read once; the same account does nothing", async () => {
+  const { win } = tabs();
+  let server: ConnectionRead = view("connected", "test-student"), aHeard = 0, bHeard = 0;
+  const a = bindAccountSignal(win(), async () => server, () => aHeard++), b = bindAccountSignal(win(), async () => server, () => bHeard++);
+  const readA = a.watch(async () => server), readB = b.watch(async () => server);
+  await readA(); await readB(); await tick();
   assert.deepEqual([aHeard, bHeard], [0, 0]);
-  bRead = view("unconnected", null); await readB(); // 연결 해제 in tab B
+  server = view("unconnected", null); await readB(); await tick(); // 연결 해제 in tab B
+  assert.deepEqual([aHeard, bHeard], [1, 0]);
+  server = { kind: "unavailable" }; await readB(); await tick(); // a network failure says nothing about the account
   assert.equal(aHeard, 1);
-  bRead = { kind: "unavailable" }; await readB(); // a network failure says nothing about the account
-  assert.equal(aHeard, 1);
-  assert.equal(bHeard, 0);
+});
+
+test("focus re-checks the account: a change made in another browser is caught", async () => {
+  const { win } = tabs();
+  let server: ConnectionRead = view("connected", "test-student"), heard = 0;
+  const w = win(), a = bindAccountSignal(w, async () => server, () => heard++);
+  await a.watch(async () => server)();
+  w.focus(); await tick();
+  assert.equal(heard, 0);
+  server = view("connected", "test-student-2");
+  w.focus(); await tick();
+  assert.equal(heard, 1);
 });
 
 const respond = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
@@ -55,7 +71,7 @@ test("a 401 on sending a key is an expired session; a 401 on opening the pane st
 test("the expired refusal says so in Korean, offers sign-in and a retry form, and echoes no key", () => {
   const h = aiKeyHTML({ status: "session_expired" }), text = h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   assert.match(text, /로그인 만료/);
-  assert.match(text, /로그인이 만료돼 키를 보내지 못했어요/);
+  assert.match(text, /로그인이 만료되었어요 · 키는 보내지 않았어요/);
   assert.match(h, /data-ai="signin"[^>]*>다시 로그인/);
   assert.match(h, /type="password"/);
   assert.doesNotMatch(h, /type="password"[^>]*disabled/);

@@ -127,8 +127,13 @@ const SCENARIOS = {
   /** The session expires between opening 설정 · AI 모델 연결 and pressing 확인하고 연결: the refusal names the expiry. */
   async "expiry-action"(browser, width) {
     const context = await browser.newContext();
-    const net = await mountLiveApp(context, { html, origin, answer: (method, path) =>
-      path === "/api/student/ai-key" && method === "GET" ? [200, { status: "none" }] : undefined });
+    let who = "a";
+    const net = await mountLiveApp(context, { html, origin, answer: (method, path) => {
+      if (path === "/api/student/ai-key" && method === "GET") return [200, { status: "none" }];
+      if (who === "b" && path === "/api/student/connection") return [200, otherConnection];
+      if (who === "b" && path === "/api/student/overview") return [200, { status: "ready", courses: OTHER, updatedAt: "2026-09-15T01:00:00.000Z" }];
+      return undefined;
+    } });
     const a = await open(context, width, "settings");
     const pane = a.page.locator(".set-ai"), field = pane.getByLabel("게이트웨이 API 키");
     const found = await field.count() > 0;
@@ -145,6 +150,12 @@ const SCENARIOS = {
         await a.page.getByRole("button", { name: /로그인|다시 연결/ }).or(a.page.getByRole("link", { name: /로그인/ })).count() > 0);
       record("expiry-action", `${width}: the unsent key stays in the field for the retry`, (await field.inputValue().catch(() => "")) === "synthetic-test-key-0000");
       record("expiry-action", `${width}: not a generic error`, !/오류가 발생|알 수 없는|문제가 생겼/.test(said), said.replace(/\s+/g, " ").slice(0, 120));
+      // Another student then signs in from a second tab: the first student's unsent key must not stay behind.
+      net.heal(); who = "b";
+      const b = await open(context, width);
+      await a.page.waitForTimeout(3000);
+      record("expiry-action", `${width}: an account switch in another tab empties the held key`, (await field.inputValue().catch(() => "")) === "");
+      record("expiry-action", `${width}: no key or tenant id on the second tab`, !leaked(await visibleText(b.page)) && !b.leaks.length);
     }
     record("expiry-action", `${width}: no token, key or tenant id on the page or console`, !leaked(await visibleText(a.page)) && !a.leaks.length);
     await context.close();

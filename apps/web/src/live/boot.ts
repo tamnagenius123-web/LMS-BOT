@@ -14,7 +14,7 @@ import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
 import { loadStudentConnection } from "../student-connect.js";
-import { bindAccountSignal } from "./account-signal.js";
+import { ACCOUNT_CHANGED_EVENT, bindAccountSignal } from "./account-signal.js";
 import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
@@ -24,8 +24,10 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
-  // DP04.19: another tab that reads a different account makes this one read everything again.
-  const signal = doc.defaultView ? bindAccountSignal(doc.defaultView, () => source.refresh()) : null;
+  // DP04.19: another tab (or, on focus, another browser) that changed the account makes this one drop and read again.
+  const accountChanged = () => doc.dispatchEvent(new Event(ACCOUNT_CHANGED_EVENT));
+  const signal = doc.defaultView ? bindAccountSignal(doc.defaultView, () => loadStudentConnection(),
+    () => { accountChanged(); source.refresh(); }) : null;
   const loadConnection = signal ? signal.watch(() => loadStudentConnection()) : undefined;
   const source = createLiveSource(host, loadConnection, undefined, undefined, undefined, loadStudentInbox);
   doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
@@ -38,7 +40,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const { connection, refresh } = mountStudentLive(doc, { root: host,
     onOverview: o => { invalidateLectures(); source.overview(o);
       if (o.status === "ready") nameCourses(new Map(o.courses.map(course => [course.id, course.name]))); },
-    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") nameCourses(new Map()); } });
+    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") { nameCourses(new Map()); accountChanged(); } } });
   handle = connection;
   connection.setCourseNames?.(names);
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
