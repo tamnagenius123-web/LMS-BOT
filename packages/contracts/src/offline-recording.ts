@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "./artifacts.js";
+import type { MediaBundleData } from "./media.js";
 import type { MeetingOccurrence } from "./timetable.js";
 
 // Offline upload and course attribution (F4-R11, unit U40).
@@ -44,3 +45,17 @@ export type OfflineAttributionRefusal =
 export type AttributeOfflineRecordingOutput =
   | { status: "attributed"; attributed: ArtifactRef; replayed: boolean; detail: AttributedRecordingData }
   | { status: "refused"; reason: OfflineAttributionRefusal };
+
+// Handoff into F3 (U37 → U38 → U39) as a local file: the attributed
+// original is probed with ffprobe and committed as a MediaBundle whose
+// original part is the uploaded object itself. No online-video session and
+// no U35/U36 resolution or download is involved. Only a current attribution
+// can be handed off, so no recording reaches transcription or mapping
+// without its course and meeting.
+export interface HandoffOfflineRecordingInput {
+  tenantId: string; userId: string; runId: string; attributed: ArtifactRef;
+}
+export type HandoffOfflineRecordingOutput =
+  | { status: "handed_off"; bundle: ArtifactRef; detail: MediaBundleData }
+  | { status: "failed"; bundle: ArtifactRef; detail: MediaBundleData; reason: string }
+  | { status: "refused"; reason: "attribution_required" | "recording_unavailable" };
