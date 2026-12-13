@@ -2,9 +2,10 @@ import { z } from "zod";
 import { browserRefSchema } from "./browser.js";
 import { timetableCourseKeySchema } from "./timetable.js";
 import { studentNotebookPinSchema } from "./student-notebooks.js";
+import { studentLectureNoticesPageSchema } from "./student-lecture-notices.js";
 
 export const studentInboxIntentSchema = z.strictObject({ requestId: browserRefSchema,
-  cursor: z.string().min(1).max(2048).optional() });
+  cursor: z.string().min(1).max(2048).optional(), comparisonCursor: z.string().min(1).max(4096).optional() });
 export const studentInboxItemSchema = studentNotebookPinSchema.extend({
   kind: z.enum(["notice", "assignment"]), title: z.string(), modifiedAt: z.string(), classification: z.null(),
 });
@@ -13,6 +14,7 @@ export const studentInboxSchema = z.strictObject({
   courses: z.array(z.strictObject({ courseKey: timetableCourseKeySchema, state: z.enum(["known", "unknown"]),
     items: z.array(studentInboxItemSchema).max(16) })).max(200),
   cursor: z.string().min(1).max(2048).nullable(),
+  lectureComparisons: studentLectureNoticesPageSchema.optional(),
 });
 export type StudentInbox = z.infer<typeof studentInboxSchema>;
 export type StudentInboxItem = z.infer<typeof studentInboxItemSchema>;

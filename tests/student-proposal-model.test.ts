@@ -76,6 +76,45 @@ test("selection or credential withdrawal after counting prevents the billed requ
   assert.deepEqual(f.calls(), [1, 0]);
 });
 
+test("assignment drafting requires a separate opt-in, fixes the task, and charges the existing generation partition once", async t => {
+  const f = fixture(t);
+  const task = { ...f.request, requestId: "assignment-1", task: "form-draft" as const };
+  const draft = () => f.secret.generateAssignmentDraft(f.owner, f.owner, task);
+  registerStudentProposalPolicy(f.sql, f.owner, f.policy);
+  assert.equal(await f.secret.studentProposalReady(f.owner, f.owner), true);
+  assert.equal(await f.secret.assignmentDraftReady(f.owner, f.owner), false);
+  await assert.rejects(draft());
+  assert.deepEqual(f.calls(), [0, 0]);
+  registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: true, generationUSD: 0.0002 });
+  assert.equal(await f.secret.assignmentDraftReady(f.owner, f.owner), true);
+  await assert.rejects(f.secret.assignmentDraftReady(f.owner, f.other));
+  await assert.rejects(f.secret.generateAssignmentDraft(f.owner, f.owner, f.request));
+  await assert.rejects(f.secret.generateStudentProposal(f.owner, f.owner, task));
+  assert.deepEqual(f.calls(), [0, 0]);
+  const result = await draft();
+  await assert.rejects(draft());
+  await assert.rejects(f.run()); // Request bound plus the draft's settled charge exceeds the common generation partition.
+  assert.equal(f.calls()[1], 1);
+  const receipts = new SqlitePaidCounter(f.sql, f.owner, () => "unused").receipts();
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0]!.route, "generation");
+  assert.equal(receipts[0]!.accountedUSD, result.receipt.accountedUSD);
+});
+
+test("withdrawing assignment-only consent during token counting leaves the provider unsent and the hold at zero", async t => {
+  const f = fixture(t);
+  registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: true });
+  f.hooks.afterCount = () => registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: false });
+  await assert.rejects(f.secret.generateAssignmentDraft(f.owner, f.owner, { ...f.request, task: "form-draft" }));
+  assert.deepEqual(f.calls(), [1, 0]);
+  const receipts = new SqlitePaidCounter(f.sql, f.owner, () => "unused").receipts();
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0]!.status, "settled");
+  assert.equal(receipts[0]!.accountedUSD, 0);
+  assert.equal(await f.secret.assignmentDraftReady(f.owner, f.owner), false);
+  assert.equal(await f.secret.studentProposalReady(f.owner, f.owner), true);
+});
+
 test("a definite rate limit followed by policy withdrawal settles at zero without another send", async t => {
   const f = fixture(t);
   registerStudentProposalPolicy(f.sql, f.owner, f.policy);

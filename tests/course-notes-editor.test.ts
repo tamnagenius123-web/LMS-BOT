@@ -18,6 +18,7 @@ class Element extends EventTarget {
   add(child: Element) { this.append(child); }
   replaceChildren(...children: Element[]) { this.children = children; if (this.tag === "select") this.value = ""; }
   focus() { this.ownerDocument.focused = this; }
+  scrollIntoView() {}
   click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
   querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector: string): Element[] {
@@ -88,6 +89,45 @@ test("summary proposal pins the saved revision and only edits the draft after ac
   f.get("[data-apply-summary]").click();
   assert.equal(f.body.value, note.body + "\n\n검토할 요약");
   assert.equal(f.calls.length, 3);
+});
+
+const openSaved = (f: ReturnType<typeof fixture>, detail: unknown = { courseId: note.courseId, noteId, revisionId }) =>
+  f.doc.dispatchEvent(new CustomEvent("student-open-saved-note", { detail }));
+
+test("a saved assignment opens its exact revision using a fresh course context, including notes outside the first page", async t => {
+  const f = fixture(t);
+  f.setCourses(rows);
+  openSaved(f);
+  assert.equal(f.calls[0]?.action, "list");
+  assert.equal(f.calls[0]?.context, undefined);
+  await f.reply({ ...f.page(), notes: [] });
+  assert.equal(f.calls[1]?.action, "read");
+  assert.equal(f.calls[1]?.noteId, noteId);
+  assert.equal(f.calls[1]?.context, context);
+  await f.reply({ note });
+  assert.equal(f.body.value, note.body);
+  assert.equal(f.doc.focused, f.body);
+});
+
+test("an external note open respects dirty navigation and cannot display a newer revision", async t => {
+  const f = fixture(t); await f.choose(); f.get("[data-new]").click(); f.edit();
+  openSaved(f);
+  assert.equal(f.get("[data-draft-guard]").hidden, false); assert.equal(f.calls.length, 1);
+  f.get("[data-continue]").click(); assert.equal(f.body.value, "Draft body\n  preserve spaces");
+  openSaved(f); f.get("[data-discard]").click(); await f.reply(f.page());
+  await f.reply({ note: { ...note, revisionId: "f".repeat(64), body: "changed source" } });
+  assert.equal(f.form.hidden, true); assert.equal(f.body.value, "");
+  assert.match(f.get('[role="status"]').textContent, /버전/);
+});
+
+test("a saved-note open is fenced on account changes and ignores course IDs outside the current timetable", async t => {
+  const f = fixture(t); f.setCourses(rows);
+  openSaved(f, { courseId: "other", noteId, revisionId });
+  assert.equal(f.calls.length, 0);
+  assert.match(f.get('[role="status"]').textContent, /과목/);
+  openSaved(f); await f.reply(f.page()); f.setCourses([], "account");
+  await f.reply({ note });
+  assert.equal(f.form.hidden, true); assert.equal(f.body.value, "");
 });
 
 test("a late proposal cannot return to the editor after an account change", async t => {

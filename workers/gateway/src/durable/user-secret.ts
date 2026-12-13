@@ -112,12 +112,22 @@ export class UserSecretAuthority {
     return paidReply(async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
   }
   async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
+    return this.generateStudentModel("proposal", tenantId, userId, request);
+  }
+  async assignmentDraftReady(tenantId: string, userId: string) {
+    await this.authorize(tenantId, userId);
+    return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed, "assignment");
+  }
+  async generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
+    return this.generateStudentModel("assignment", tenantId, userId, request);
+  }
+  private async generateStudentModel(use: "proposal" | "assignment", tenantId: string, userId: string, request: ModelRequest) {
     await this.authorize(tenantId, userId);
     const { epoch } = this.connectionEpoch();
     return generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
       const state = this.connectionEpoch();
       return !state.closed && state.epoch === epoch;
-    }, this.proposalTransport);
+    }, this.proposalTransport, use);
   }
   async providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
     await this.authorize(tenantId, userId);
@@ -166,7 +176,8 @@ export class UserSecretAuthority {
 export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
-  | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe">;
+  | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
+  | "generateAssignmentDraft" | "assignmentDraftReady">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

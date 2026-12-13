@@ -4,7 +4,10 @@ import type { StudentCourse } from "./student-live.js";
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 
 type Summary = Pick<CourseNote, "noteId" | "title" | "revisionId">;
-type Navigation = { kind: "new" } | { kind: "read"; noteId: string } | { kind: "course"; courseId: string };
+const savedNotePin = courseNoteSchema.pick({ courseId: true, noteId: true, revisionId: true });
+type SavedNote = z.infer<typeof savedNotePin>;
+type Navigation = { kind: "new" } | { kind: "read"; noteId: string } | { kind: "course"; courseId: string }
+  | ({ kind: "saved" } & SavedNote);
 export type CourseListState = "ready" | "loading" | "hidden" | "account";
 const entry = z.object({ note: courseNoteSchema });
 
@@ -51,6 +54,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   const capture = () => ({ course: committedCourse, context, opened, retry, title: title.value,
     body: body.value, button: save.textContent });
   let parked: ReturnType<typeof capture> | null = null;
+  let enrolled = new Set<string>();
 
   function clearPending() {
     pending = null;
@@ -77,6 +81,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     busy(false);
   }
   function setCourses(rows: readonly StudentCourse[], state: CourseListState = "ready") {
+    enrolled = new Set(rows.map(row => row.id));
     if ((state === "hidden" || state === "loading") && dirty && context) parked = capture();
     if (state === "account" || (state === "ready" && !rows.some(row => row.id === parked?.course))) parked = null;
     clear();
@@ -94,7 +99,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     courses.disabled = keep.disabled = discard.disabled = fresh.disabled = more.disabled = title.disabled = body.disabled = save.disabled = value;
     for (const button of list.querySelectorAll("button")) button.disabled = value;
   }
-  async function request(intent: Record<string, unknown>, render: (value: unknown) => void) {
+  async function request(intent: Record<string, unknown>, render: (value: unknown) => void, missingNoteMessage?: string) {
     if (!committedCourse || doc.hidden) return;
     const current = ++generation;
     courses.value = committedCourse;
@@ -118,7 +123,8 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       if ([401, 403, 404, 409].includes(result.status)) {
         setCourses([], "account");
         section.hidden = false;
-        status.textContent = "계정이나 자료가 변경됐어요. 시간표에서 다시 확인을 눌러 주세요.";
+        status.textContent = result.status === 404 && missingNoteMessage ? missingNoteMessage
+          : "계정이나 자료가 변경됐어요. 시간표에서 다시 확인을 눌러 주세요.";
         return;
       }
       if (!result.ok) throw new Error("course notes unavailable");
@@ -159,7 +165,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     }
     button.textContent = note.title;
   }
-  function load() {
+  function load(afterList?: () => void) {
     status.textContent = "노트 목록을 불러오는 중이에요.";
     void request({ action: "list", ...(cursor && { cursor }) }, value => {
       const result = courseNotePageSchema.parse(value);
@@ -183,12 +189,30 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
         dirty = true;
         status.textContent = "저장하지 않은 초안을 다시 열었어요.";
       }
+      afterList?.();
     });
   }
   function applyNavigation(target: Navigation) {
     clearPending();
     parked = null;
-    if (target.kind === "course") {
+    if (target.kind === "saved") {
+      clear();
+      courses.value = committedCourse = target.courseId;
+      load(() => {
+        status.textContent = "저장한 과제 노트를 여는 중이에요.";
+        void request({ action: "read", noteId: target.noteId }, value => {
+          const { note } = entry.parse(value);
+          if (note.revisionId !== target.revisionId) {
+            status.textContent = "저장한 뒤 노트가 수정됐어요. 현재 버전은 노트 목록에서 열 수 있어요.";
+            return;
+          }
+          show(value, target.noteId);
+          status.textContent = "저장한 과제 노트를 열었어요.";
+          body.focus();
+          form.scrollIntoView({ block: "nearest" });
+        }, "저장한 노트를 찾을 수 없어요. 시간표를 다시 확인해 주세요.");
+      });
+    } else if (target.kind === "course") {
       clear();
       courses.value = committedCourse = target.courseId;
       if (committedCourse) load();
@@ -205,20 +229,35 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     }
   }
   function navigate(target: Navigation) {
-    if (doc.hidden || section.hidden || courses.disabled || (target.kind !== "course" && !context)) return;
+    if (doc.hidden || section.hidden || courses.disabled || (target.kind !== "course" && target.kind !== "saved" && !context)) return;
     if (!dirty && !parked) return applyNavigation(target);
     pending = target;
-    const destination = target.kind === "new" ? "새 노트" : target.kind === "read" ? "다른 노트" : "다른 과목";
+    const destination = target.kind === "new" ? "새 노트" : target.kind === "course" ? "다른 과목" : "다른 노트";
     guardText.textContent = `${destination}로 이동하려고 해요. 계속 편집해서 저장하거나 변경사항을 버리고 이동할 수 있어요.`;
     guard.hidden = false;
     keep.focus();
   }
+  doc.addEventListener("student-open-saved-note", event => {
+    if (doc.hidden) return;
+    const target = savedNotePin.safeParse((event as CustomEvent<unknown>).detail);
+    if (!target.success) return;
+    if (!enrolled.has(target.data.courseId)) {
+      section.hidden = false;
+      status.textContent = "현재 시간표에서 저장한 노트의 과목을 찾을 수 없어요. 시간표를 다시 확인해 주세요.";
+      return;
+    }
+    if (courses.disabled) {
+      status.textContent = "노트 요청을 처리하고 있어요. 완료된 뒤 다시 열어 주세요.";
+      return;
+    }
+    navigate({ kind: "saved", ...target.data });
+  });
   courses.addEventListener("change", () => {
     const courseId = courses.value;
     courses.value = committedCourse;
     if (courseId !== committedCourse) navigate({ kind: "course", courseId });
   });
-  more.addEventListener("click", load);
+  more.addEventListener("click", () => load());
   fresh.addEventListener("click", () => navigate({ kind: "new" }));
   keep.addEventListener("click", () => {
     if (!pending || keep.disabled) return;

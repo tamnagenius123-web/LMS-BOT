@@ -1,5 +1,6 @@
 import type { AppContext, LiveSource } from "../core/types.js";
 import { readDateExcerpt } from "./course-dates.js";
+import { lectureNoticeLabel, lectureNoticeTime } from "./inbox.js";
 
 const contexts = new WeakMap<Document, { ctx: AppContext; live: LiveSource }>();
 type CalendarModel = AppContext["model"];
@@ -87,6 +88,32 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         });
         excerpt.dataset.excerpt = ""; excerpt.setAttribute("aria-live", "polite");
         box.append(open, excerpt); this.append(box);
+      }
+      const comparisons = page.lectureComparisons;
+      if (list) {
+        const status = doc.createElement("p"); status.setAttribute("role", "status");
+        status.textContent = page.comparisonLoading ? "영상 날짜 비교를 읽고 있어요"
+          : comparisons?.state !== "ready" ? "영상 날짜 비교를 읽지 못했어요 · 전체 모름"
+          : "영상 날짜 후보 · 확인 전" + (comparisons.cursor || page.comparisonCapped ? " · 전체 모름" : "");
+        this.append(status);
+        if (comparisons?.cursor && !page.comparisonCapped) {
+          const more = button("영상 비교 더 보기", () => live.calendarPage?.("comparisons"));
+          more.disabled = page.state === "loading"; this.append(more);
+        }
+      }
+      if (comparisons?.state === "ready") for (const row of comparisons.items) {
+        if (row.status === "matched") continue;
+        if (day !== null && (!row.date || (Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000 !== Number(day) - model.clock.dayIndex)) continue;
+        if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
+        const box = doc.createElement("div"); box.className = "lms-lecture-candidate";
+        box.style.border = "1px dashed var(--line, #64748b)"; box.style.padding = "12px"; box.style.marginBlock = "10px";
+        box.style.overflowWrap = "anywhere";
+        const course = model.courses.find(c => c.id === row.courseKey)?.name;
+        for (const text of ["◇ 후보 · 확인 전", [course, row.title].filter(Boolean).join(" · "), lectureNoticeLabel(row),
+          [row.date ?? "날짜 미확정 · 날짜 칸에 배치하지 않았어요", lectureNoticeTime(row)].join(" · "), row.quote]) {
+          const p = doc.createElement("p"); p.textContent = text; p.style.whiteSpace = "pre-wrap"; box.append(p);
+        }
+        this.append(box);
       }
     }
     private ensurePage(ctx: AppContext, live: LiveSource) {

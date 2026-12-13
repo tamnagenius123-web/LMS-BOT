@@ -8,6 +8,8 @@ import { collectorOverviewPort, requestCollectorAuthority, type CollectorBinding
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
+import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
+import { domainPaidReady } from "./domain-paid.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
 import { handleStudentInbox } from "./student-inbox.js";
@@ -28,7 +30,9 @@ import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentRecordingSpeech } from "./student-recording-speech.js";
 import { handleStudentLectures } from "./student-lectures.js";
+import { handleStudentLectureComparison } from "./student-lecture-comparison.js";
 import { handleStudentProposal } from "./student-agent-proposals.js";
+import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
 import { handleStudentTasks } from "./student-tasks.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
@@ -74,6 +78,7 @@ export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, Studen
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   DIGEST?: CollectorBindingLike;
+  STUDY?: CollectorBindingLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
 }
@@ -237,6 +242,14 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
+      const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
+      return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
+        env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT, connection && (async owner => {
+          const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+          return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
+        }));
+    }
     if (request.method === "GET" && url.pathname === "/api/student/lectures")
       return handleStudentLectures(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
         env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
@@ -249,6 +262,8 @@ export default {
       const ports = resolveBrowserEnv(env);
       return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
+    const draftAction = request.method === "POST" && assignmentDraftOperation(url.pathname);
+    if (draftAction) return handleAssignmentDraft(request, draftAction, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/agent/proposals")
       return handleStudentProposal(request, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "GET" && url.pathname === "/api/student/tasks")
@@ -310,13 +325,22 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/student/collect") {
       const ports = resolveConnectionEnv(env);
       const calendar = calendarFor(env, request);
-      if (!calendar) return handleStudentCollect(request, ports);
-      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize) => {
-        try {
+      const overview = studentOverviewPort(env, request);
+      const { STUDY: study, VAULT: bucket } = env;
+      if (!calendar && !(study && bucket && overview)) return handleStudentCollect(request, ports);
+      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
+        if (calendar) try {
           await calendar.enqueue(owner, receipt, authorize);
           await calendar.drain(owner, authorize);
         } catch {
           // The collection receipt is already committed. A calendar read resumes it.
+          await authorize();
+        }
+        if (study && bucket && overview) try {
+          await runStudyDraftsAfterCollection({ study, bucket, overview, owner, receipt, authorize, authority,
+            ready: () => domainPaidReady(env, authority, "study-page-builder.build") });
+        } catch {
+          // Optional generation cannot change an already committed collection receipt.
           await authorize();
         }
       } });

@@ -29,6 +29,7 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // without a template revision are rebuilt on their next request.
 
 export interface StudyPageBuildDeps {
+  verifyCollection?: (input: BuildStudyPageInput) => Promise<boolean>;
   vault: VaultStore;
   model: ModelPort; // production: the B02.6 broker adapter (metered, routed)
   now(): string; release: string; modelProfileRevision?: string;
@@ -96,6 +97,8 @@ export class StudyPageBuildStore {
   constructor(private readonly deps: StudyPageBuildDeps) {}
 
   async build(input: BuildStudyPageInput): Promise<BuildStudyPageOutput> {
+    if (input.collectionSnapshot && !await this.deps.verifyCollection?.(input))
+      return { status: "refused", reason: "collection evidence no longer current" };
     if (input.members.length === 0)
       return { status: "refused", reason: "evidence pack is empty — no evidence, no draft (F5-R1)" };
     const members: Artifact<unknown>[] = [];
@@ -109,7 +112,8 @@ export class StudyPageBuildStore {
         { expected: input.members.length, actual: 0 });
     try {
       assertEvidencePack({ tenantId: input.tenantId, courseKey: input.courseKey,
-        weekKey: input.weekKey, members, claims: [] });
+        weekKey: input.weekKey, members: input.collectionSnapshot
+          ? members.map(member => member.weekKey ? member : { ...member, weekKey: input.weekKey }) : members, claims: [] });
     } catch (error) {
       return this.fail(input,
         [`evidence pack scope invalid: ${error instanceof Error ? error.message : String(error)}`],
@@ -262,19 +266,27 @@ export class StudyPageBuildStore {
         state: "complete",
         producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
         inputRefs: content.map(artifactRef), evidenceRefs: [],
-        data: { cacheKey, outline: generated.parsed, model: generated.model } }, this.deps.now);
+        data: { cacheKey, outline: generated.parsed, model: generated.model } }, this.deps.now,
+      input.collectionSnapshot ? () => this.checkCollection(input) : undefined);
     return { plans, model: generated.model };
   }
 
   private async call(input: BuildStudyPageInput, buildCacheKey: string, task: TaskKind, suffix: string,
     instructions: string, payload: unknown, maxOutputTokens: number,
     calls: StudyGenerationRecord["calls"][number][]): Promise<{ parsed: unknown; model: string }> {
+    await this.checkCollection(input);
     const result: ModelResult = await this.deps.model.generate({ tenantId: input.tenantId,
       requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
       input: JSON.stringify(payload), maxOutputTokens });
+    await this.checkCollection(input);
     calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD });
     try { return { parsed: JSON.parse(result.text) as unknown, model: result.model }; }
     catch { throw new Error(`study generation returned invalid JSON for ${task}`); }
+  }
+
+  private async checkCollection(input: BuildStudyPageInput): Promise<void> {
+    if (input.collectionSnapshot && !await this.deps.verifyCollection?.(input))
+      throw new Error("collection evidence changed");
   }
 
   private async publish(input: BuildStudyPageInput, data: StudyPageDraftData,
@@ -291,7 +303,8 @@ export class StudyPageBuildStore {
       provenance: { state: "derived", method: "study-page draft generation from a scoped evidence pack (F5)" },
       state: status,
       producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
-      inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data }, this.deps.now);
+      inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data }, this.deps.now,
+    input.collectionSnapshot ? () => this.checkCollection(input) : undefined);
     return published.ref;
   }
 }
@@ -491,9 +504,10 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
 export function isBuildStudyPageInput(value: unknown): value is BuildStudyPageInput {
-  const input = hasShape(value, new Set(["tenantId", "userId", "runId", "courseKey", "weekKey", "members"]));
+  const input = hasShape(value, new Set(["tenantId", "userId", "runId", "courseKey", "weekKey", "members", "collectionSnapshot"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
     && text(input.courseKey) && text(input.weekKey)
+    && (input.collectionSnapshot === undefined || sameTenantRef(input.collectionSnapshot, input.tenantId))
     && Array.isArray(input.members) && input.members.length <= 64
     && input.members.every(m => sameTenantRef(m, input.tenantId));
 }

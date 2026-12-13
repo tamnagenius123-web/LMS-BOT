@@ -1,5 +1,6 @@
 import type { Availability, InboxItemView, Source, ViewModel } from "../core/types.js";
 import type { InboxReadView, StudentInboxRead } from "../student-inbox.js";
+import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 /** One projection for the existing inbox and board tray; a title is never a classification or a body excerpt. */
 export function projectStudentInbox(read: StudentInboxRead | null, epoch: number, retained = false): {
@@ -25,9 +26,21 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
     items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary: "본문을 열어 확인해 주세요 · 분류 전",
       time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: null });
   }
+  const originalCount = items.length;
+  const comparisons = value.lectureComparisons;
+  if (comparisons?.state === "ready") for (const entry of comparisons.items) {
+    const id = "lecture-comparison:" + entry.id;
+    const source: Source = { id, kind: "video", courseId: entry.courseKey, title: entry.title,
+      label: lectureNoticeLabel(entry), chip: lectureNoticeTime(entry), body: entry.quote, highlight: null,
+      timecode: entry.startSeconds === null ? null : clock(entry.startSeconds), note: "저장된 전사 날짜 근거 · 영상 재생은 연결되지 않았어요." };
+    sources[id] = source;
+    items.push({ id, courseId: entry.courseKey, kind: entry.status === "video_only_as_of" ? "영상에서만" : "공지", title: entry.title,
+      summary: entry.quote, time: entry.asOf ?? "비교 기준 시각 미확인", sourceId: id, source, why: lectureNoticeLabel(entry),
+      dday: null, action: null, fresh: false, stale: false, classification: null, lectureComparison: entry });
+  }
   const incomplete = value.cursor !== null || value.courses.some(course => course.state === "unknown");
-  const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${items.length ? `${items.length}건 확인 · ` : ""}전체 모름`
-    : value.baseline ? `첫 수집 · ${items.length}건` : `새 소식 ${items.length}건`);
+  const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${originalCount ? `${originalCount}건 확인 · ` : ""}전체 모름`
+    : value.baseline ? `첫 수집 · ${originalCount}건` : `새 소식 ${originalCount}건`);
   const unknown = value.courses.filter(course => course.state === "unknown").length;
   const notes = [retained ? "최근 수집 시도는 완료되지 않았어요. 이전에 저장된 회차의 목록이에요." : "",
     value.baseline ? "첫 수집에 저장된 목록이에요. 이전 수집과의 비교는 아직 없어요."
@@ -37,17 +50,58 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
     value.cursor ? "아직 읽지 않은 목록이 남아 있어 전체 개수는 모름이에요." : "",
     read.moreError ? "다음 목록을 읽지 못했어요. 다시 더 보기를 눌러 주세요." : "",
     read.capped ? "이번에는 확인한 앞부분만 표시해요. 전체 개수는 아직 모름이에요." : ""].filter(Boolean);
+  const spokenCount = comparisons?.items.filter(row => row.status !== "matched").length ?? 0;
+  const comparisonUnknown = comparisons?.state !== "ready" || !!comparisons.cursor || !!read.comparisonCapped || !!read.comparisonMoreError;
+  const comparisonLabel = comparisons?.state !== "ready" ? "영상 날짜 비교를 읽지 못했어요 · 전체 모름"
+    : `영상 날짜 비교 ${spokenCount}건${comparisonUnknown ? " 확인 · 전체 모름" : ""}`
+      + (read.comparisonMoreError ? " · 다음 비교 결과를 읽지 못했어요. 다시 더 보기를 눌러 주세요." : "");
   return { items, sources, availability: { state: items.length || incomplete ? "ok" : "empty", reason: notes.join(" ") },
-    read: { label, count: incomplete ? null : items.length, more: !!value.cursor && !read.capped, pending: !!read.pending } };
+    read: { label, count: incomplete ? null : originalCount, more: !!value.cursor && !read.capped, pending: !!read.pending,
+      comparisons: { label: comparisonLabel, count: comparisonUnknown ? null : spokenCount,
+        more: !!comparisons?.cursor && !read.comparisonCapped, pending: !!read.comparisonPending } } };
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
+const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+export const lectureNoticeTime = (row: StudentLectureNoticeRow) => row.startSeconds === null || row.endSeconds === null
+  ? "전사 시각 미확인" : `${clock(row.startSeconds)}–${clock(row.endSeconds)} · 전사 구간`;
+export const lectureNoticeLabel = (row: StudentLectureNoticeRow) => row.status === "matched" ? "서면 공지에 같은 날짜 있음" + (row.asOf ? ` · ${row.asOf} 기준` : "")
+  : row.status === "video_only_as_of" ? `영상에서만 언급된 날짜 · ${row.asOf} 기준 수집된 서면 공지에서 찾지 못했어요.`
+  : `날짜 비교 대기 · ${row.asOf ? row.asOf + " 기준 " : ""}공지 수집 범위와 전사 근거를 확인해야 해요.`;
 export const studentInboxLabel = (vm: ViewModel): string => vm.inboxRead?.label ?? "새 항목 모름";
 export const studentInboxBadge = (vm: ViewModel): string => vm.inboxRead?.count == null ? "?" : vm.inboxRead.count ? String(vm.inboxRead.count) : "";
-/** Replaces only each option's existing live empty branch, never its preview triage controls. */
-export function studentInboxHtml(vm: ViewModel): string {
-  return `<div class="lms-inbox-read"><p class="t-label"><b>${escape(studentInboxLabel(vm))}</b></p><p class="t-cap">${escape(vm.availability.inbox.reason)}</p>`
-    + vm.inbox.map(item => `<article class="lms-inbox-entry"><p class="t-cap">${escape(vm.courses.find(course => course.id === item.courseId)?.name ?? item.courseId)} · ${item.source.kind === "assignment" ? "과제" : "공지"} · 분류 전</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`).join("")
-    + (vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "") + "</div>";
+type InboxFilter = "all" | "video";
+let selectedFilter: InboxFilter = "all";
+export function setStudentInboxFilter(doc: Document, vm: ViewModel, filter: InboxFilter) {
+  selectedFilter = filter;
+  doc.querySelectorAll<HTMLElement>(".lms-inbox-read").forEach(host => {
+    const focused = host.contains(doc.activeElement);
+    host.innerHTML = studentInboxContents(vm, filter);
+    if (focused) host.querySelector<HTMLButtonElement>(`[data-student-inbox-filter="${filter}"]`)?.focus();
+  });
 }
-export const studentInboxCss = ".lms-inbox-read{padding:12px;overflow-wrap:anywhere}.lms-inbox-entry{padding:14px 0;border-top:1px solid var(--line,#d5d9df)}.lms-inbox-entry h3{margin:6px 0}.lms-inbox-entry p{margin:4px 0}.lms-inbox-read>button{margin-top:10px}";
+/** Replaces only each option's existing live empty branch, never its preview triage controls. */
+export function studentInboxHtml(vm: ViewModel, filter: InboxFilter = selectedFilter): string {
+  return `<div class="lms-inbox-read">${studentInboxContents(vm, filter)}</div>`;
+}
+function studentInboxContents(vm: ViewModel, filter: InboxFilter): string {
+  const comparisons = vm.inboxRead?.comparisons;
+  const tabs = `<div role="tablist" aria-label="새 항목 유형">${(["all", "video"] as const).map(key =>
+    `<button type="button" role="tab" aria-selected="${filter === key}" data-student-inbox-filter="${key}">${key === "all" ? "전체" : "영상"}</button>`).join("")}</div>`;
+  const items = filter === "all" ? vm.inbox : vm.inbox.filter(item => item.lectureComparison && item.lectureComparison.status !== "matched");
+  return tabs + `<p class="t-label"><b>${escape(filter === "all" ? studentInboxLabel(vm) : comparisons?.label ?? "영상 날짜 비교 모름")}</b></p>`
+    + `<p class="t-cap">${escape(filter === "all" ? vm.availability.inbox.reason
+      : "저장된 전사 날짜와 서면 공지를 비교한 결과예요. ‘영상에서만’은 표시된 기준 시각의 수집 범위에 한정돼요.")}</p>`
+    + (filter === "all" && comparisons ? `<p class="t-cap">${escape(comparisons.label)}</p>` : "")
+    + items.map(item => {
+      const course = escape(vm.courses.find(course => course.id === item.courseId)?.name ?? item.courseId);
+      const row = item.lectureComparison;
+      return row ? `<article class="lms-inbox-entry lms-lecture-candidate"><p class="t-cap">${course} · ${escape(lectureNoticeLabel(row))}</p>`
+        + `<h3 class="t-title">${escape(item.title || "제목 없는 강의")}</h3><p>${escape(row.date ?? "날짜 미확정")} · ${escape(lectureNoticeTime(row))}</p>`
+        + `<p class="lms-lecture-quote">${escape(row.quote)}</p><p class="t-cap">저장된 전사 근거 · 영상 재생은 연결되지 않았어요.</p></article>`
+        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"} · 분류 전</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
+    }).join("")
+    + (filter === "all" && vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "")
+    + (comparisons?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next="comparisons"${comparisons.pending ? " disabled" : ""}>${comparisons.pending ? "확인 중…" : "영상 비교 더 보기"}</button>` : "");
+}
+export const studentInboxCss = ".lms-inbox-read{padding:12px;overflow-wrap:anywhere}.lms-inbox-entry{padding:14px 0;border-top:1px solid var(--line,#d5d9df)}.lms-inbox-entry h3{margin:6px 0}.lms-inbox-entry p{margin:4px 0}.lms-inbox-read>button{margin-top:10px}.lms-lecture-candidate{border:1px dashed var(--line,#64748b);padding:12px;margin:10px 0}.lms-lecture-quote{white-space:pre-wrap}.lms-inbox-read [role=tablist]{display:flex;gap:8px}.lms-inbox-read [aria-selected=true]{font-weight:700;text-decoration:underline}";

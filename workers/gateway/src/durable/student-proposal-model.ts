@@ -11,6 +11,7 @@ import { isAppTenant } from "./authority-scope.js";
 const usd = z.number().positive().max(5);
 const policySchema = z.strictObject({
   capUSD: usd, generationUSD: usd, connectionId: z.string().min(1).max(256),
+  assignmentDrafts: z.boolean().optional(),
   credentialVersion: z.int().positive(), routeRevision: z.int().positive(),
   model: z.literal(TERRA_MODEL), priceRevision: z.string().min(1).max(256),
   inputUpperPerMillion: z.literal(TERRA_PRICING.inputUpperPerMillion), outputPerMillion: z.literal(TERRA_PRICING.outputPerMillion),
@@ -28,7 +29,7 @@ export function registerStudentProposalPolicy(sql: SqlPort, owner: string, polic
 
 const unavailable = () => new ModelFault("budget_wait", "student proposal generation unavailable");
 function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
-  owner: string, currentStudent: () => boolean) {
+  owner: string, currentStudent: () => boolean, use: "proposal" | "assignment") {
   if (!isAppTenant(owner)) throw unavailable();
   if (!env[DEPLOYMENT_MASTER_KEY_ENV] || !sql.rows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='student_proposal_policy'").length)
     throw unavailable();
@@ -36,20 +37,23 @@ function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | unde
   const serialized = readPolicy();
   if (typeof serialized !== "string") throw unavailable();
   const policy = policySchema.parse(JSON.parse(serialized));
+  if (use === "assignment" && policy.assignmentDrafts !== true) throw unavailable();
   return { policy, ...studentPayerBinding(sql, env, owner, policy, "openai", "generation",
     () => readPolicy() === serialized && currentStudent()) };
 }
 
 export function studentProposalReady(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
-  owner: string, currentStudent: () => boolean): boolean {
-  try { resolveFunding(sql, env, owner, currentStudent); return true; } catch { return false; }
+  owner: string, currentStudent: () => boolean, use: "proposal" | "assignment" = "proposal"): boolean {
+  try { resolveFunding(sql, env, owner, currentStudent, use); return true; } catch { return false; }
 }
 
 export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
-  owner: string, request: ModelRequest, currentStudent: () => boolean, http: typeof fetch = fetch) {
-  if (request.tenantId !== owner || !["summary-notes", "exam-prep"].includes(request.task))
+  owner: string, request: ModelRequest, currentStudent: () => boolean, http: typeof fetch = fetch,
+  use: "proposal" | "assignment" = "proposal") {
+  const allowed = use === "assignment" ? request.task === "form-draft" : ["summary-notes", "exam-prep"].includes(request.task);
+  if (request.tenantId !== owner || !allowed)
     throw new ModelFault("invalid_input", "invalid student proposal scope");
-  const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent);
+  const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent, use);
   const counter = new SqlitePaidCounter(sql, owner, () => billingDay.format(Date.now()), {
     capUSD: policy.capUSD, subBudgetsUSD: { generation: policy.generationUSD },
   });

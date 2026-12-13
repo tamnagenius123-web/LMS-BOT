@@ -3,6 +3,7 @@
 // review, reading units with read progress after publishing). Markup lives in index.html; options style the
 // stable class hooks (.lms-dialog, .lms-field, .lms-btn, mark.lms-mark, .lms-mat__…).
 import type { Actions, MaterialInput, MaterialView, SourceRef, ViewModel } from "./types.js";
+import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignment-draft.js";
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 
 const PAGE = 20;
@@ -25,14 +26,16 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
   return found;
 }
 
-export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch): Dialogs {
+export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch,
+  openSavedNote?: (ref: SavedAssignmentNote) => void): Dialogs {
   const add = need<HTMLDialogElement>(doc, "#lms-add-dialog"), form = need<HTMLFormElement>(add, "form");
   const source = need<HTMLDialogElement>(doc, "#lms-source-dialog");
   const material = need<HTMLDialogElement>(doc, "#lms-material-dialog"), matBody = need<HTMLElement>(material, ".lms-dialog__body");
   const matTitle = need<HTMLElement>(material, ".lms-dialog__title");
   let openId: string | null = null, page = 1, returnFocus: HTMLElement | null = null;
   let bodyRead: { controller: AbortController; sourceId: string; ref: StudentInboxRef } | null = null;
-  const cancelBody = () => { bodyRead?.controller.abort(); bodyRead = null; };
+  let closeDraft: (() => void) | undefined;
+  const cancelBody = () => { closeDraft?.(); closeDraft = undefined; bodyRead?.controller.abort(); bodyRead = null; };
   const currentBody = () => {
     if (!bodyRead) return false;
     const current = getModel().sources[bodyRead.sourceId]?.readRef;
@@ -82,6 +85,13 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
           if (read.kind === "ready") {
             meta.textContent = read.title + " · " + s.label;
             text.textContent = read.body;
+            if (s.kind === "assignment" && openSavedNote) {
+              closeDraft = mountAssignmentDraft(source, request.ref, read.body,
+                () => bodyRead === request && source.open && currentBody(), pin => {
+                  source.close();
+                  openSavedNote(pin);
+                }, fetcher);
+            }
             note.textContent = "저장된 원문이에요.";
           } else text.textContent = read.kind === "unauthorized" ? "학생 계정 연결과 조회 권한을 다시 확인해 주세요."
             : read.kind === "changed" ? "수집이나 과목 연결이 바뀌었어요. 목록을 다시 확인해 주세요."

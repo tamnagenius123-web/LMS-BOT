@@ -7,6 +7,8 @@ import { domainD1Progress } from "../../../packages/vault/src/domain-d1.js";
 import { PageProgressStore } from "../../../packages/vault/src/progress.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { StudyPageBuildStore, buildStudyPageAction } from "./build-page.js";
+import { refKey } from "../../../packages/contracts/src/artifacts.js";
+import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "./round-evidence.js";
 import {
   StudyPublishStore, markStudyUnitReadAction, publishStudyPageAction, readPublicationAction,
   readStudyProgressAction,
@@ -44,8 +46,21 @@ export function composeStudyActions(
   }
   const model = env.MODEL ?? boundDomainModel(env.DOMAIN_MODEL, envelope, "study-page-builder.build");
   if (model) {
-    const build = new StudyPageBuildStore({ vault, model, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release });
-    registrations.push(buildStudyPageAction(build));
+    const objects = env.OBJECTS;
+    const build = new StudyPageBuildStore({ vault, model, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release,
+      async verifyCollection(input) {
+        const packs = await roundStudyPacks(objects, input, input.collectionSnapshot!, input.courseKey);
+        const latest = await currentStudyIntent(objects, await studyIntentKey(input, input.courseKey, input.weekKey));
+        return latest?.runId === input.runId && packs.some(pack => pack.weekKey === input.weekKey && pack.members.length === input.members.length
+          && pack.members.every((ref, i) => refKey(ref) === refKey(input.members[i]!)));
+      },
+    });
+    const action = buildStudyPageAction(build);
+    registrations.push({ ...action, async execute(input: Parameters<typeof action.execute>[0]) {
+      const result = await action.execute(input);
+      // The background dispatcher needs the published pin. Keep the student's generated text out of its durable audit.
+      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft } : result;
+    } });
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;
 }

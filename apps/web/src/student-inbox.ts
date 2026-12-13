@@ -2,10 +2,12 @@ import { z } from "zod";
 import { studentInboxSchema, type StudentInbox } from "../../../packages/contracts/src/student-inbox.js";
 
 export type StudentInboxRead =
-  | { kind: "ready"; value: StudentInbox; pending?: boolean; moreError?: boolean; capped?: boolean }
+  | { kind: "ready"; value: StudentInbox; pending?: boolean; moreError?: boolean; capped?: boolean;
+      comparisonPending?: boolean; comparisonMoreError?: boolean; comparisonCapped?: boolean }
   | { kind: "unavailable" | "changed" | "unauthorized" };
 export interface StudentInboxRef { courseKey: string; artifactId: string; revisionId: string; epoch: number }
-export interface InboxReadView { label: string; count: number | null; more: boolean; pending: boolean }
+export interface InboxReadView { label: string; count: number | null; more: boolean; pending: boolean;
+  comparisons?: { label: string; count: number | null; more: boolean; pending: boolean } }
 const bodySchema = z.object({ title: z.string(), body: z.string() });
 
 async function read(path: string, input: unknown, fetcher: typeof fetch, signal?: AbortSignal): Promise<Response> {
@@ -17,9 +19,9 @@ async function read(path: string, input: unknown, fetcher: typeof fetch, signal?
 const failure = (status: number): "unauthorized" | "changed" | "unavailable" =>
   status === 401 || status === 403 ? "unauthorized" : status === 409 ? "changed" : "unavailable";
 
-export async function loadStudentInbox(cursor?: string, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<StudentInboxRead> {
+export async function loadStudentInbox(cursor?: string, signal?: AbortSignal, fetcher: typeof fetch = fetch, comparisonCursor?: string): Promise<StudentInboxRead> {
   try {
-    const response = await read("/api/student/inbox", cursor ? { cursor } : {}, fetcher, signal);
+    const response = await read("/api/student/inbox", { ...(cursor ? { cursor } : {}), ...(comparisonCursor ? { comparisonCursor } : {}) }, fetcher, signal);
     if (!response.ok) return { kind: failure(response.status) };
     const parsed = studentInboxSchema.safeParse(await response.json());
     if (!parsed.success) return { kind: "unavailable" };
@@ -34,6 +36,9 @@ export async function loadStudentInbox(cursor?: string, signal?: AbortSignal, fe
       }
     }
     if (refs.size > 16) return { kind: "unavailable" };
+    const comparisons = parsed.data.lectureComparisons;
+    if (comparisons && (new Set(comparisons.items.map(row => row.id)).size !== comparisons.items.length
+      || comparisons.items.some(row => !courses.has(row.courseKey)))) return { kind: "unavailable" };
     return { kind: "ready", value: parsed.data };
   } catch { return { kind: "unavailable" }; }
 }

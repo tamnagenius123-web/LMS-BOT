@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 234 + GitHub PR merged_at timeline",
-  "units_revision": 234,
-  "total_units": 231,
+  "generated_from": "units.json revision 238 + GitHub PR merged_at timeline",
+  "units_revision": 238,
+  "total_units": 233,
   "states": {
-    "merged": 134,
+    "merged": 136,
     "claimed": 18,
     "unclaimed": 69,
     "blocked_source": 9,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 134,
+  "merged_units_on_curve": 136,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-02T13:34:10+09:00",
-  "merged_prs_total": 755,
+  "last_unit_merge_kst": "2026-12-02T17:23:00+09:00",
+  "merged_prs_total": 771,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-02T13:41:02+09:00",
+  "last_pr_merge_kst": "2026-12-02T17:30:40+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -57,7 +57,10 @@
     "12-01 14:00": 1,
     "12-02 00:00": 3,
     "12-02 12:00": 14,
-    "12-02 13:00": 8
+    "12-02 13:00": 14,
+    "12-02 14:00": 1,
+    "12-02 16:00": 4,
+    "12-02 17:00": 5
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -71,13 +74,13 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 144,
-      "descendants_not_merged": 73
+      "descendants_total": 146,
+      "descendants_not_merged": 74
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 116,
-      "descendants_not_merged": 60
+      "descendants_total": 118,
+      "descendants_not_merged": 61
     }
   },
   "ready_to_start": [],
@@ -129,9 +132,9 @@
       }
     },
     "0.4.0": {
-      "total": 9,
+      "total": 10,
       "states": {
-        "merged": 8,
+        "merged": 9,
         "claimed": 1
       }
     },
@@ -239,10 +242,10 @@
       }
     },
     "1.5.0": {
-      "total": 13,
+      "total": 14,
       "states": {
         "blocked_authorization": 1,
-        "merged": 10,
+        "merged": 11,
         "claimed": 1,
         "unclaimed": 1
       }
@@ -269,8 +272,8 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 497,
-  "version_order_violations": 8,
+  "version_edges": 501,
+  "version_order_violations": 9,
   "cross_version_flows": [
     {
       "from": "0.1.0",
@@ -396,6 +399,11 @@
       "from": "1.2.0",
       "to": "1.1.0",
       "count": 4
+    },
+    {
+      "from": "1.4.0",
+      "to": "1.5.0",
+      "count": 3
     }
   ]
 }
