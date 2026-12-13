@@ -112,18 +112,20 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
               return unwrapDomainReply(await stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest));
             } });
             let draft: Awaited<ReturnType<typeof drafts.generate>>;
+            // TF01.2: every attempt for this student request (and refined draft) is one logical run.
+            const request = await hashValue([owner.userId, intent.requestId, first?.draftHash ?? null]);
+            const logicalRun = "assignment-draft-request:" + request;
             try {
               draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
                 async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
             } catch (error) {
               // A failure after the model was reached is one failed run, keyed by the request (no draft exists).
               const cause = error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
-              if (cause) await recordGeneration(env, owner, "assignment-draft-attempt:"
-                + await hashValue([owner.userId, intent.requestId, first?.draftHash ?? null]), "assignment-draft", run, cause);
+              if (cause) await recordGeneration(env, owner, "assignment-draft-attempt:" + request, "assignment-draft", run, cause, logicalRun);
               throw error;
             }
             const runId = assignmentDraftRunId(draft.draftHash);
-            await recordGeneration(env, owner, runId, "assignment-draft", run);
+            await recordGeneration(env, owner, runId, "assignment-draft", run, null, logicalRun);
             return { ...draft, runId };
           };
           if (operation === "refine") {

@@ -8,7 +8,7 @@ import {
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
-import { TaskTelemetry, taskRunTenant, type TaskRollup, type TaskRunInput, type TaskRunView } from "../../../../packages/vault/src/task-telemetry.js";
+import { TaskTelemetry, taskRunTenant, type TaskRollup, type TaskRunInput, type TaskRunSettlement, type TaskRunView } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type QueueAuthority } from "../browser-auth.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
@@ -176,6 +176,15 @@ export class UserRuntimeDO {
   // TF01 run record for one student task, filed under that student; idempotent by attemptId.
   async recordTaskRun(owner: {tenantId: string; userId: string}, run: TaskRunInput): Promise<"recorded" | "already-recorded"> {
     return this.runs.record(taskRunTenant(owner), run);
+  }
+
+  // TF01.2: the owner's linked model requests not yet settled, and the ledger's answer appended as events.
+  async taskRunPending(owner: {tenantId: string; userId: string}, sinceDay: string): Promise<string[]> {
+    return this.runs.pendingRequests(taskRunTenant(owner), sinceDay);
+  }
+  async recordTaskSettlements(owner: {tenantId: string; userId: string}, events: readonly TaskRunSettlement[]): Promise<void> {
+    const tenant = taskRunTenant(owner);
+    for (const event of events) this.runs.recordSettlement(tenant, event);
   }
 
   // TF01.1: the owner's own recent attempts and today's rollup, read under that owner's key only.
@@ -386,6 +395,8 @@ export interface UserRuntimeStubLike {
   studentFeedback: UserRuntimeDO["studentFeedback"];
   recordTaskRun?: UserRuntimeDO["recordTaskRun"];
   taskRunHistory?: UserRuntimeDO["taskRunHistory"];
+  taskRunPending?: UserRuntimeDO["taskRunPending"];
+  recordTaskSettlements?: UserRuntimeDO["recordTaskSettlements"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeSessionFence(digest: string): Promise<void>;
