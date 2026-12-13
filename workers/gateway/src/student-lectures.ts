@@ -14,10 +14,11 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { isAppTenant } from "./durable/authority-scope.js";
 import { readbackSchema, type GatewayEnv } from "./student-overview.js";
 import { readStoredLectureComparisonWithFence } from "../../digest/src/lecture-notice.js";
-import { lectureCursorKey, SPEECH_ROUTE_REQUIRED } from "./lecture-pipeline.js";
+import { lectureCursorKey, SPEECH_KEY_REJECTED, SPEECH_ROUTE_REQUIRED } from "./lecture-pipeline.js";
+import { LECTURE_STEPS } from "../../../packages/contracts/src/lecture-pipeline.js";
 
 export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike }
-const parkedCursor = z.object({ tenantId: z.string(), state: z.string(), reason: z.string().nullable() });
+const parkedCursor = z.object({ tenantId: z.string(), step: z.enum(LECTURE_STEPS).optional(), state: z.string(), reason: z.string().nullable() });
 const query = z.strictObject({ courseId: timetableCourseKeySchema, cursor: z.string().min(1).max(4096).optional() });
 // One committed frame image, addressed by what the readback already returned: the transcript ref and candidate id.
 const imageQuery = z.strictObject({ courseId: timetableCourseKeySchema, frame: z.string().min(1).max(256),
@@ -290,12 +291,15 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
           }
         }
       }
-      // LV02.1: a lecture still processing may be parked until the student adds their own speech route; say so.
+      // A lecture still processing says why it waits (LV02.1: no speech route; U62: the key was refused), or that its
+      // pipeline step failed (U62), from the item's cursor.
       if (result.status === "processing") {
         const row = await objects.get(await lectureCursorKey(owner, chain.item));
-        const cursor = row ? parkedCursor.safeParse(JSON.parse(new TextDecoder().decode(row.body))) : null;
-        if (cursor?.success && cursor.data.tenantId === owner.tenantId && cursor.data.state === "blocked_source"
-          && cursor.data.reason === SPEECH_ROUTE_REQUIRED) result.waiting = "speech_route_required";
+        const parsed = row ? parkedCursor.safeParse(JSON.parse(new TextDecoder().decode(row.body))) : null;
+        const cursor = parsed?.success && parsed.data.tenantId === owner.tenantId ? parsed.data : null;
+        if (cursor?.state === "failed" && cursor.step) { result.status = "failed"; result.stoppedAt = cursor.step; }
+        else if (cursor?.state === "blocked_source" && cursor.reason === SPEECH_ROUTE_REQUIRED) result.waiting = "speech_route_required";
+        else if (cursor?.state === "blocked_source" && cursor.reason === SPEECH_KEY_REJECTED) result.waiting = "speech_key_rejected";
       }
       lectures.push(result);
     }

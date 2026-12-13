@@ -5,6 +5,7 @@ import type { RawItem } from "../packages/contracts/src/collection.js";
 import type { MediaBundleData } from "../packages/contracts/src/media.js";
 import { courseKeyOf } from "../workers/collector/src/timetable.js";
 import { handleStudentLectures } from "../workers/gateway/src/student-lectures.js";
+import { lectureCursorKey, SPEECH_KEY_REJECTED } from "../workers/gateway/src/lecture-pipeline.js";
 import { fixture, NOW, CANARY } from "./student-lectures-fixture.js";
 const UNSPECIFIED_PERIODS = { status: "unspecified", version: "ssu-periods/unspecified-1", source: null } as const;
 
@@ -46,6 +47,26 @@ test("U60: a partial transcript reads back as partial with the lecture range of 
   assert.deepEqual(lecture.gaps, [{ index: 0, startSeconds: 0, endSeconds: 30 }], "the gap names its lecture range, nothing else");
   assert.deepEqual(lecture.segments, []);
   assert.doesNotMatch(JSON.stringify(lecture), new RegExp(CANARY));
+});
+
+test("U62: a lecture whose pipeline stopped says why: a failed step reads as failed with that step, a refused key as its own wait", async () => {
+  const f = await fixture(), row = await f.seed("stopped", { transcript: "none" });
+  const key = await lectureCursorKey(f.owner, artifactRef(row.source));
+  const put = async (cursor: object) => {
+    const stored = await f.objects.get(key);
+    await f.objects.putIfMatch(key, new TextEncoder().encode(JSON.stringify({ tenantId: f.owner.tenantId, ...cursor })), stored?.etag ?? null);
+  };
+  const read = async () => (await (await f.send()).json()).lectures[0];
+  await put({ step: "audio.extract", state: "failed", reason: "media-audio.extract: http_500" });
+  let lecture = await read();
+  assert.deepEqual([lecture.status, lecture.stoppedAt, lecture.waiting], ["failed", "audio.extract", undefined]);
+  assert.doesNotMatch(JSON.stringify(lecture), /http_500|media-audio/, "the internal failure detail stays on the server");
+  await put({ step: "transcribe", state: "blocked_source", reason: SPEECH_KEY_REJECTED });
+  lecture = await read();
+  assert.deepEqual([lecture.status, lecture.stoppedAt, lecture.waiting], ["processing", undefined, "speech_key_rejected"]);
+  await put({ step: "transcribe", state: "running", reason: null });
+  lecture = await read();
+  assert.deepEqual([lecture.status, lecture.stoppedAt, lecture.waiting], ["processing", undefined, undefined]);
 });
 
 test("GET admission rejects cross origin, ambiguous query, missing permission and nonpersonal tenants", async () => {
