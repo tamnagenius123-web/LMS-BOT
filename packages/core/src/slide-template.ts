@@ -20,7 +20,9 @@ export interface TextSlot {
   mark?: string;
 }
 export interface FillSlot { slot: string; box: Box; fill: string }
-export type SlotDef = TextSlot | FillSlot;
+/** SK03.10: a source-bound raster (DeckSpec images). `cover` crops at the image's recorded focal point; `contain` never crops. */
+export interface ImageSlot { slot: "image"; box: Box; fit: "cover" | "contain" }
+export type SlotDef = TextSlot | FillSlot | ImageSlot;
 export type CoreSlideType = "cover" | "section" | "content" | "closing";
 /** `data` slides (source-bound stats and a chart) are admitted only by templates that define them. */
 export type SlideType = CoreSlideType | "data";
@@ -43,6 +45,10 @@ export interface SlideTemplate {
 }
 
 export const isText = (s: SlotDef): s is TextSlot => "style" in s;
+export const isImage = (s: SlotDef): s is ImageSlot => "fit" in s;
+const overlaps = (a: Box, b: Box) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+const contains = (outer: Box, inner: Box) => inner[0] >= outer[0] && inner[1] >= outer[1]
+  && inner[0] + inner[2] <= outer[0] + outer[2] && inner[1] + inner[3] <= outer[1] + outer[3];
 const REQUIRED: Readonly<Record<SlideType, readonly SlotContent[]>> = {
   cover: ["kicker", "title", "subtitle", "meta"], section: ["index", "title", "desc"],
   content: ["title", "bullets", "footer"], closing: ["title", "sources"], data: ["title", "stats", "chart", "takeaway", "footer"],
@@ -50,6 +56,8 @@ const REQUIRED: Readonly<Record<SlideType, readonly SlotContent[]>> = {
 const LARGE: readonly TextStyle[] = ["display", "title", "heading", "subheading", "stat"]; // ≥24px in DESIGN.md
 const COLUMN_STARTS = Array.from({ length: 12 }, (_, i) => 64 + i * 98);
 const COLUMN_ENDS = COLUMN_STARTS.map(x => x + 74);
+// The canvas edges count as lattice edges, so a full-height photo may bleed from 0 to a column end (SK03.10).
+const LEFT_EDGES = [0, ...COLUMN_STARTS], RIGHT_EDGES = [...COLUMN_ENDS, 1280];
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -83,11 +91,18 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
     for (const s of slots) {
       const [x, y, w, h] = s.box, where = `${t.id}.${type}.${s.slot}`;
       if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1280 || y + h > 720) problems.push(`${where}: leaves the 1280×720 canvas`);
-      const bleed = x === 0 && w === 1280;
-      if (t.grid === "columns" && !bleed && (!COLUMN_STARTS.includes(x) || !COLUMN_ENDS.includes(x + w)))
+      if (t.grid === "columns" && (!LEFT_EDGES.includes(x) || !RIGHT_EDGES.includes(x + w)))
         problems.push(`${where}: ${x}..${x + w} is off the 74px column grid`);
+      if (isImage(s)) continue;
       if (!isText(s)) { role(where, s.fill); continue; }
-      if (s.on !== bg && s.card?.fill !== s.on && !slots.some(f => !isText(f) && f.fill === s.on))
+      // Text over a photo sits on an opaque band painted after the photo that holds the whole text box (no scrim: a
+      // translucent overlay is not a contrast guarantee, memo C3).
+      for (const image of slots.filter(isImage).filter(i => overlaps(i.box, s.box))) {
+        const after = slots.slice(slots.indexOf(image) + 1);
+        if (!after.some(f => !isText(f) && !isImage(f) && f.fill === s.on && contains(f.box, s.box)))
+          problems.push(`${where}: text over the image ${image.slot} without an opaque band`);
+      }
+      if (s.on !== bg && s.card?.fill !== s.on && !slots.some(f => !isText(f) && !isImage(f) && f.fill === s.on))
         problems.push(`${where}: sits on ${s.on}, which nothing paints`);
       if (s.card) role(where, s.card.radius);
       pair(where, s.color, s.on, LARGE.includes(s.style) ? 3 : 4.5, "");

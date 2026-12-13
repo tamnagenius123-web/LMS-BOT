@@ -60,9 +60,10 @@ const DFS_ORDER = [0, 1, 3, 5, 4, 2];
 const PAPER = [246, 246, 243], INK = [40, 44, 52], EDGE = [150, 156, 166];
 const LAYER = [[40, 44, 52], [70, 90, 160], [90, 130, 190], [140, 170, 210]];
 
-function graph(w, h, kind, pad = 0.08) {
+// `area` is the vertical band [top, bottom] the drawing occupies (the cover keeps it above its text band).
+function graph(w, h, kind, area = [0.08, 0.92], pad = 0.08) {
   const c = canvas(w, h, PAPER);
-  const sx = x => Math.round((pad + x * (1 - 2 * pad)) * w), sy = y => Math.round((pad + y * (1 - 2 * pad)) * h);
+  const sx = x => Math.round((pad + x * (1 - 2 * pad)) * w), sy = y => Math.round((area[0] + y * (area[1] - area[0])) * h);
   const r = Math.max(6, Math.round(Math.min(w, h) * 0.06));
   for (const [a, b] of E) line(c, sx(V[a][0]), sy(V[a][1]), sx(V[b][0]), sy(V[b][1]), Math.max(2, r / 4), EDGE);
   if (kind === "dfs") for (let i = 1; i < DFS_ORDER.length; i++) {
@@ -79,16 +80,17 @@ function graph(w, h, kind, pad = 0.08) {
 
 // ---------- fixtures: one per slot, at the slot's size ----------
 const fixtures = [
-  { dir: "photo-cover", name: "graph-cover.png", w: 1280, h: 720, kind: "graph", focal: { x: 0.5, y: 0.35 }, depicts: "the week-8 graph (source p. 1)", anchor: 1 },
-  { dir: "photo-cover", name: "bfs-section.png", w: 554, h: 720, kind: "bfs", focal: { x: 0.5, y: 0.5 }, depicts: "BFS layers from vertex 0 (source p. 2)", anchor: 2 },
-  { dir: "photo-cover", name: "bfs-layers.png", w: 456, h: 440, kind: "bfs", focal: { x: 0.5, y: 0.5 }, depicts: "BFS layers from vertex 0 (source p. 2)", anchor: 2 },
-  { dir: "photo-cover", name: "dfs-path.png", w: 456, h: 440, kind: "dfs", focal: { x: 0.5, y: 0.5 }, depicts: "DFS visiting path from vertex 0 (source p. 3)", anchor: 3 },
+  // Cover: the graph sits in the top 58% so the opaque text band (y >= 440 of 720) never covers it.
+  { dir: "photo-cover", name: "graph-cover.png", w: 1280, h: 720, kind: "graph", area: [0.06, 0.56], focal: { x: 0.5, y: 0.31 }, depicts: "the week-8 graph (source p. 1)", anchor: 1 },
+  { dir: "photo-cover", name: "bfs-section.png", w: 530, h: 720, kind: "bfs", focal: { x: 0.5, y: 0.5 }, depicts: "BFS layers from vertex 0 (source p. 2)", anchor: 2 },
+  { dir: "photo-cover", name: "bfs-layers.png", w: 466, h: 440, kind: "bfs", focal: { x: 0.5, y: 0.5 }, depicts: "BFS layers from vertex 0 (source p. 2)", anchor: 2 },
+  { dir: "photo-cover", name: "dfs-path.png", w: 466, h: 440, kind: "dfs", focal: { x: 0.5, y: 0.5 }, depicts: "DFS visiting path from vertex 0 (source p. 3)", anchor: 3 },
   { dir: "photo-cover", name: "undersized-cover.png", w: 320, h: 180, kind: "graph", focal: { x: 0.5, y: 0.5 }, depicts: "deliberately undersized copy for the refusal case", anchor: 1 },
   { dir: "academic", name: "figure-bfs-dfs.png", w: 672, h: 420, kind: "dfs", focal: null, depicts: "BFS vs DFS visiting order (source p. 3–4)", anchor: 3 },
 ];
 const manifest = {};
 for (const f of fixtures) {
-  const bytes = png(graph(f.w, f.h, f.kind === "graph" ? "plain" : f.kind));
+  const bytes = png(graph(f.w, f.h, f.kind === "graph" ? "plain" : f.kind, f.area));
   const path = join(root, f.dir, f.name);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);

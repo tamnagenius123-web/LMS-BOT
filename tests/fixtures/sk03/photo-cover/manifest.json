@@ -4,11 +4,11 @@
       "file": "graph-cover.png",
       "width": 1280,
       "height": 720,
-      "bytes": 7177,
-      "sha256": "c6e80e6f8ec6a3fc2ebfa4850a201634ad93744c23552b741775886456070ace",
+      "bytes": 6435,
+      "sha256": "88e067f04df8a1dd2c0c8834b67bb1cca904be045348baa1c239380773ba56f6",
       "focal": {
         "x": 0.5,
-        "y": 0.35
+        "y": 0.31
       },
       "depicts": "the week-8 graph (source p. 1)",
       "source": {
@@ -23,10 +23,10 @@
     },
     {
       "file": "bfs-section.png",
-      "width": 554,
+      "width": 530,
       "height": 720,
-      "bytes": 5084,
-      "sha256": "879e20b4624aefb643fdd510a8281bbd7837f1b228044d3ffeed23a4da83eb4e",
+      "bytes": 5020,
+      "sha256": "ae6b6d72f2c59568e78983c1ea3eeb76d300133acb8ba086978184ce5a229903",
       "focal": {
         "x": 0.5,
         "y": 0.5
@@ -44,10 +44,10 @@
     },
     {
       "file": "bfs-layers.png",
-      "width": 456,
+      "width": 466,
       "height": 440,
-      "bytes": 3191,
-      "sha256": "e600e870fbdb36d0cd1fdadb8581c73bef86805cdfdf6eb20fbb199e3e91778d",
+      "bytes": 3219,
+      "sha256": "e358e30d5fba2a44bc04c2ac146a82c594c4c1c840a6f772a7028075bc9bda43",
       "focal": {
         "x": 0.5,
         "y": 0.5
@@ -65,10 +65,10 @@
     },
     {
       "file": "dfs-path.png",
-      "width": 456,
+      "width": 466,
       "height": 440,
-      "bytes": 3020,
-      "sha256": "61781a2d101d2b37de483737142ab8000d789485ba289a763c694984362b217d",
+      "bytes": 3014,
+      "sha256": "a6088db84e34c85fd2c6e5b92048156673e4a297f522596c9503e9b681a75ea3",
       "focal": {
         "x": 0.5,
         "y": 0.5

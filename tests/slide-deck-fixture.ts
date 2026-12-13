@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { DocumentParseResult, ParsedDocumentBlock } from "../packages/contracts/src/document-parse.js";
 import type { ModelPort, ModelRequest, ModelResult } from "../packages/contracts/src/model.js";
-import { deckFromSummary, type ReportDeckSpec, type ReportSlide } from "../packages/core/src/slide-deck.js";
+import { deckFromSummary, type DeckImage, type ReportDeckSpec, type ReportSlide } from "../packages/core/src/slide-deck.js";
 import { SK03_PROFILE_PIN } from "../packages/core/src/slide-profile.js";
 import { summarizeDocument } from "../packages/providers/src/study-summary.js";
 
@@ -42,4 +43,28 @@ export async function dataDeck(): Promise<ReportDeckSpec> {
   const slides = deck.slides.flatMap((s): ReportSlide[] => s.type !== "closing" ? [s]
     : s.id === "closing-1" ? [data, { ...s, sources: [...s.sources, "S8"] }] : [s]);
   return { ...deck, sources: [...deck.sources, S8], slides };
+}
+
+// SK03.10 (memo C3): a photo-cover deck whose every image is a committed fixture raster drawn from this same course
+// source (tests/fixtures/sk03/generate-rasters.mjs); the manifest's page binding picks the deck source it cites.
+const PHOTOS: readonly { slide: string; file: string; alt: string }[] = [
+  { slide: "cover", file: "graph-cover.png", alt: "8주차 그래프: 정점 6개와 간선 7개" },
+  { slide: "section-1", file: "bfs-section.png", alt: "정점 0에서 시작한 BFS의 층별 방문" },
+  { slide: "content-1", file: "bfs-layers.png", alt: "정점 0에서 시작한 BFS의 층별 방문" },
+  { slide: "content-2", file: "dfs-path.png", alt: "정점 0에서 시작한 DFS의 방문 경로" },
+];
+interface ManifestImage { file: string; width: number; height: number; sha256: string; focal: { x: number; y: number } | null;
+  source: { artifactId: string; revisionId: string; anchor: { kind: "page"; page: number } } }
+export async function photoDeck(): Promise<ReportDeckSpec> {
+  const deck = await courseDeck("photo-cover");
+  const manifest = JSON.parse(readFileSync("tests/fixtures/sk03/photo-cover/manifest.json", "utf8")) as { images: ManifestImage[] };
+  const images: DeckImage[] = PHOTOS.map(p => {
+    const m = manifest.images.find(i => i.file === p.file)!;
+    const source = deck.sources.find(s => s.artifactId === m.source.artifactId && s.revisionId === m.source.revisionId
+      && s.locator === `p. ${m.source.anchor.page}`);
+    if (!source) throw new Error(`${p.file} cites a page the deck does not cite`);
+    return { key: p.slide, src: `fixtures/sk03/photo-cover/${m.file}`, width: m.width, height: m.height, sha256: m.sha256,
+      focal: m.focal, source: source.key, alt: p.alt };
+  });
+  return { ...deck, images, slides: deck.slides.map(s => PHOTOS.some(p => p.slide === s.id) ? { ...s, image: s.id } : s) };
 }

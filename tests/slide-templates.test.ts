@@ -38,7 +38,7 @@ test("the lint refuses a non-canonical role, an off-grid box, a box off the canv
 });
 
 test("bold-title keeps primary for source links only: no text slot or fill uses it for content emphasis", () => {
-  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), roles.join(","));
 });
 
@@ -95,7 +95,7 @@ test("data-focus lints clean, and the lint refuses an unscoped data mark, a weak
   assert.match(lintTemplate(withData({ label: { style: "caption", color: "hairline" } }, 1), tokens).join("\n"), /label hairline on surface-1 is .*below 4\.5:1/);
   assert.match(lintTemplate(withData({ card: { fill: "surface-1", radius: "radius-pill" } }, 1), tokens).join("\n"), /role radius-pill is not in the compiled profile/);
   assert.match(lintTemplate(withData({ mark: "chart-2" }, 0), tokens).join("\n"), /a chart slot and only a chart slot carries a data mark/);
-  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), "primary stays a source-link and data-mark role");
 });
 
