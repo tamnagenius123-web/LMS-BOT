@@ -307,7 +307,12 @@ export async function armGoogle(fixture, secret, context, origin, appFetch) {
 }
 
 // ---------- DP04.38: sign-out, a second device, expiry mid-save, Back and deep links ----------
+// Application identity today (workers/gateway/src/student-connection.ts): a sign-in without a live app session mints a
+// new app account; the school login is deliberately not app identity. So "the same account again" after a sign-out or an
+// ended session, and "a second device on the same account", are targets naming that owner decision, and every step that
+// ends a session runs last or in its own run so the rest of the journey stays on one account.
 const SESSION_COOKIE = "__Host-lms-session";
+const IDENTITY = "owner: application identity after sign-in";
 async function cookieOf(context, origin) {
   const c = (await context.cookies(origin)).find(x => x.name === SESSION_COOKIE);
   assert.ok(c, "the browser holds the app session"); return `${SESSION_COOKIE}=${c.value}`;
@@ -317,28 +322,38 @@ export async function expireSession(s, origin) {
   const r = await s.fixture.request("/api/student/sign-out", await cookieOf(s.context, origin), { scope: "this" });
   assert.equal(r.status, 200, "the server ended the session");
 }
-/** 다시 로그인 → the connection gate → the password again (the school login is the synthetic one). */
-async function signInAgain(page, reply, from) {
+/** Closes the connection gate if a previous step left it open (its own × button), so the page underneath takes clicks. */
+export async function closeGate(page) {
+  const close = page.locator("#lms-onboarding .lms-gate__close").filter({ visible: true }).first();
+  if (await close.count()) { await close.click(); await page.locator("#lms-onboarding .lms-gate__scrim").filter({ visible: true }).waitFor({ state: "detached", timeout: 3000 }).catch(() => {}); }
+}
+/** DP04.27 target: 다시 로그인 opens a sign-in the student can complete in place (a visible, reachable password field). */
+async function reachableSignIn(page, from) {
   await from.getByRole("button", { name: "다시 로그인", exact: true }).click();
-  const gate = page.getByRole("dialog").filter({ has: page.getByLabel("LMS 아이디", { exact: true }) });
-  await gate.getByLabel("LMS 아이디", { exact: true }).fill("synthetic-student");
-  await gate.getByLabel("비밀번호", { exact: true }).fill("synthetic-password");
-  const [r] = await Promise.all([reply(page, "/api/student/connect"), gate.getByRole("button", { name: "연결하기", exact: true }).click()]);
-  assert.equal(r.status(), 200);
-  await gate.waitFor({ state: "hidden" }).catch(() => page.keyboard.press("Escape"));
+  const field = page.getByLabel("비밀번호", { exact: true }).filter({ visible: true }).first();
+  await field.waitFor({ timeout: 4000 });
+  const onTop = await field.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === el || el.contains(hit)); });
+  assert.ok(onTop, "the password field is covered");
+}
+/** The targets every ended session shares: the same browser can sign in again at once, into the same account. */
+async function afterEndedSession({ s, target, origin, owner }) {
+  const stale = await cookieOf(s.context, origin);
+  await target("DP04.27 (gateway connect)", "expiry: the first sign-in after the server ended the session succeeds (today POST /api/student/connect answers 401 sign_in_required to the ended session's cookie)", async () => {
+    const r = await s.fixture.request("/api/student/connect", stale, { loginId: "synthetic-student", password: "synthetic-password" });
+    assert.equal(r.status, 200, `connect with the ended session's cookie answered ${r.status}`);
+  });
+  await target(IDENTITY, "expiry: signing in again reaches the same account, so the kept input can be saved there", async () => {
+    const again = await s.fixture.connect();
+    assert.deepEqual(await s.fixture.owner(again), owner, "a new sign-in is a new app account");
+  });
 }
 
-/** DP04.27: the app session ends while an assignment draft is being saved as a note. The expired notice keeps the draft;
- *  the sign-in it offers opens behind the modal 원문 보기 today (a target for the owning lane), so the student closes
- *  원문 보기, signs in through the gate, reopens the original and saves the same draft. */
-export async function draftExpiryStep({ s, page, must, target, reply, origin, go, accountPanel, opener, dialog, draftBody }) {
+/** DP04.27: the app session ends while an assignment draft is being saved as a note; the notice keeps the draft. */
+export async function draftExpiryStep({ s, page, must, target, reply, origin, owner, opener, dialog, draftBody }) {
   const section = dialog.getByRole("region", { name: "과제 초안" });
-  const gate = page.getByRole("dialog").filter({ has: page.getByLabel("LMS 아이디", { exact: true }) });
   await must("expiry (DP04.27): an assignment draft saved after the session ended shows 로그인이 만료되었어요 and keeps the draft", async () => {
-    await opener.click();
-    await section.waitFor();
-    if (!await section.getByText(draftBody, { exact: true }).count())
-      await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
+    await opener.click(); await section.waitFor();
+    await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
     await section.getByText(draftBody, { exact: true }).first().waitFor();
     await expireSession(s, origin);
     const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts/confirm"),
@@ -347,39 +362,19 @@ export async function draftExpiryStep({ s, page, must, target, reply, origin, go
     await section.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
     await section.getByText(draftBody, { exact: true }).first().waitFor();
   });
-  await target("DP04.27", "expiry: 다시 로그인 inside 원문 보기 opens a sign-in the student can reach (today it opens behind the modal 원문 보기)", async () => {
-    await section.getByRole("button", { name: "다시 로그인", exact: true }).click();
-    const field = gate.getByLabel("LMS 아이디", { exact: true });
-    await field.waitFor({ state: "attached" });
-    const onTop = await field.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === el || el.contains(hit)); });
-    assert.ok(onTop, "the sign-in field is covered by 원문 보기");
-  });
-  await must("expiry (DP04.27): after closing 원문 보기 and signing in from 설정, the same draft saves as a course note", async () => {
-    for (let i = 0; i < 3 && await page.locator("dialog[open]").count(); i++) await page.keyboard.press("Escape");
-    await go(page, "settings");
-    const panel = accountPanel(page);
-    await panel.getByRole("button", { name: "계정 연결", exact: true }).click();
-    await panel.getByLabel("LMS 아이디").fill("synthetic-student");
-    await panel.getByLabel("비밀번호").fill("synthetic-password");
-    const [c] = await Promise.all([reply(page, "/api/student/connect"), panel.getByRole("button", { name: "연결하기", exact: true }).click()]);
-    assert.equal(c.status(), 200);
-    await go(page, "today");
-    await opener.click(); await section.waitFor();
-    if (!await section.getByText(draftBody, { exact: true }).count())
-      await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
-    await section.getByText(draftBody, { exact: true }).first().waitFor();
-    const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts/confirm"),
-      section.getByRole("button", { name: "내 강의 노트로 저장", exact: true }).click()]);
-    assert.equal(r.status(), 200);
-    await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
-  });
+  await target("DP04.27", "expiry: 다시 로그인 in 원문 보기 opens a sign-in the student can complete (today: behind the modal, then a stale 완료 gate with no password)",
+    () => reachableSignIn(page, section));
+  await afterEndedSession({ s, target, origin, owner });
 }
 
-/** DP04.27: the session ends while a typed course note is being saved; the typed text survives re-auth and saves. */
-export async function noteExpiryStep({ s, page, must, reply, origin }) {
+/** DP04.27: the session ends while a typed course note is being saved; the typed text stays on screen. */
+export async function noteExpiryStep({ s, page, must, target, reply, origin, owner, courseId }) {
   const region = page.getByRole("region", { name: "강의 노트", exact: true });
   const title = "합성 노트: 만료 중 작성", body = "합성 노트 본문입니다. 저장 버튼을 누르기 전에 로그인이 끝났어요.";
   await must("expiry (DP04.27): a course note saved after the session ended keeps the typed text", async () => {
+    await region.scrollIntoViewIfNeeded();
+    await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "list"),
+      region.getByRole("combobox", { name: /^과목/ }).selectOption(courseId)]);
     await region.getByRole("button", { name: "새 노트" }).click();
     await region.getByLabel("노트 제목").fill(title);
     await region.getByLabel("노트 본문").fill(body);
@@ -390,55 +385,55 @@ export async function noteExpiryStep({ s, page, must, reply, origin }) {
     await region.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
     assert.deepEqual([await region.getByLabel("노트 제목").inputValue(), await region.getByLabel("노트 본문").inputValue()], [title, body]);
   });
-  await must("expiry (DP04.27): after 다시 로그인 the same save stores exactly the typed note", async () => {
-    await signInAgain(page, reply, region);
-    assert.equal(await region.getByLabel("노트 본문").inputValue(), body, "the typed text survived the sign-in");
-    const [r] = await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "create"),
-      region.getByRole("button", { name: "노트 저장" }).click()]);
-    assert.equal(r.status(), 200);
-    assert.equal((await r.json()).note.body, body);
+  await target("DP04.27", "expiry: 다시 로그인 in 강의 노트 opens a sign-in the student can complete in place", async () => {
+    try { await reachableSignIn(page, region); } finally { await page.keyboard.press("Escape"); }
   });
+  await afterEndedSession({ s, target, origin, owner });
 }
 
-/** A second browser context on the same account: the same overview; a racing note save shows DP04.33's conflict. */
-export async function secondDeviceStep({ s, page, browser, must, reply, snap, origin, width, heading, courseId }) {
-  const noteTitle = NOTE_TITLE;
-  const cookie = await s.fixture.connect(); // a second login to the same synthetic account (another device)
+/** Another browser context holding the same session (as another tab or a restored browser would): the same overview,
+ *  and a racing save of the same note shows DP04.33's conflict with both texts kept. A second sign-in on another device
+ *  is the identity target. */
+export async function secondDeviceStep({ s, page, browser, must, target, reply, snap, origin, width, heading, courseId }) {
+  const noteTitle = NOTE_TITLE, cookie = await cookieOf(s.context, origin);
+  await target(IDENTITY, "second device: a sign-in on another device reaches the same account and its overview", async () => {
+    assert.deepEqual(await s.fixture.owner(await s.fixture.connect()), await s.fixture.owner(cookie), "a second sign-in is a new app account");
+  });
   const other = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
   try {
-    await must("second device: a second login to the same account is the same student", async () => {
-      assert.deepEqual(await s.fixture.owner(cookie), await s.fixture.owner(await cookieOf(s.context, origin)));
-    });
     await other.route("**/*", route => s.forward(route));
     await other.addCookies([{ name: SESSION_COOKIE, value: cookie.slice(cookie.indexOf("=") + 1), url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
     const b = await other.newPage(); b.setDefaultTimeout(10_000);
-    await must("second device: the other browser sees the same overview (timetable and the same inbox)", async () => {
+    await must("same session elsewhere: another browser context sees the same overview (timetable and the same inbox)", async () => {
       await b.goto(origin + "/?onboarding=0#today");
       await b.locator("#c-hero").filter({ hasText: "시간표 2과목" }).waitFor();
       await b.getByRole("region", { name: "새로 온 것", exact: true }).getByRole("heading", { name: heading, exact: true }).waitFor();
     });
     const mine = page.getByRole("region", { name: "강의 노트", exact: true }), theirs = b.getByRole("region", { name: "강의 노트", exact: true });
-    const myText = "합성: 이 기기에서 고친 본문", theirText = "합성: 다른 기기에서 먼저 고친 본문";
-    await must("second device (DP04.33): a racing save of the same note shows the conflict and keeps both texts", async () => {
+    const myText = "합성: 이 창에서 고친 본문", theirText = "합성: 다른 창에서 먼저 고친 본문";
+    await must("same session elsewhere (DP04.33): a racing save of the same note is refused with the conflict, keeping both texts", async () => {
       await b.goto(origin + "/?onboarding=0#settings");
       await theirs.scrollIntoViewIfNeeded();
       await Promise.all([reply(b, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "list"),
         theirs.getByRole("combobox", { name: /^과목/ }).selectOption(courseId)]);
+      await mine.scrollIntoViewIfNeeded(); // a reload in the Workspace step reset this page's course pick
+      await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "list"),
+        mine.getByRole("combobox", { name: /^과목/ }).selectOption(courseId)]);
       await mine.getByRole("button", { name: noteTitle }).click(); await mine.getByLabel("노트 본문").waitFor();
       await theirs.getByRole("button", { name: noteTitle }).click(); await theirs.getByLabel("노트 본문").waitFor();
       await theirs.getByLabel("노트 본문").fill(theirText);
       const [first] = await Promise.all([reply(b, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "save"),
         theirs.getByRole("button", { name: "노트 저장" }).click()]);
-      assert.equal(first.status(), 200, "the other device saved first");
+      assert.equal(first.status(), 200, "the other context saved first");
       await mine.getByLabel("노트 본문").fill(myText);
       const [second] = await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "save"),
         mine.getByRole("button", { name: "노트 저장" }).click()]);
-      assert.equal(second.status(), 409, "this device's save is refused, not overwriting");
+      assert.equal(second.status(), 409, "this context's save is refused, not overwriting");
       await mine.getByText("다른 곳에서 노트를 수정했어요.", { exact: false }).waitFor();
-      assert.equal(await mine.getByLabel("노트 본문").inputValue(), myText, "this device's text stays in the editor");
+      assert.equal(await mine.getByLabel("노트 본문").inputValue(), myText, "this context's text stays in the editor");
       const [read] = await Promise.all([reply(b, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "read"),
         theirs.getByRole("button", { name: noteTitle }).click()]);
-      assert.equal((await read.json()).note.body, theirText, "the other device's text is the stored note");
+      assert.equal((await read.json()).note.body, theirText, "the other context's text is the stored note");
     });
     await snap(page, "conflict");
   } finally { await other.close(); }
@@ -462,22 +457,27 @@ export async function backStep({ page, must, origin, go }) {
   });
 }
 
-/** DP04.32: 로그아웃 forgets this browser, then signing in again brings the student's data back. */
-export async function signOutStep({ s, page, must, reply, snap, origin, go, accountPanel, heading, courseId }) {
-  const noteTitle = NOTE_TITLE;
+/** DP04.32: 로그아웃 forgets this browser. Signing in again works; that it brings the same data back is the identity target. */
+export async function signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading }) {
+  await closeGate(page);
   await must("sign-out (DP04.32): 로그아웃 ends the session and leaves nothing of the student in this browser's storage", async () => {
     await go(page, "settings");
     const group = page.getByRole("group", { name: "로그아웃", exact: true });
     await group.scrollIntoViewIfNeeded();
+    const stored = () => page.evaluate(() => Object.fromEntries([localStorage, sessionStorage].flatMap(store =>
+      Object.keys(store).filter(k => k.startsWith("lms-bot.v1.")).map(k => [k, store.getItem(k)]))));
+    const before = await stored();
+    assert.ok(Object.keys(before).length > 0, "the student had kept something in this browser");
     const [r] = await Promise.all([reply(page, "/api/student/sign-out"), group.getByRole("button", { name: "로그아웃", exact: true }).click()]);
     assert.equal(r.status(), 200);
     await page.waitForURL(u => new URL(u).pathname === "/" && !new URL(u).hash.includes("settings"), { timeout: 15_000 });
-    const kept = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k.startsWith("lms-bot.v1.") && !/account/.test(k)));
-    assert.deepEqual(kept, [], "no lms-bot.v1. key of the student stays");
+    // the first-run page the next visitor lands on may write its own fresh record; nothing the student had survives as it was
+    const after = await stored();
+    assert.deepEqual(Object.entries(after).filter(([k, v]) => before[k] === v).map(([k]) => k), [], "no stored value of the student stays");
     assert.equal((await s.context.cookies(origin)).some(c => c.name === SESSION_COOKIE && c.value), false, "the session cookie is gone");
   });
   await snap(page, "signed-out-again");
-  await must("sign-in again: connecting once more brings back the same inbox and the saved course note", async () => {
+  await must("sign-in again (DP04.32): the same browser signs in once more", async () => {
     await page.goto(origin + "/?onboarding=0#settings");
     const panel = accountPanel(page);
     await panel.getByRole("button", { name: "계정 연결", exact: true }).click();
@@ -485,19 +485,17 @@ export async function signOutStep({ s, page, must, reply, snap, origin, go, acco
     await panel.getByLabel("비밀번호").fill("synthetic-password");
     const [r] = await Promise.all([reply(page, "/api/student/connect"), panel.getByRole("button", { name: "연결하기", exact: true }).click()]);
     assert.equal(r.status(), 200);
+    await panel.getByText("synthetic-student 계정이 연결되어 있어요.", { exact: true }).waitFor();
+  });
+  await target(IDENTITY, "sign-in again: the student's data returns (the same inbox, without collecting again)", async () => {
     await go(page, "today");
-    await page.getByRole("region", { name: "새로 온 것", exact: true }).getByRole("heading", { name: heading, exact: true }).waitFor();
-    await go(page, "settings");
-    const region = page.getByRole("region", { name: "강의 노트", exact: true });
-    await region.scrollIntoViewIfNeeded();
-    await Promise.all([reply(page, "/api/student/course-notes", x => x.request().postDataJSON()?.action === "list"),
-      region.getByRole("combobox", { name: /^과목/ }).selectOption(courseId)]);
-    await region.getByRole("button", { name: noteTitle }).waitFor();
+    await page.getByRole("region", { name: "새로 온 것", exact: true }).getByRole("heading", { name: heading, exact: true }).waitFor({ timeout: 4000 });
   });
 }
 
 /** Targets for units not merged yet; each turns into a must when its unit merges. */
 export async function unitTargets({ target, page, go }) {
+  await closeGate(page);
   await target("SK05.3", "board quiz (SK05.3): a quiz card takes an attempt and reveals the answer with its source", async () => {
     await go(page, "board");
     assert.ok(await page.getByRole("button", { name: /정답 (확인|보기)/ }).count() > 0, "no quiz attempt / reveal control on the board yet");

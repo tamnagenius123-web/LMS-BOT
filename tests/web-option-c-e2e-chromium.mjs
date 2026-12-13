@@ -1,5 +1,5 @@
 // DP04.6: one option C journey over the built app and the real gateway/collector (not in CI: needs Playwright + Chromium).
-//   node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs [--out <dir>] [--widths 1440,390,360] [--only flow,reduced,keys,offline]
+//   node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs [--out <dir>] [--widths 1440,390,360] [--only flow,reduced,keys,offline,expiry]
 //
 // Sign-in → connect the (synthetic) school account → verified → first collection → 오늘 (needs, LCD counts, course strip) →
 // 새로 온 것 → an assignment's exact original → its draft (a draft only: nothing is ever submitted) → 캘린더 week and month →
@@ -34,7 +34,7 @@ const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
 const OUT = flag("out", "/tmp/web-option-c-e2e");
 const WIDTHS = flag("widths", "1440,390,360").split(",").map(Number);
-const ONLY = flag("only", "flow,reduced,keys,offline").split(",");
+const ONLY = flag("only", "flow,reduced,keys,offline,expiry").split(",");
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(join(process.env.NODE_PATH ?? "/opt/node22/lib/node_modules", "playwright"))); }
@@ -68,7 +68,8 @@ const record = (kind, label, ok, detail, lane) => {
   console.log(`${ok ? " ok " : kind === "target" ? "PENDING " + lane + ":" : "FAIL"} [${current}] ${label}${ok || !detail ? "" : "  — " + String(detail).split("\n")[0].slice(0, 220)}`);
 };
 async function must(label, fn) {
-  try { const v = await fn(); record("must", label, true); return v; } catch (e) { record("must", label, false, e.message); return undefined; }
+  try { const v = await fn(); record("must", label, true); return v; }
+  catch (e) { record("must", label, false, e.message); return undefined; }
 }
 async function target(lane, label, fn) {
   try { await fn(); record("target", label, true, null, lane); } catch (e) { record("target", label, false, e.message, lane); }
@@ -284,7 +285,6 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await must("overlay: focus returns to the 본문 열기 opener after Esc", async () => {
       assert.ok(await opener.evaluate(el => el === document.activeElement), "focus on " + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
     });
-    await draftExpiryStep({ s, page, must, target, reply, origin, go, accountPanel, opener, dialog, draftBody: DRAFT_BODY });
 
     // 캘린더 week and month
     await go(page, "calendar");
@@ -348,8 +348,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     const providers = armProviders(ownSecret), google = await armGoogle(s.fixture, ownSecret, s.context, origin,
       request => app.fetch(request, s.fixture.env));
     await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
-    await secondDeviceStep({ s, page, browser, must, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
-    await noteExpiryStep({ s, page, must, reply, origin });
+    await secondDeviceStep({ s, page, browser, must, target, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
@@ -392,7 +391,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     await snap(page, "reauth-done");
     await unitTargets({ target, page, go });
-    await signOutStep({ s, page, must, reply, snap, origin, go, accountPanel, heading: LONG_TITLE, courseId: COURSE_101 });
+    await signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading: LONG_TITLE });
     await must("no page errors, nothing left the origin", async () => {
       assert.deepEqual(s.errors, []); assert.deepEqual(s.blocked, []);
     });
@@ -461,6 +460,27 @@ async function keys(browser) {
   } finally { await s.close(); }
 }
 
+/** DP04.27: a session that ends mid-save, once for an assignment draft and once for a course note. Each ends its account's
+ *  session for good (a new sign-in is a new account today), so each runs in its own collected session. */
+async function expiry(browser) {
+  const a = await collected(browser, 1440);
+  try {
+    const owner = await a.armDrafts();
+    const opener = a.page.getByRole("region", { name: "새로 온 것", exact: true }).locator("article").filter({ hasText: LONG_TITLE }).getByRole("button", { name: "본문 열기", exact: true });
+    await draftExpiryStep({ s: a, page: a.page, must, target, reply, origin, owner, opener,
+      dialog: a.page.getByRole("dialog", { name: "원문 보기", exact: true }), draftBody: DRAFT_BODY });
+    await snap(a.page, "expiry-draft");
+  } finally { await a.close(); }
+  const b = await collected(browser, 1440);
+  try {
+    const owner = await b.fixture.owner(await b.context.cookies(origin).then(c => "__Host-lms-session=" + c.find(x => x.name === "__Host-lms-session").value));
+    await go(b.page, "settings");
+    await noteExpiryStep({ s: b, page: b.page, must, target, reply, origin, owner, courseId: COURSE_101 });
+    await snap(b.page, "expiry-note");
+    await must("expiry: no page errors", async () => { assert.deepEqual([...b.errors], []); });
+  } finally { await b.close(); }
+}
+
 /** Offline mid-session, then back online. */
 async function offline(browser) {
   const s = await collected(browser, 1440), { page } = s;
@@ -510,6 +530,7 @@ try {
   if (ONLY.includes("reduced")) { current = "reduced-1440"; shot = 0; await flow(browser, 1440, "reduce"); }
   if (ONLY.includes("keys")) { current = "keys-1440"; shot = 0; await keys(browser); }
   if (ONLY.includes("offline")) { current = "offline-1440"; shot = 0; await offline(browser); }
+  if (ONLY.includes("expiry")) { current = "expiry-1440"; shot = 0; await expiry(browser); }
 } finally { await browser.close(); globalThis.fetch = originalFetch; }
 current = "server"; record("must", "the server made no outbound request", outbound === 0, `outbound=${outbound}`);
 const failed = rows.filter(r => !r.ok && r.kind === "must"), pending = rows.filter(r => !r.ok && r.kind === "target");
