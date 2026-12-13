@@ -34,3 +34,37 @@ The integration suite is `tests/workspace-consent-integration.test.ts`; race and
 At the measured source, Workspace services have no student OAuth/consent/revoke HTTP route and the standalone GW06.2 panel is not mounted in `student-live.ts`. This PR does not make the feature available on the deployed site. Student gateway composition, the separately owned page integration, real provider verification and phone-side event visibility remain required. **GW06 is not a whole-unit completion claim.** GitHub merge and deployment are separate events.
 
 The existing GW06.1 orchestration, GW06.2 page, CI configuration and public connection contracts are unchanged. The new internal epoch table is created idempotently by the existing service constructor. Pending consent metadata without an authority epoch is refused before OAuth exchange and requires fresh consent, so a previously revoked legacy connection cannot be restored on upgrade.
+
+## 2026-12-13 reclaim: status route and what live acceptance still needs
+
+The orchestrator reclaimed GW06 and GW06.2 on 2026-12-13. This section adds to the evidence above. It does not rewrite it.
+
+### Proven synthetically
+
+| Item | Evidence | Command |
+| --- | --- | --- |
+| Four operations for one tenant; a revoked grant calls none of them (GW06.1) | `tests/workspace-proof.test.ts`, PR #435 | `node --import tsx --test tests/workspace-proof.test.ts` |
+| Consent, local-first revocation, stale refresh/consent rejection, Calendar tenant guard | the suites listed above, PR #737 | `node --import tsx --test tests/workspace-revocation-races.test.ts tests/workspace-consent-integration.test.ts tests/workspace-calendar-tenant.test.ts` |
+| Owner-scoped status route `GET/HEAD /api/student/workspace-proof`: `unavailable` without an OAuth app; `missing`, `revoked`, `synthetic` and `verified` come only from the recorded connection readback and receipts; foreign records refused; a late refresh after revoke stays `revoked` | `tests/student-workspace-route.test.ts` (6 tests, real `WorkspaceConnectionService` on SQLite), PR #924 | `node --import tsx --test tests/student-workspace-route.test.ts` |
+
+Every Google grant in these tests is a synthetic fixture. No Google account, OAuth client, token or phone was used.
+
+### Not proven, and why
+
+The original GW06 acceptance needs a real Drive upload, a real read of a selected Gmail thread, a real professor draft (draft only, never sent), and a real Calendar event that shows up on the student's phone. None of these can be shown without a Google OAuth app that only the owner can create. Today the gateway has no `WORKSPACE_PROOF` binding, so the deployed route correctly answers `unavailable` (`oauth_app_not_configured`) for all four operations.
+
+### What the owner must provide
+
+1. **A Google Cloud project with an OAuth consent screen** in *Testing* mode. The test users must be the accounts used for acceptance. It needs exactly these scopes: `drive.file`, `gmail.readonly`, `gmail.compose` and `calendar.events` (`packages/contracts/src/workspace-connection.ts` `WORKSPACE_SCOPE_URIS`). `gmail.readonly` is a restricted scope. Testing mode with listed test users avoids Google verification for the acceptance run. Production use would need verification.
+2. **An OAuth client of type "Web application"**, with the deployed gateway origin's callback URL as an authorized redirect URI. Agents will name the exact path in the consent-route PR.
+3. **Client ID and client secret stored as Worker secrets** through the existing secret path (`wrangler secret put`), never in the repository, PR text or chat. Agents never see or handle the values.
+4. **One test Google account** that is also signed in to Google Calendar on a phone, plus the owner's go-ahead to deploy for the acceptance run.
+
+### Code that remains once those exist (agent work, not owner work)
+
+- A real `GoogleOAuthPort` (token exchange, refresh and revoke against Google's endpoints) that reads the client config only from the secret binding.
+- Student consent, callback and revoke HTTP routes over `WorkspaceConnectionService`.
+- A `WORKSPACE_PROOF` port that records a `kind: "real"` receipt only when a provider call returned a Google resource id. The status route then reports `verified` with no change to the route.
+- Phone visibility is checked by a person: the event appears in the phone's Calendar app. No test can claim it.
+
+**GW06 is still not complete.** Until the four inputs above exist, the honest state is synthetic proof plus an `unavailable` live status.
