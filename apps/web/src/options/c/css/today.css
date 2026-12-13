@@ -336,3 +336,39 @@
 @container views (min-width: 700px) and (max-width: 1120px) { .lcd-row { grid-template-columns: repeat(3, auto); } .lcd-row .cell { min-width: 108px; } }
 /* 360: the LCD captions wrap ('퀴즈 3 · 12/4 18:00') instead of clipping */
 @media (max-width: 380px) { .lcd-row .cell { min-width: 0; } .lcd-row .cap { white-space: normal; line-height: 1.3; } }
+
+/* ---- DP04.1 live 오늘: one moment leads ----
+   With a need, the needs band is what the student acts on: the hero and the LCD step back a size (still readable,
+   never under 12px), the needs band keeps its full weight. Without one the hero leads as before. */
+.tday-live.has-need .idband { min-height: 0; }
+.tday-live.has-need .idband h1 { font-size: 28px; line-height: 1.22; }
+.tday-live.has-need .lcd-row { min-height: 96px; }
+.tday-live.has-need .lcd-row .lcd-num { font-size: 48px; }
+.tday-live.has-need .needs { margin-top: 20px; }
+.lcd-row .lcd-num.long { font-size: 44px; }
+.tday-live.has-need .lcd-row .lcd-num.long { font-size: 36px; }
+.tday-live .lcd-row .cap { line-height: 1.35; }
+/* the inbox count: digits stay pixel numerals; a Korean phrase reads in the body face */
+.inbox-h .inbox-word { font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+.trail .live-why { line-height: 1.6; }
+.trail .rail-go { margin-top: 10px; }
+.trail .meet:focus-visible, .cchip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 1180px) {
+  .tday-live.has-need .lcd-row .lcd-num { font-size: 40px; }
+  .lcd-row .lcd-num.long, .tday-live.has-need .lcd-row .lcd-num.long { font-size: 32px; }
+}
+@media (max-width: 760px) {
+  .tday-live.has-need .idband h1 { font-size: 20px; }
+  .tday-live.has-need .daysum { display: none; }
+  .tday-live.has-need .lcd-row { min-height: 64px; }
+  .tday-live.has-need .lcd-row .lcd-num { font-size: 26px; }
+  .tday-live .lcd-row .lcd-num.long { font-size: 24px; }
+  .tday-live.has-need .needs { margin-top: 12px; }
+  .tday-live .daysum { line-height: 1.6; }
+}
+/* a long course name stays inside its chip (live names come from the school timetable, any length) */
+.tday-live .cc-top b { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+  /* snapping honours the strip's own 16px gutter, so the first chip never lands against the screen edge */
+  .strip { scroll-padding-inline: 16px; }
+}
