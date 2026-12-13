@@ -1,0 +1,16 @@
+/* TF02 result rating under the study drafts. */
+.c-rates { display: grid; gap: 10px; margin-top: 16px; }
+.c-rate { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--pane); display: grid; gap: 8px; }
+.c-rate-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.c-rate-title { flex: 1 1 200px; color: var(--muted); }
+.c-rate-title b { color: var(--ink); }
+.c-rate-thumb { min-width: 44px; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); font-size: 18px; cursor: pointer; }
+.c-rate-thumb[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.c-rate-thumb:focus-visible, .c-rate button:focus-visible, .c-rate input:focus-visible, .c-rate select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.c-rate-reasons { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.c-rate-reasons legend { width: 100%; margin-bottom: 4px; color: var(--muted); }
+.c-rate-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; }
+.c-rate-field { display: grid; gap: 4px; color: var(--muted); }
+.c-rate-field input, .c-rate-field select { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: var(--field); color: var(--ink); max-width: 100%; }
+.c-rate-msg { margin: 0; min-height: 1em; color: var(--muted); }
+.c-rate-msg:empty { display: none; }

@@ -4,6 +4,7 @@
 // chips → 수락 ↵ / 거절 Esc through core proposals, one undo per turn), the 복습 note with read checks and the
 // hold-to-confirm (M9) bound to the draft hash, and the student's own materials as reading pages.
 // Every edit is a ctx.actions.notes / study / materials / agent call.
+import { mountRatings } from "./rating.js";
 import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
@@ -203,7 +204,7 @@ export function initNotes(app: AppC): ViewMod {
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
         </article></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
-    if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); dirty = false; return; }
+    if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); mountRatings(must("#c-npage")); dirty = false; return; }
     const hold = $("#c-hold"); if (hold) bindHold(hold);
     startStreams();
     if (ask) life.timeout(() => $<HTMLInputElement>("#c-ai-in")?.focus(), 30);
