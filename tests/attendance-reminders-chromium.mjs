@@ -84,25 +84,37 @@ async function stayOpen(browser, width) {
   assert.equal(await rows.count(), 1);
   const navigations = await page.evaluate(() => performance.getEntriesByType("navigation").length);
 
-  // Nothing polls before the opening: 29 minutes pass with one list.
+  // Switching to another option and back remounts 오늘: the new pane lists once, and the old pane's timer and listeners
+  // are gone (every later count below would double if they survived).
+  const options = await page.evaluate(() => [...document.querySelectorAll("[data-option]")].map(b => b.dataset.option));
+  const other = options.find(o => o !== "c");
+  assert.ok(other && options.includes("c"), `option switcher present: ${options}`);
+  const choose = id => page.evaluate(id => document.querySelector(`[data-option="${id}"]`).click(), id);
+  await choose(other); await choose("c");
+  await page.evaluate(() => { location.hash = "#today"; });
+  await rows.first().waitFor();
+  assert.equal(state.lists, 2, `${width}: the remounted pane lists once (${state.lists})`);
+
+  // Nothing polls before the opening: 29 minutes pass with no list.
   await page.clock.runFor(29 * 60_000);
-  assert.equal(state.lists, 1, `${width}: no re-list before the next opening (${state.lists})`);
-  // The opening passes: one list, and the new row is on screen without a reload.
+  assert.equal(state.lists, 2, `${width}: no re-list before the next opening (${state.lists})`);
+  // The opening passes: one list, and the new row is on screen without a reload. (The clock stops just past the
+  // opening: a fast-forward past a request in flight would also run its 10 s client timeout.)
   state.opened = true;
-  await page.clock.runFor(2 * 60_000);
+  await page.clock.runFor(60_000 + 1_500);
   await pane.getByText(/9\/16\(수\) 10:10 마감/).waitFor({ timeout: 5000 });
-  assert.equal(state.lists, 2, `${width}: exactly one list at the opening (${state.lists})`);
+  assert.equal(state.lists, 3, `${width}: exactly one list at the opening (${state.lists})`);
   assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation").length), navigations, "no reload");
   // With nothing left to open, an hour passes with no list.
   await page.clock.runFor(60 * 60_000);
-  assert.equal(state.lists, 2, `${width}: no polling once nothing is scheduled to open (${state.lists})`);
+  assert.equal(state.lists, 3, `${width}: no polling once nothing is scheduled to open (${state.lists})`);
 
   // Showing the tab again re-lists once.
   const flip = v => page.evaluate(v => { Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
     Object.defineProperty(document, "hidden", { value: v === "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, v);
   await flip("hidden"); await flip("visible");
   await page.waitForTimeout(300);
-  assert.equal(state.lists, 3, `${width}: one list when the tab is shown again (${state.lists})`);
+  assert.equal(state.lists, 4, `${width}: one list when the tab is shown again (${state.lists})`);
 
   // 확인했어요 by keyboard: focus stays in the same row.
   const quiz = pane.locator('[data-rm-key="deadline:quiz:1440"]');
@@ -115,10 +127,11 @@ async function stayOpen(browser, width) {
   // The row goes away while the acknowledgment is saving (a re-list dropped it): focus goes to the pane heading.
   let release; state.ackGate = new Promise(r => { release = r; });
   const hw = pane.locator('[data-rm-key="deadline:hw:1440"]');
+  await flip("hidden"); await page.clock.runFor(31_000);
   await hw.getByRole("button", { name: "확인했어요" }).focus();
   await page.keyboard.press("Enter");
   state.drop = true;
-  await flip("hidden"); await page.clock.runFor(31_000); await flip("visible");
+  await flip("visible");
   await hw.waitFor({ state: "detached" });
   release();
   await page.waitForTimeout(300);
