@@ -20,3 +20,15 @@ export const mappingRunSchema: z.ZodType<MappingRunData> = z.strictObject({
   recording: z.strictObject({ recording: ref, courseKey: z.string().min(1), meetingId: z.string().min(1) }),
   materials: z.array(ref), results: z.array(result),
 });
+
+// U48.1: the live 복습 노트 block's per-recording summary, served beside the
+// runs on the alignment route's first page. One entry per attributed upload:
+// awaiting its transcript, pending its mapping, no collected material, failed,
+// or mapped with the first primary page and the unresolved span count.
+export const recordingMappingSummarySchema = z.discriminatedUnion("state", [
+  z.strictObject({ recording: z.string().regex(/^[a-f0-9]{64}$/), courseKey: z.string().min(1), date: z.string().min(1),
+    state: z.enum(["awaiting-transcript", "pending", "no-material", "failed"]) }),
+  z.strictObject({ recording: z.string().regex(/^[a-f0-9]{64}$/), courseKey: z.string().min(1), date: z.string().min(1),
+    state: z.literal("mapped"), page: z.number().int().positive().nullable(), unresolved: z.number().int().nonnegative() }),
+]);
+export type RecordingMappingSummary = z.infer<typeof recordingMappingSummarySchema>;
