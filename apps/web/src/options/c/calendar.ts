@@ -92,7 +92,7 @@ export function initCalendar(app: AppC): ViewMod {
           : '<div class="t-cap muted side-note">학교 시간표 수업은 옮길 수 없어요. 후보와 내 블록만 움직여요.</div>'}
       </aside>
       <section class="cal-main">
-        <div class="cal-h"><h2 id="c-cal-title">${esc(titleOf(vm))}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
+        <div class="cal-h"><h2 id="c-cal-title">${esc(titleOf(vm))}</h2><span class="t-mono ks">${esc([vm.term?.label, vm.clock.weekLabel].filter(Boolean).join(" · "))}</span>
           <div class="r">${mode === "day" ? `<button class="btn btn-ghost btn-sm" type="button" data-day-step="-1" aria-label="이전 날" ${dayIdx(vm) === 0 ? "disabled" : ""}>‹</button><button class="btn btn-ghost btn-sm" type="button" data-day-step="1" aria-label="다음 날" ${dayIdx(vm) === 6 ? "disabled" : ""}>›</button>` : ""}<button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" aria-label="캘린더 보기" id="c-cal-seg"><span class="ind"></span>${MODES.map(([k, l]) => `<button role="tab" type="button" id="c-cal-tab-${k}" aria-controls="c-cal-body" aria-selected="${mode === k}" tabindex="${mode === k ? 0 : -1}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
         ${live && !blocked && mode !== "plan" ? (st.kind === "partial" ? stateHTML(st) : `<div class="cal-why"><p class="t-cap">${esc(av.calendar.reason)}</p></div>`) : ""}
         ${live && !blocked && mode !== "plan" ? '<div class="cal-applied" role="region" aria-label="학교 일정 · 영상 날짜 후보"><lms-applied-calendar></lms-applied-calendar></div>' : ""}<div id="c-cal-body" role="tabpanel" aria-labelledby="c-cal-tab-${sel[0]}" data-mode="${mode}">${body}</div>
