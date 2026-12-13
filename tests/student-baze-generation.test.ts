@@ -8,6 +8,7 @@ import { readPaidUsage } from "../packages/vault/src/paid-counter.js";
 import { DomainPaidFunding } from "../workers/gateway/src/durable/domain-paid-funding.js";
 import { billingDay } from "../workers/gateway/src/durable/student-payer-binding.js";
 import { UserSecretAuthority } from "../workers/gateway/src/durable/user-secret.js";
+import { unwrapped } from "./secret-rpc.js";
 
 // BK11 — generation paid by the student's OWN gateway key. No operator
 // policy or grant is registered in any test here. The fake gateway
@@ -46,7 +47,7 @@ test("a student proposal is generated on the student's own key with no operator 
   assert.equal(await f.secret.studentProposalReady(owner, owner), false); // no key, no policy
   await f.secret.studentAiKeyConnect(owner, owner, STUDENT_KEY);
   assert.equal(await f.secret.studentProposalReady(owner, owner), true);
-  const result = await f.secret.generateStudentProposal(owner, owner, request());
+  const result = await unwrapped(f.secret.generateStudentProposal(owner, owner, request()));
   assert.equal(result.provider, "ssu-baze");
   assert.equal(result.model, "deepseek-v4.1-flash");
   const [chat] = chats(f);
@@ -82,7 +83,7 @@ test("the student's exhausted credits and revoked key refuse honestly with no ot
   await f.secret.studentAiKeyConnect(owner, owner, STUDENT_KEY);
   for (const [status, code] of [[402, "budget_wait"], [401, "reauth_required"]] as const) {
     f.setChatStatus(status);
-    await assert.rejects(f.secret.generateStudentProposal(owner, owner, request({ requestId: `refuse-${status}` })),
+    await assert.rejects(unwrapped(f.secret.generateStudentProposal(owner, owner, request({ requestId: `refuse-${status}` }))),
       (e: unknown) => e instanceof ModelFault && e.code === code);
   }
   assert.ok(f.calls.every(c => c.url === BAZE_CREDITS_URL || c.url === BAZE_CHAT_URL)); // never Terra or another route

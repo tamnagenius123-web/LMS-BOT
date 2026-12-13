@@ -130,15 +130,16 @@ export class UserSecretAuthority {
   domainTranscribe(a: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {
     return paidReply(async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
   }
-  async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
-    return this.generateStudentModel("proposal", tenantId, userId, request);
+  /** Typed replies (TF01): a thrown fault loses its code across Workers RPC, so the code travels as data. */
+  generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
+    return paidReply(() => this.generateStudentModel("proposal", tenantId, userId, request));
   }
   async assignmentDraftReady(tenantId: string, userId: string) {
     await this.authorize(tenantId, userId);
     return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed, "assignment");
   }
-  async generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
-    return this.generateStudentModel("assignment", tenantId, userId, request);
+  generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
+    return paidReply(() => this.generateStudentModel("assignment", tenantId, userId, request));
   }
   /** MY07.3: notebook answers on the student's own gateway key only; false sends the student the verified passages. */
   async notebookAnswerReady(tenantId: string, userId: string) {

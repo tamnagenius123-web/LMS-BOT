@@ -13,6 +13,7 @@ import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
 import { assignmentDraftRunId } from "../../../packages/contracts/src/task-run.js";
+import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
 import { capturing, failureCause, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
@@ -107,7 +108,7 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
             const run = capturing({ generate: async modelRequest => {
               await authorize();
               if (!stub) throw new Refused(503);
-              return stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest);
+              return unwrapDomainReply(await stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest));
             } });
             let draft: Awaited<ReturnType<typeof drafts.generate>>;
             try {
