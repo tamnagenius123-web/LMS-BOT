@@ -92,7 +92,8 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
         const box = doc.createElement("div"), excerpt = doc.createElement("div");
         box.className = "lms-ac-event"; box.dataset.status = row.status; excerpt.className = "lms-ac-excerpt";
-        const label = { proposed: "제안", confirmed: "확정", cancelled: "취소" }[row.status];
+        // DP04.31: "confirmed" is GW05's own resolution (one unambiguous date, no conflict); no student confirmation is stored.
+        const label = { proposed: "제안", confirmed: "자동 확정", cancelled: "취소" }[row.status];
         const course = model.courses.find(c => c.id === row.courseKey)?.name;
         const reason = row.status === "cancelled" ? "원문에서 날짜가 삭제됐어요"
           : row.status !== "proposed" ? null : row.reason?.startsWith("conflicts with confirmed event") ? "같은 시간에 확정된 일정이 있어요"
