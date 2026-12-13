@@ -283,6 +283,7 @@ kbd, .kbd {
 .think .lbl { display: inline-block; }
 
 .views { position: relative; flex: 1; min-height: 0; }
+.views:focus { outline: none; } /* focus lands here after an overlay closes with no opener left; the views are not a control */
 .view { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .view:not(.on) { display: none; }
 .view-inner { max-width: 1168px; margin: 0 auto; padding: 28px 32px 96px; }
@@ -329,7 +330,7 @@ kbd, .kbd {
   .topbar { padding: 0 12px 0 16px; height: 52px; }
   .crumb .t-mono, .next-chip { display: none; }
   .view-inner { padding: 16px 16px 120px; }
-  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; height: 64px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--pane) 94%, transparent); border-top: 1px solid var(--line); z-index: 30; }
+  .tabbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; height: 64px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--pane) 94%, transparent); border-top: 1px solid var(--line); z-index: 30; }
   .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); border-radius: 10px; position: relative; transition: color var(--m-micro) linear, background var(--m-micro) linear; }
   .tabbar a:active { background: var(--field); }
   .tabbar a[aria-current="page"] { color: var(--ink); }
@@ -345,6 +346,9 @@ kbd, .kbd {
   * { scroll-behavior: auto !important; }
 }
 :root[data-motion="reduced"] .orb.working { animation: none; }
+/* reduced motion: no looping chrome (the hand-off sheet's caret blink) */
+:root[data-motion="reduced"] .browser .fld .caret { animation: none; }
+@media (prefers-reduced-motion: reduce) { .browser .fld .caret { animation: none; } }
 
 /* capture mode (?full=1): let the page grow so a full-page screenshot shows the whole view */
 html.full, html.full body { height: auto; }
