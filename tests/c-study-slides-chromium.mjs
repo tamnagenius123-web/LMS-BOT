@@ -123,6 +123,10 @@ try {
     const total = Number(/^슬라이드 1 \/ (\d+)/.exec(await frame.getAttribute("title"))?.[1]);
     assert.ok(total >= 4, `cover, section, content and closing slides (got ${total})`);
     await said(new RegExp(`그래프 탐색 복습 · 슬라이드 ${total}장을 만들었어요`), "deck made");
+    // the live regions (the box's and the export block's) are announced, never shown: 1×1 and clipped in the built app
+    for (const size of await box.locator('[role="status"]').evaluateAll(ns => ns.map(n => [n.getBoundingClientRect().width, n.getBoundingClientRect().height])))
+      assert.ok(size[0] <= 1 && size[1] <= 1, `the live region is visually hidden (got ${size})`);
+    assert.equal(await box.locator('[role="status"]').count(), 2, "the box's region and the export block's region");
     await page.keyboard.press("ArrowRight");
     await good.locator(".c-sl-nav").getByText(new RegExp(`^2 / ${total}`)).waitFor();
     await said(new RegExp(`^슬라이드 2 / ${total}`), "slide step");
