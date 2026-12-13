@@ -195,3 +195,18 @@ test("a message appearing in two selected threads is recorded once", async () =>
       ctx.dateCandidates.length - ctx.dateCandidates.filter(c => c.messageId === "msg-3").length);
   } finally { s.close(); }
 });
+
+// U85: the source record carries fromSelf as read, and the source hash stays over the same canonical fields, so
+// citations of a message read before U85 keep matching.
+test("source records carry fromSelf outside the source hash, and leave it out when Gmail gave no labels", async () => {
+  const s = setup();
+  try {
+    await connectGmail(s);
+    s.gmail.threads = new Map([["thread-1", [{ ...MSG1, fromSelf: false }, { ...MSG2, fromSelf: true }, MSG3]]]);
+    const ctx = await s.reader.read({ kind: "threads", threadIds: ["thread-1"] });
+    assert.deepEqual(ctx.messages.map(m => m.fromSelf), [false, true, undefined]);
+    assert.equal("fromSelf" in ctx.messages[2]!, false);
+    assert.equal(ctx.messages[0]!.sourceHash, await hashValue(
+      [MSG1.messageId, MSG1.threadId, MSG1.senderAddress, MSG1.sentAt, MSG1.subject, MSG1.body]));
+  } finally { s.close(); }
+});

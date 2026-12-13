@@ -56,6 +56,8 @@ export class GmailProfessorContextReader {
         senderAddress: message.senderAddress, senderName: message.senderName,
         subject: message.subject, sentAt: message.sentAt, sourceHash,
         epistemicStatus: GMAIL_EPISTEMIC_STATUS,
+        // U85: carried as read, outside the source hash above.
+        ...(message.fromSelf === undefined ? {} : { fromSelf: message.fromSelf }),
       });
       // Relative dates anchor to when the message was sent, not to processing time.
       for (const candidate of extractDateCandidates(message.body, message.sentAt, true))
