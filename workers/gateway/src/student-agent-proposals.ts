@@ -122,8 +122,11 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
           const tasks = proposalTaskPort(env.USER_RUNTIME, tenantId);
           proposal = await trackStudentProposal(tasks, { tenantId, userId }, requestId.slice("proposal:".length), intent.kind,
             model, async tracked => {
+              // SK05.3: the quiz's validated items (with answers) stay in the student's own store for the attempt route
+              const runtime = env.USER_RUNTIME!.get(env.USER_RUNTIME!.idFromName("gateway"));
               const generated = await generateStudentProposal({ tenantId, requestId, kind: intent.kind, sourceId: intent.sourceId,
-                revisionId: pin.revisionId, ...source }, tracked);
+                revisionId: pin.revisionId, ...source }, tracked,
+                runtime.quizSave && (async (quizId, items) => { await runtime.quizSave!({ tenantId, userId }, quizId, items); }));
               await readSource();
               return generated;
             });
