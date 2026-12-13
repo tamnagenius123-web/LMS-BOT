@@ -7,6 +7,7 @@ import { createApp, type AppC } from "./app.js";
 import { initBoard } from "./board.js";
 import { initCalendar } from "./calendar.js";
 import { initCourses } from "./courses.js";
+import { guardComposition } from "./ime.js";
 import { closest, must, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
 import { initOverlays } from "./overlays.js";
@@ -15,7 +16,7 @@ import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 import { initTodayLive } from "./today-live.js";
 
-let current: { app: AppC; off: () => void; root: HTMLElement } | null = null;
+let current: { app: AppC; off: () => void; unguard: () => void; root: HTMLElement } | null = null;
 
 export const optionC: OptionUI = {
   id: "c", name: "크롬", css,
@@ -23,6 +24,8 @@ export const optionC: OptionUI = {
   connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const live = ctx.model.source === "live";
+    // first, before any option C listener exists: composing keys (IME) never reach option C's handlers
+    const unguard = guardComposition(window);
     root.innerHTML = shellHTML(live);
     setRoot(root);
     if (new URLSearchParams(location.search).get("full") === "1") document.documentElement.classList.add("full"); // full-page capture mode (trial ?full=1)
@@ -62,12 +65,12 @@ export const optionC: OptionUI = {
     shell.paint();
     shell.show(ctx.route.view, ctx.route.sub, true);
     requestAnimationFrame(shell.moveInd);
-    current = { app, off, root };
+    current = { app, off, unguard, root };
   },
   unmount() {
     if (!current) return;
-    const { app, off, root } = current;
-    off();
+    const { app, off, unguard, root } = current;
+    off(); unguard();
     for (const v of Object.values(app.views)) { try { v.dispose?.(); } catch (err) { console.error(err); } }
     app.life.dispose(); // parks the account panel before the option's nodes go (core parked it already on a switch)
     root.getAnimations({ subtree: true }).forEach(a => { try { a.cancel(); } catch { /* gone */ } });
