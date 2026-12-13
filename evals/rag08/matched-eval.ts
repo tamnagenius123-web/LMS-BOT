@@ -47,5 +47,8 @@ export async function compareMatched(corpus: EvalCorpus, base: RetrievalPreset, 
     ...(worse("unnecessaryAbstention", false) ? ["unnecessary abstention rose"] : []),
     ...(b.deletedRetrieved > 0 ? ["deleted content retrieved"] : []),
   ];
-  return { matchedInputHash: a.evaluation.matchedInputHash, base: a, proposed: b, regressions };
+  // Sample sufficiency is SPEC-UNDECIDED (contracts/retrieval-operations.ts): every comparison states its sample size,
+  // and a difference is reported as a direction on these inputs, never as statistically significant.
+  return { matchedInputHash: a.evaluation.matchedInputHash, base: a, proposed: b, regressions,
+    sample: { queries: b.queries, split: "development" as const, significance: "not-tested" as const } };
 }

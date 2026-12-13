@@ -38,6 +38,8 @@ test("a matched comparison names every regression, and an admitted preset can st
     "accepted_for_trial");
   // ...but on the matched development inputs they lose support, which the comparison reports instead of hiding.
   assert.ok(cmp.regressions.includes("support survival fell"), cmp.regressions.join("; "));
+  // The sample size travels with the comparison, and no difference is called significant.
+  assert.deepEqual(cmp.sample, { queries: 30, split: "development", significance: "not-tested" });
   const same = await compareMatched(corpus, base, proposed({}));
   assert.deepEqual(same.regressions, []);
 });
