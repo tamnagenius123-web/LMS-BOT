@@ -15,19 +15,19 @@ const today = (o) => ({ day: DAY, settledUSD: 0, heldUSD: 0, unknownCostAttempts
 const CASES = {
   empty: { day: DAY, runs: [], today: today({}) },
   failed: { day: DAY, today: today({ settledUSD: 0.034, totalUSD: 0.034 }), runs: [
-    { taskType: "assignment-draft", outcome: "success", attempts: [
+    { taskType: "assignment-draft", trigger: "student", outcome: "success", attempts: [
       attempt({ outcome: "failure", failureCause: "timeout", reason: "시간 초과", settledUSD: 0.01 }), attempt({})] },
-    { taskType: "agent-proposal", outcome: "failure", attempts: [
+    { taskType: "agent-proposal", trigger: "student", outcome: "failure", attempts: [
       attempt({ taskType: "agent-proposal", outcome: "failure", failureCause: "parse_error", reason: "응답을 읽지 못했습니다", settledUSD: 0.004 })] }] },
   held: { day: DAY, today: today({ heldUSD: 0.05, unknownCostAttempts: 1, totalUSD: 0.05 }), runs: [
-    { taskType: "study-page", outcome: "failure", attempts: [
+    { taskType: "study-page", trigger: "collection", outcome: "failure", attempts: [
       attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: null, heldUSD: 0.05 })] }] },
   reconciledLater: { day: DAY, today: today({ settledUSD: 0.04, totalUSD: 0.04 }), runs: [
-    { taskType: "study-page", outcome: "failure", attempts: [
+    { taskType: "study-page", trigger: "collection", outcome: "failure", attempts: [
       attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: 0.04 })] }] },
   unreconciled: { day: DAY, today: today({ settledUSD: 0.02, unknownCostAttempts: 1, totalUSD: null, reconciliation: "unreconciled",
     issues: ["settled_mismatch", "unknown_cost_not_held"] }), runs: [
-    { taskType: "study-page", outcome: "success", attempts: [
+    { taskType: "study-page", trigger: "collection", outcome: "success", attempts: [
       attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: null }),
       attempt({ taskType: "study-page" })] }] },
 };
@@ -68,6 +68,7 @@ try {
           assert.equal(await runsList.count(), 2);
           const retry = (await runsList.nth(0).innerText()).replace(/\s+/g, " ");
           assert.match(retry, /과제 초안.*완료.*시도 2회/);
+          assert.doesNotMatch(retry, /수집 후 자동/, "a student's own request carries no collection label");
           assert.match(retry, /실패 · 시간 초과 · US\$0\.01/, "the failed attempt and its cost stay beside the success");
           assert.match(retry, /완료 · US\$0\.02/);
           assert.match((await runsList.nth(1).innerText()).replace(/\s+/g, " "), /에이전트 제안.*실패.*응답을 읽지 못했습니다 · US\$0\.004/);
@@ -75,6 +76,7 @@ try {
         }
         if (name === "held") {
           assert.match(text, /결과를 확인하지 못했습니다 · 비용 모름 · 예약 US\$0\.05/, "the attempt shows the reserve held for it");
+          assert.match(text, /학습 페이지 수집 후 자동/, "a collection-started run names its trigger");
           assert.doesNotMatch(text, /결과를 확인하지 못했습니다 · US\$0(\.00)?\b/);
           assert.match(text, /오늘 합계 US\$0\.05 = 정산 US\$0\.00 \+ 예약 US\$0\.05/);
         }

@@ -16,7 +16,8 @@ const attemptSchema = z.strictObject({
   settledUSD: usd.nullable(), heldUSD: usd, durationMs: z.number().int().nonnegative(),
 });
 const runSchema = z.strictObject({
-  taskType: z.string().min(1).max(64), outcome: z.enum(["success", "failure"]), attempts: z.array(attemptSchema).min(1),
+  taskType: z.string().min(1).max(64), trigger: z.enum(["student", "collection"]),
+  outcome: z.enum(["success", "failure"]), attempts: z.array(attemptSchema).min(1),
 });
 const ISSUES = ["settled_mismatch", "unknown_cost_not_held"] as const;
 const todaySchema = z.strictObject({
@@ -44,6 +45,10 @@ const logicalRun = (attempt: TaskRunView): string => attempt.logicalRun !== null
 const micro = (usd: number): number => Math.round(usd * 1e6);
 const money = (usd: number): number => micro(usd) / 1e6;
 
+// TF01.3: runs a committed collection round starts on its own (study pages, lecture media); every other run is a
+// request the student made.
+const COLLECTION_TASKS = new Set(["study-page", "lecture-media"]);
+
 /** Attempts arrive oldest first; logical runs leave newest first, their attempts oldest first. */
 function group(attempts: readonly TaskRunView[]): RunHistoryRun[] {
   const runs = new Map<string, { last: number; attempts: TaskRunView[] }>();
@@ -53,6 +58,7 @@ function group(attempts: readonly TaskRunView[]): RunHistoryRun[] {
   });
   return [...runs.values()].sort((a, b) => b.last - a.last).map(run => ({
     taskType: run.attempts[0]!.taskType,
+    trigger: COLLECTION_TASKS.has(run.attempts[0]!.taskType) ? "collection" as const : "student" as const,
     outcome: run.attempts.some(a => a.outcome === "success") ? "success" as const : "failure" as const,
     // Whitelist: the attempt identifier is a correlator, so it never leaves the server.
     attempts: run.attempts.map(a => ({ taskType: a.taskType, day: a.day, outcome: a.outcome, failureCause: a.failureCause,
