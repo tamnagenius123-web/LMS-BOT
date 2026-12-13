@@ -71,7 +71,7 @@ function harness(respond: (payload: Record<string, unknown>) => { status: number
   const factory = new TenantProviderFactory("tenant-a", "tenant-a", {
     credentials, meter, http, audio: { async readChunkAudio() { throw new Error("unused"); } },
     baze: { models: BAZE_OWNER_PIN.tierModels, profiles: profiles(), settlement: BAZE_SSU_UNBILLED_RULE,
-      uncappedOutputTokens: uncapped },
+      uncappedOutputTokens: uncapped, reasoningHeadroomTokens: BAZE_OWNER_PIN.reasoningHeadroomTokens },
   });
   return { calls, meter, port: factory.modelPort(conn), close };
 }
@@ -105,6 +105,8 @@ test("the owner pin routes low-tier tasks to glm and medium/high to deepseek, al
     await h.port.generate(request({ requestId: "r-high", task: "study-outline", effort: "high" }));
     assert.deepEqual(h.calls.map(c => c.model), [GLM, DEEPSEEK, DEEPSEEK]);
     assert.deepEqual(h.calls.map(c => c.reasoning_effort), ["high", "high", "high"]);
+    // The caller's text budget plus the pinned reasoning headroom (MY07.3).
+    assert.deepEqual(h.calls.map(c => c.max_tokens), [1024 + 4096, 1024 + 4096, 1024 + 4096]);
   } finally { h.close(); }
 });
 
@@ -118,6 +120,18 @@ test("glm ignores max_tokens: admission is bounded by the card ceiling and the o
     assert.equal(receipt!.nativeAmount, 5.2719);
     // The card ceiling (131072 output tokens) plus masking bounded admission, not 40 tokens.
     assert.ok(receipt!.boundUSD >= (131_072 * 0.5) / 1e6 + 0.005);
+  } finally { h.close(); }
+});
+
+test("the reasoning headroom is counted in deepseek admission, so a reasoning-heavy reply settles within the bound", async () => {
+  const heavy = realBody(DEEPSEEK, "{}", "stop", usageOf(55, 900 + 3000, 3000));
+  const h = harness(() => ({ status: 200, body: heavy }));
+  try {
+    const result = await h.port.generate(request({ maxOutputTokens: 900 }));
+    assert.equal(result.receipt.outputTokens, 3900); // above the caller's 900, inside 900 + headroom
+    const [receipt] = h.meter.receipts(DAY);
+    assert.equal(receipt!.status, "settled");
+    assert.ok(receipt!.boundUSD >= (64 * 0.3 + (900 + 4096) * 1.2) / 1e6 + 0.005);
   } finally { h.close(); }
 });
 

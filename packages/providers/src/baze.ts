@@ -38,6 +38,9 @@ export interface BazeAdapterOptions {
   // Models whose gateway route ignores max_tokens, mapped to the output
   // token ceiling the admission bound uses instead (the card maximum).
   uncappedOutputTokens?: Readonly<Record<string, number>>;
+  // Tokens added to the caller's max_tokens for reasoning (BK11 owner
+  // pin); counted in the admission bound. Absent: zero.
+  reasoningHeadroomTokens?: number;
   rateLimiter: BazeRateLimiter;
   connectionId: string;
   credentialVersion: number;
@@ -139,7 +142,10 @@ export class BazeGatewayAdapter implements ModelPort {
     // The chat template adds role/turn tokens the UTF-8 bytes do not
     // carry; the allowance covers them for tiny inputs.
     const inputCeiling = new TextEncoder().encode(r.input + r.instructions).byteLength + CHAT_TEMPLATE_TOKENS;
-    const outputCeiling = this.options.uncappedOutputTokens?.[modelId] ?? r.maxOutputTokens;
+    const headroom = this.options.reasoningHeadroomTokens ?? 0;
+    if (!Number.isSafeInteger(headroom) || headroom < 0) throw new ModelFault("invalid_input", "invalid reasoning headroom");
+    const requestCap = r.maxOutputTokens + headroom;
+    const outputCeiling = this.options.uncappedOutputTokens?.[modelId] ?? requestCap;
     const maskingUSD = settlement ? settlement.maskingCreditsPerCall / settlement.creditsPerUsd : 0;
     const boundUSD = Math.max(1, Math.ceil(
       inputCeiling * profile.inputPriceUsdPerMillion
@@ -168,7 +174,7 @@ export class BazeGatewayAdapter implements ModelPort {
               { role: "system", content: r.instructions },
               { role: "user", content: r.input },
             ],
-            max_tokens: r.maxOutputTokens,
+            max_tokens: requestCap,
             reasoning_effort: BAZE_OWNER_PIN.reasoningEffort,
           }),
           signal: AbortSignal.timeout(120_000),

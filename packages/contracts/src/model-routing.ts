@@ -241,6 +241,14 @@ export interface ModelAssignment {
 // stops at max_tokens (reasoning included); glm-5.3-flash ignores both
 // max_tokens and max_completion_tokens, so its admission bound must use
 // the model card's max_output_tokens instead of the request bound.
+// `reasoningHeadroomTokens`: at reasoning_effort high, reasoning tokens
+// are inside completion_tokens and deepseek stops at max_tokens, so a
+// caller's text budget alone can be spent entirely on reasoning
+// (measured: 40/40 reasoning, empty reply). The port sends max_tokens =
+// the caller's budget + this headroom and counts both in admission.
+// Measured reasoning shares on 2026-12-13: 89 of 573, 102 of 112, 26 of
+// 29, 561 of 562 (glm, uncapped). 4096 covers them with margin at about
+// US$0.005 of extra admission bound on deepseek.
 export interface BazeOwnerPinModel {
   modelId: string;
   requestCapHonored: boolean;
@@ -250,6 +258,7 @@ export interface BazeOwnerPinModel {
 export interface BazeOwnerPin {
   route: "ssu-baze";
   reasoningEffort: "high";
+  reasoningHeadroomTokens: number;
   tierModels: Readonly<Record<DifficultyTier, string>>;
   models: readonly BazeOwnerPinModel[];
   overridesTierBars: true;
@@ -258,6 +267,7 @@ export interface BazeOwnerPin {
 export const BAZE_OWNER_PIN: BazeOwnerPin = {
   route: "ssu-baze",
   reasoningEffort: "high",
+  reasoningHeadroomTokens: 4096,
   tierModels: { low: "glm-5.3-flash", medium: "deepseek-v4.1-flash", high: "deepseek-v4.1-flash" },
   models: [
     { modelId: "deepseek-v4.1-flash", requestCapHonored: true, cardMaxOutputTokens: 384_000 },

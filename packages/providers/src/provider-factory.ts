@@ -53,6 +53,7 @@ export interface TenantProviderFactoryDeps {
     profiles: BazeProfilePort;
     settlement?: BazeUnbilledSettlementRule;
     uncappedOutputTokens?: Readonly<Record<string, number>>;
+    reasoningHeadroomTokens?: number;
     onBillingDrift?: (validation: BazeReceiptValidation) => void;
   };
 }
@@ -104,6 +105,7 @@ export class TenantProviderFactory {
         this.keyVaultFor(connection), routed, this.deps.http, {
           models: this.deps.baze.models, profiles: this.deps.baze.profiles,
           settlement: this.deps.baze.settlement, uncappedOutputTokens: this.deps.baze.uncappedOutputTokens,
+          reasoningHeadroomTokens: this.deps.baze.reasoningHeadroomTokens,
           rateLimiter: limiter, connectionId: connection.connectionId, userId: this.userId,
           credentialVersion: connection.credentialVersion,
           onBillingDrift: this.deps.baze.onBillingDrift,
