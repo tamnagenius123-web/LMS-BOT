@@ -26,6 +26,7 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
+import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
@@ -119,13 +120,14 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     const owner = await fixture.owner("__Host-lms-session=" + cookie.value);
     const secrets = fixture.env.USER_SECRET, secret = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
     secret.assignmentDraftReady = async () => true;
-    secret.generateAssignmentDraft = async (_tenant, _user, request) => {
+    // The secret DO answers a typed reply since TF01 (608c5e1e); asRpc wraps the model result the way the RPC does.
+    secret.generateAssignmentDraft = asRpc(async (_tenant, _user, request) => {
       state.generations++;
       const start = ASSIGNMENT_BODY.indexOf(QUOTE);
       return { provider: "openai", model: "synthetic", effort: request.effort,
         text: JSON.stringify({ body: DRAFT_BODY, evidence: [{ start, end: start + QUOTE.length, text: QUOTE }] }),
         receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
-    };
+    });
     return owner;
   };
   /** One study-page draft for the owner, as the study builder stores it (the student confirms it; nothing publishes alone). */

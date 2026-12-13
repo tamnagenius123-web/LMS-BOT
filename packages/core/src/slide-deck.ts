@@ -305,7 +305,7 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
     + `.slot{position:absolute;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}`
     + `ul,ol{list-style:none;display:flex;flex-direction:column;gap:var(--slide-gap)}li{padding-left:20px;text-indent:-20px}`
     + `.sources{gap:var(--slide-gap-small)}ul li::before{content:"–";display:inline-block;width:20px;text-indent:0;color:var(--slide-ink-subtle)}`
-    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`
+    + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-${templateOf(deck.template).citation ?? "primary"});margin-left:4px}`
     + (deck.slides.some(s => s.type === "data") ? DATA_CSS : "")
     + (templateOf(deck.template).slides.content.some(d => isText(d) && d.slot === "bullets" && d.card) ? CARD_CSS : "");
   return `<!doctype html><html lang="ko" data-template="${deck.template}" data-template-revision="${esc(deck.templateRevision)}"`
