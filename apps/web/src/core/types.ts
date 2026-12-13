@@ -187,9 +187,10 @@ export interface DemoFixtures {
   activity: ActivityFixture[];
   /** held / heldFraction (DP04.5, #922): today's reserved (not yet settled) amount and its share of the cap; absent when
    *  there is no metered reading (never a made-up US$0). capLabel (BK04.1): whether the cap is the default or a configured
-   *  one; capReached: the sentence that paid calls stopped at the cap today and when they reopen. */
+   *  one; capReached: the sentence that paid calls stopped at the cap today and when they reopen. stale (U75): the sentence
+   *  that a re-read failed and these figures are the last ones read. */
   usage: { spent: string; limit: string; fraction: number; parts: { label: string; amount: string; fraction: number }[];
-    held?: string; heldFraction?: number; capLabel?: string; capReached?: string };
+    held?: string; heldFraction?: number; capLabel?: string; capReached?: string; stale?: string };
   board: BoardDoc;
   notes: NoteDoc[];
   noteTree: { courseId: string; open: boolean; noteIds: string[] }[];

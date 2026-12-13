@@ -3,6 +3,7 @@ import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type Ow
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
+import { paidActionFinished } from "./usage.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
 class DraftRequestError extends Error {
@@ -83,7 +84,8 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   async function post(suffix: string, input: object) {
     const response = await fetcher("/api/student/assignment-drafts" + suffix, { method: "POST", credentials: "same-origin",
       cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
-      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) });
+      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) })
+      .finally(() => paidActionFinished(doc)); // U75: today's usage is read again, whatever the answer
     if (!response.ok) {
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
       // draft, so only the refinement stops (DP04.9). A save conflict (DP04.33) keeps the draft too: the note it makes
