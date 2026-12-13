@@ -15,6 +15,7 @@ import { BAZE_CREDITS_URL } from "../packages/providers/src/baze-credits.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { UserSecretAuthority } from "../workers/gateway/src/durable/user-secret.js";
 import { LIVE_OPT_IN } from "./live-terra-opt-in.js";
+import { unwrapped } from "./secret-rpc.js";
 
 if (process.env[LIVE_OPT_IN] !== "1") {
   console.error(`refusing to spend: this script makes one paid BAZE call; set ${LIVE_OPT_IN}=1 to opt in`);
@@ -39,13 +40,13 @@ try {
   console.log(JSON.stringify({ step: "register", view: registered }));
   if (registered.status !== "connected") process.exit(1);
   const before = await used();
-  const result = await secret.generateStudentProposal(owner, owner, {
+  const result = await unwrapped(secret.generateStudentProposal(owner, owner, {
     tenantId: owner, requestId: `bk11-live-${Date.now()}`, task: "summary-notes", effort: "medium", maxOutputTokens: 900,
     instructions: "You write concise Korean study notes for a university student. Output 5 bullet points.",
     input: "Lecture excerpt: A process is a program in execution. The OS keeps a process control block (PCB) per process with its state, "
       + "program counter, registers, scheduling and memory information. A context switch saves the running process's PCB and loads another's. "
       + "Threads share the process's address space but have their own registers and stack, so switching threads is cheaper than switching processes.",
-  });
+  }));
   await new Promise(resolve => setTimeout(resolve, 5_000));
   const delta = Math.round((await used() - before) * 10_000) / 10_000;
   const [receipt] = sql.rows("SELECT status,connection_id,native_amount,accounted_usd,bound_usd FROM paid_receipts");
