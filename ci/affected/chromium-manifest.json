@@ -39,6 +39,7 @@
     {"file": "tests/c-nontext-chromium.mjs", "seconds": 250, "heavy": true, "paths": []},
     {"file": "tests/c-palette-search-chromium.mjs", "seconds": 21, "paths": ["@web"]},
     {"file": "tests/c-period-times-chromium.mjs", "seconds": 4, "paths": ["@web", "packages/**"]},
+    {"file": "tests/c-professor-draft-recipient-chromium.mjs", "seconds": 5, "paths": ["@web", "@gateway"]},
     {"file": "tests/c-quiz-diagnosis-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/c-rating-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/c-run-history-chromium.mjs", "seconds": 5, "paths": ["@web"]},
