@@ -60,3 +60,28 @@ Card prices (`GET /models/{id}/`, USD per 1M tokens): deepseek-v4.1-flash
 The error responses for exhausted credits, a revoked key and the
 120 req / 60 s limit were not provoked. The adapter maps 401 to
 `reauth_required` and 402 / 429 to `budget_wait`, all settled at zero.
+
+## Acceptance through the product path (2026-12-13 13:39Z)
+
+`LMS_BOT_LIVE_PAID=1 NODE_USE_ENV_PROXY=1 node --import tsx tests/live-baze-check.ts`.
+It makes two paid calls through the committed code, with the key injected
+by the proxy (the vault holds the placeholder `proxy-injected`):
+
+| path | task → model | prompt | completion (reasoning) | settled credits | receipt |
+|---|---|---|---|---|---|
+| `DeploymentProviderEnv` registration of `SSU_API_KEY` → operator pricing/route provisioning → BK11 grant pin → `DomainPaidFunding.generate` | notice-extract → deepseek-v4.1-flash | 57 | 112 (102) | 5.1515 | settled |
+| `TenantProviderFactory` + `bazeOwnerPinBinding` | daily-chat → glm-5.3-flash | 24 | 38 (1) | 5.0226 | settled |
+
+- Both requests carried `reasoning_effort: "high"`. The adapter's
+  no-trailing-slash URL (`/chat/completions`) returned 200.
+- Reconciliation: `monthly_allocated.used` went from 36.3847 (after the
+  measurement calls above) to 46.5588, a delta of **10.1741 = 5.1515 +
+  5.0226 exactly**. That run compared each call against `total.used`,
+  which the gateway rounds to 2 places (5.16 / 5.02). The script was then
+  changed to read `monthly_allocated.used` and was not re-run, to save
+  credits.
+- `/usage/` after the run: 9 calls, 46.56 credits, of which masking was
+  45.0 (9 × 5).
+
+Total spent by this lane: 6 paid calls, 31.4950 credits
+(monthly_allocated.used 15.0632 → 46.5588).
