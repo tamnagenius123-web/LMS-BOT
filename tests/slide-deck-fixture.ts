@@ -68,3 +68,17 @@ export async function photoDeck(): Promise<ReportDeckSpec> {
   });
   return { ...deck, images, slides: deck.slides.map(s => PHOTOS.some(p => p.slide === s.id) ? { ...s, image: s.id } : s) };
 }
+
+// SK03.11 (memo C4): an academic deck adds one figure slide, after the content slides, whose contained figure is the
+// committed fixture drawn from source p. 3 and whose bullets cite the same pages the course deck already cites.
+export async function academicDeck(): Promise<ReportDeckSpec> {
+  const deck = await courseDeck("academic");
+  const m = (JSON.parse(readFileSync("tests/fixtures/sk03/academic/manifest.json", "utf8")) as { images: ManifestImage[] }).images[0]!;
+  const source = deck.sources.find(s => s.artifactId === m.source.artifactId && s.locator === `p. ${m.source.anchor.page}`)!;
+  const bullets = deck.slides.flatMap(s => s.type === "content" ? s.bullets : []).filter(b => b.sources.includes("S3") || b.sources.includes("S4"));
+  const figure: ReportSlide = { id: "figure-1", type: "figure", title: "BFS와 DFS의 방문 순서", image: "figure-1", bullets };
+  const at = deck.slides.findIndex(s => s.type === "closing");
+  return { ...deck, slides: [...deck.slides.slice(0, at), figure, ...deck.slides.slice(at)],
+    images: [{ key: "figure-1", src: `fixtures/sk03/academic/${m.file}`, width: m.width, height: m.height, sha256: m.sha256,
+      focal: m.focal, source: source.key, alt: "정점 0에서 시작한 BFS와 DFS의 방문 순서 비교" }] };
+}

@@ -16,7 +16,8 @@ const next = (stageLimits: Record<string, number>) => ({ ...proposal,
 
 test("only registered rank, expansion, diversity and pack limits are tunable, and never past the memo ceilings", () => {
   assert.deepEqual(Object.keys(RETRIEVAL_STAGE_LIMITS).sort(), ["expand.maxLinkAdditions", "fusion.denseWeightPermille",
-    "fusion.lexicalWeightPermille", "pack.courseTokens", "plan.candidateBuffer", "plan.shortlist", "rerank.relevanceThresholdPermille"]);
+    "fusion.lexicalWeightPermille", "pack.courseTokens", "pack.relativeAdmitPermille", "plan.candidateBuffer", "plan.shortlist",
+    "rerank.relevanceThresholdPermille"]);
   assert.equal(admitRetrievalTuning(next({ ...defaultStageLimits(), "plan.shortlist": 16 })).status, "accepted_for_trial");
   for (const [key, value] of [["plan.shortlist", 25], ["plan.candidateBuffer", 65], ["expand.maxLinkAdditions", 9],
     ["pack.courseTokens", 3151], ["fusion.lexicalWeightPermille", 2001], ["rerank.relevanceThresholdPermille", 50]] as const) {
@@ -43,5 +44,5 @@ test("authority, deletion, grounding, budget and protected-group dimensions cann
 test("the defaults are the memo's numbers, so an untuned preset changes nothing", () => {
   assert.deepEqual(defaultStageLimits(), { "fusion.lexicalWeightPermille": 1000, "fusion.denseWeightPermille": 1000,
     "expand.maxLinkAdditions": 8, "plan.candidateBuffer": 64, "plan.shortlist": 24, "rerank.relevanceThresholdPermille": 200,
-    "pack.courseTokens": 3150 });
+    "pack.courseTokens": 3150, "pack.relativeAdmitPermille": 0 });
 });
