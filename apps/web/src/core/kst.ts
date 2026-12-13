@@ -25,6 +25,12 @@ export function kstDay(value: string): string {
   const t = instant(value);
   return t ? `${t.y}년 ${t.m}월 ${t.d}일(${WEEKDAY[t.day]})` : value;
 }
+/** U87: a stored timestamp's KST calendar day as YYYY-MM-DD (an instant before 09:00 KST is still that KST day, never
+ *  the UTC one); anything else, such as a bare date or a timestamp without an offset, is returned as it is. */
+export function kstDate(value: string): string {
+  const t = instant(value);
+  return t ? `${t.y}-${pad(t.m)}-${pad(t.d)}` : value;
+}
 /** A stored timestamp's KST day and time, 2026년 9월 14일(월) 00:01 KST; anything else is returned as it is. */
 export function kstTime(value: string): string {
   const t = instant(value);

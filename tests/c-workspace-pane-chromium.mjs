@@ -37,13 +37,13 @@ function fakeGateway(start, { threadsRefused = false } = {}) {
     if (path === "/api/student/workspace-proof") { const v = status(); return v ? [200, v] : [500, { status: "unavailable" }]; }
     if (path === "/api/student/workspace/disconnect") { s.mode = "revoked"; s.receipts = {}; return [200, { status: "revoked" }]; }
     if (path === "/api/student/workspace/pick/threads") return threadsRefused ? [409, { status: "refused", code: "scope_not_granted" }]
-      : [200, { status: "ok", threads: [{ threadId: "18c0ffee", subject: "기말 과제 안내", date: "2026-12-12T00:00:00.000Z", sender: "Prof. Kim" }] }];
+      : [200, { status: "ok", threads: [{ threadId: "18c0ffee", subject: "기말 과제 안내", date: "2026-12-11T23:30:00.000Z", sender: "Prof. Kim" }] }]; // U87: 12/12 08:30 KST
     if (path === "/api/student/workspace/pick/folders") {
       if (method === "POST" && !s.folders.length) s.folders.push({ folderId: "f1", name: "LMS-BOT 녹음" });
       return [200, { status: "ok", folders: s.folders }];
     }
     if (path === "/api/student/workspace/pick/recordings")
-      return [200, { status: "ok", recordings: [{ revisionId: "a".repeat(64), recordedAt: "2026-12-12T01:00:00.000Z", seconds: 95, bytes: 100 }] }];
+      return [200, { status: "ok", recordings: [{ revisionId: "a".repeat(64), recordedAt: "2026-12-11T15:10:00.000Z", seconds: 95, bytes: 100 }] }]; // U87: 12/12 00:10 KST
     if (path === "/api/student/workspace/proof/drive-upload") {
       assert.deepEqual(body, { revisionId: "a".repeat(64), folderId: "f1" });
       s.receipts.driveUpload = "drive-file-1";
@@ -114,6 +114,16 @@ try {
     await connect.waitFor();
     assert.equal(await connect.getAttribute("href"), "/api/student/workspace/connect");
     await t.noHScroll(); await t.context.close();
+  }
+
+  // U87: at 1440 too, the mail and the recording are listed on their KST day (the fixtures are UTC, before 09:00 KST)
+  {
+    const wide = await open("connected", { width: 1440, height: 900 });
+    await wide.pane.getByText("연결됨").waitFor();
+    assert.match(await wide.op("Gmail 스레드 읽기").getByLabel(/Gmail 스레드/).locator("option").first().textContent(), /^2026-12-12 · Prof\. Kim/);
+    await wide.op("Drive 업로드").getByRole("button", { name: "앱 폴더 만들기" }).click();
+    assert.match(await wide.op("Drive 업로드").getByLabel("녹음").locator("option").first().textContent(), /^2026-12-12 · 95초/);
+    await wide.noHScroll(); await wide.context.close();
   }
 
   // 3. Connected at 390px, keyboard first: pick a thread → read → draft (never sent) → create the app folder → pick a
