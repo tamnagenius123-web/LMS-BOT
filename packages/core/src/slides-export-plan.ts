@@ -57,6 +57,8 @@ export function deckElements(deck: ReportDeckSpec): string[] {
 
 export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): SlidesExportPlan {
   validateReportDeck(deck);
+  // SK03.8: other registered templates (inverse backgrounds, other slots) claim Slides export only as NOT_RUN.
+  if (deck.template !== "minimal-report") throw new Error(`the Slides plan covers minimal-report only, not ${deck.template}`);
   if (tokens.$meta.profile.contractVersion !== deck.profile.contractVersion || tokens.$meta.profile.sha256 !== deck.profile.sha256)
     throw new Error("compiled tokens come from a different profile than the deck pins");
   const mode = tokens.modes[deck.mode];

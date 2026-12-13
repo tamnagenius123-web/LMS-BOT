@@ -22,9 +22,9 @@ const model: ModelPort = { async generate(request: ModelRequest): Promise<ModelR
   return { provider: "openrouter", model: "fake", effort: request.effort, text: JSON.stringify(units.map(u => ({ text: u.text, sources: [u.id] }))),
     receipt: { providerRequestId: "f", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
 } };
-export async function courseDeck(): Promise<ReportDeckSpec> {
+export async function courseDeck(template?: string): Promise<ReportDeckSpec> {
   const summary = await summarizeDocument(parse, { model, runId: "sk03-5", language: "ko" });
   return deckFromSummary(summary, { profile: SK03_PROFILE_PIN, course: "자료구조 · 8주차", title: "그래프 탐색: BFS와 DFS",
     subtitle: "강의 자료를 근거로 정리한 발표 초안", meta: "자료구조 · 합성 발표자 · 2026-12-13",
-    sourceTitles: { "uploads/ds-week8": "8주차 강의 자료" } });
+    sourceTitles: { "uploads/ds-week8": "8주차 강의 자료" }, ...template ? { template } : {} });
 }
