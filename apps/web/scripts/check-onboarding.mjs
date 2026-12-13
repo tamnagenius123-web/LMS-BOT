@@ -331,7 +331,7 @@ const recorderInit = () => {
 };
 
 export async function runOnboarding(env) {
-  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups } = env;
+  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups, corpus: withCorpus = true } = env;
   const origin = `http://127.0.0.1:${port}`;
   const want = g => !groups || groups.includes(g);
   const SIGNED_OUT = { connection: [200, { state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }],
@@ -353,7 +353,7 @@ export async function runOnboarding(env) {
   const core = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
   const corpus = [...core.exampleStrings(), ...core.arriveStrings(), ...core.beatStrings(), ...core.stageStrings()];
   const corpusHits = markerHits(corpus.join("\n"), markers);
-  report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
+  if (withCorpus) report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
   const FIELDS = "completed,example,exit,skipped,step,tour,updatedAt,v";
 
   function report(row, notes, extra = "") {

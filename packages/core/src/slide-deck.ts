@@ -29,7 +29,8 @@ export type ReportSlide =
   | { id: string; type: "section"; index: string; title: string; desc: string } & Pictured
   | { id: string; type: "content"; kicker: string; title: string; bullets: readonly ReportBullet[] } & Pictured
   | { id: string; type: "closing"; title: string; sources: readonly string[] } & Pictured
-  | { id: string; type: "data"; title: string; stats: readonly DataPoint[]; chart: DataChart; takeaway: string };
+  | { id: string; type: "data"; title: string; stats: readonly DataPoint[]; chart: DataChart; takeaway: string }
+  | { id: string; type: "figure"; title: string; bullets: readonly ReportBullet[] } & Pictured;
 const MAX_STATS = 3, MIN_BARS = 2, MAX_BARS = 6;
 export interface ReportDeckSpec {
   profile: ProfilePin;
@@ -130,6 +131,8 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
   const cited = new Set<string>(), images = deck.images ?? [];
   if (new Set(images.map(i => i.key)).size !== images.length) throw new Error("image keys must be unique");
   for (const slide of deck.slides) {
+    // Scoped admission first: a slide type the template does not define is refused before anything it carries is checked.
+    if (slide.type === "figure" && !template.slides.figure) throw new Error(`template ${template.id} does not admit figure slides`);
     // Media admission (SK03.10): a slot is filled only by a source-bound image at or above its size, never by a fallback.
     const slot = (template.slides[slide.type] ?? []).find(isImage), key = "image" in slide ? slide.image : undefined;
     if (key !== undefined && !slot) throw new Error(`${template.id} has no image slot on ${slide.type}`);
@@ -149,7 +152,7 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
       if (!fits) throw new Error(`${where} is ${image.width}×${image.height}, smaller than its ${w}×${h} slot`);
       cited.add(image.source);
     }
-    if (slide.type === "content") {
+    if (slide.type === "content" || slide.type === "figure") {
       if (!slide.bullets.length || slide.bullets.length > MAX_BULLETS) throw new Error(`a content slide holds 1..${MAX_BULLETS} bullets`);
       for (const b of slide.bullets) {
         if (!b.sources.length) throw new Error("every content bullet cites a source");
@@ -209,7 +212,15 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
     }
     if (!isText(def)) return { kind: "rule", name: def.slot, box: def.box, color: def.fill };
     const base = { name: def.slot, box: def.box, type: def.style, color: def.color };
-    if (def.slot === "bullets" && slide.type === "content") return { kind: "bullets", ...base, bullets: slide.bullets, ...def.card ? { card: def.card } : {} };
+    if (def.slot === "caption" && slide.type === "figure") {
+      // The caption is derived from the image's source, never free text: "그림 n · <source title> <locator>".
+      const image = deck.images?.find(i => i.key === slide.image), src = image && source(image.source);
+      if (!src) throw new Error(`${slide.id} has no source-bound figure to caption`);
+      const n = deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "figure").length;
+      return { kind: "text", ...base, text: `그림 ${n} · ${src.title} ${src.locator}` };
+    }
+    if (def.slot === "bullets" && (slide.type === "content" || slide.type === "figure"))
+      return { kind: "bullets", ...base, bullets: slide.bullets, ...def.card ? { card: def.card } : {} };
     if (def.slot === "sources" && slide.type === "closing") return { kind: "sources", ...base, sources: slide.sources.map(source) };
     if (def.slot === "index" && slide.type === "content") {
       const n = String(deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "content").length).padStart(2, "0");
@@ -219,10 +230,10 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
       return { kind: "stats", ...base, label: def.label ?? { style: def.style, color: def.color }, card: def.card ?? { fill: def.on, radius: "radius-none" }, stats: slide.stats };
     if (def.slot === "chart" && slide.type === "data" && def.mark !== undefined)
       return { kind: "chart", ...base, label: def.label ?? { style: def.style, color: def.color }, mark: def.mark, chart: slide.chart };
-    if (def.slot === "footer" && (slide.type === "content" || slide.type === "data")) {
+    if (def.slot === "footer" && (slide.type === "content" || slide.type === "data" || slide.type === "figure")) {
       // Grouped by source so the footer stays one line: "출처 · title: [1] p. 1, [2] p. 2".
       const byTitle = new Map<string, string[]>();
-      const keys = slide.type === "content" ? slide.bullets.flatMap(b => b.sources) : [...slide.stats, ...slide.chart.bars].map(p => p.source);
+      const keys = slide.type !== "data" ? slide.bullets.flatMap(b => b.sources) : [...slide.stats, ...slide.chart.bars].map(p => p.source);
       for (const k of new Set(keys))
         byTitle.set(source(k).title, [...byTitle.get(source(k).title) ?? [], `[${k.slice(1)}] ${source(k).locator}`]);
       return { kind: "text", ...base, text: "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ") };
