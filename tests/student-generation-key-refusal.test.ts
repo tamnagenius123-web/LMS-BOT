@@ -6,7 +6,13 @@ import test from "node:test";
 import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.js";
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
+import gateway from "../workers/gateway/src/index.js";
 import { ModelFault } from "../packages/contracts/src/model.js";
+import { CourseNotes } from "../packages/vault/src/course-notes.js";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { fakeR2Bucket } from "./fake-r2-bucket.js";
+import { authorityFixture } from "./gateway-authority-fixture.js";
 import { sourceDetailFixture } from "./student-source-detail-fixture.js";
 import { asRpc } from "./secret-rpc.js";
 
@@ -42,3 +48,38 @@ test("budget_wait does not name the key: it also stands for every refusal before
   t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault("budget_wait", "daily cap reached"); }));
   assert.equal((await f.request(route, { ...f.intent, requestId: "budget" })).status, 503);
 });
+
+/** The agent-proposals route (note summary, board quiz) over a saved course note, as draft-proposal-failures.test.ts. */
+async function proposalFixture(t: test.TestContext) {
+  const tenant = "app:" + "a".repeat(32), courseKey = "test-course";
+  const origin = "https://gateway.fixture.invalid", cookie = "__Host-lms-session=" + "b".repeat(43);
+  const f = authorityFixture(); t.after(f.close);
+  const bucket = fakeR2Bucket();
+  const notes = await CourseNotes.forCourse(r2ObjectStore(bucket), tenant, tenant, courseKey);
+  const note = await notes.write({ action: "create", requestId: "seed", context: "a".repeat(64), courseId: courseKey,
+    title: "Synthetic title", body: "Synthetic exclusive note text." }, async () => {});
+  assert.ok(note);
+  const env = { ...f.env, VAULT: bucket, AUDIT: new SqliteAudit(f.state.sql),
+    APP_SESSIONS: { async readSession() { return { tenantId: tenant, userId: tenant, studentMemoryVerified: true,
+      enabledCapabilities: ["read-source"], revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } },
+    STUDENT_OVERVIEW: { async readOverview() { return { tenantId: tenant, userId: tenant, status: "ready",
+      updatedAt: null, courses: [{ id: courseKey, name: "fixture", schedule: null, room: null }] }; } } };
+  const secret = f.env.USER_SECRET.get(f.env.USER_SECRET.idFromName(await authorityName("secret", tenant)));
+  t.mock.method(secret, "studentProposalReady", async () => true);
+  const send = (requestId: string, kind: "note-summary" | "board-quiz") => gateway.fetch(new Request(origin + "/api/student/agent/proposals",
+    { method: "POST", headers: { origin, cookie },
+      body: JSON.stringify({ requestId, kind, courseKey, sourceId: "note:" + note.noteId + ":" + note.revisionId }) }), env);
+  return { secret, send };
+}
+
+for (const kind of ["note-summary", "board-quiz"] as const) {
+  test(`an agent proposal (${kind}) refused by the student's own key names the key, not a retry`, async t => {
+    const { secret, send } = await proposalFixture(t);
+    t.mock.method(secret, "generateStudentProposal", asRpc(async () => {
+      throw new ModelFault("reauth_required", "BAZE HTTP 401: key revoked or invalid; reconnect required");
+    }));
+    const response = await send("key-" + kind, kind);
+    assert.equal(response.status, 424);
+    assert.deepEqual(await response.json(), { code: "ai_key_refused", reason: "reauth_required" });
+  });
+}
