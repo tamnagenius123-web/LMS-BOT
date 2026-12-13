@@ -3,8 +3,9 @@
 // quietly", and timedOut() tells the two apart so the surface can name what happened. setTimeout-based on purpose: it is
 // the timer a page (and a test clock) controls.
 
+// Values agreed between DP04.9 and DP04.10 (2026-12-13): policy values, not measurements.
 export const RECORDING_LIMITS = {
-  statusMs: 15_000, attributeMs: 15_000, uploadMs: 60_000, transcribeMs: 120_000,
+  statusMs: 10_000, attributeMs: 15_000, uploadMs: 60_000, transcribeMs: 180_000,
   /** Rechecks of a pending transcription before the surface stops asking and says the result is unknown. */
   rechecks: 3,
 } as const;
