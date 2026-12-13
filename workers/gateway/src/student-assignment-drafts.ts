@@ -36,11 +36,11 @@ const reply = (status: number, body: unknown = status === 503 ? { code: "draft_u
   Response.json(body, { status, headers: { "cache-control": "private, no-store", vary: "Cookie" } });
 class Refused extends Error { constructor(readonly status: number) { super(); } }
 
-/** A model refusal that names the student's own key (rejected or revoked: reauth_required; out of credit: budget_wait).
- *  Another paid call holding the reservation is also budget_wait, but it is not the key's problem. */
-function keyRefusal(error: unknown): "reauth_required" | "budget_wait" | null {
-  if (!(error instanceof ModelFault) || error instanceof PaidCallActive) return null;
-  return error.code === "reauth_required" || error.code === "budget_wait" ? error.code : null;
+/** A model refusal that names the student's own key: rejected, revoked, missing or rotated (reauth_required; BAZE
+ *  answers a revoked or invalid key with 401). budget_wait stays a 503: it also stands for every refusal before
+ *  dispatch (paidReply), so it does not name the key. */
+function keyRefusal(error: unknown): "reauth_required" | null {
+  return error instanceof ModelFault && !(error instanceof PaidCallActive) && error.code === "reauth_required" ? error.code : null;
 }
 
 async function readCommand(request: Request): Promise<unknown> {
@@ -96,7 +96,7 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
       if (!record.success || !record.data.body.trim()) throw new Refused(422);
       return record.data;
     };
-    let body: unknown, keyRefused: "reauth_required" | "budget_wait" | null = null;
+    let body: unknown, keyRefused: "reauth_required" | null = null;
     const actionId = "student.assignment-drafts." + operation, caps = ["read-source"] as const;
     const digest = await hashValue(intent);
     const result = await dispatchAction(auth, { tenantId: owner.tenantId, pluginId: "assignment-drafts", actionId,

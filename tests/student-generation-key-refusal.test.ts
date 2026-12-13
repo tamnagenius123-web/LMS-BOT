@@ -1,6 +1,6 @@
-// DP04.27: a generation the student's own AI key cannot pay for (the provider rejected or revoked the key, or the
-// gateway's own key check refused it) is answered as the key's problem: 424 {code:"ai_key_refused", reason}, never the
-// generic 503 that tells the student to retry. No draft is stored and nothing of the key or the model text is disclosed.
+// DP04.27: a generation refused because of the student's own AI key (the provider path rejected or revoked it, or the
+// gateway's key check found it missing or replaced: ModelFault reauth_required) is answered as the key's problem,
+// 424 {code:"ai_key_refused", reason}, never the generic 503 that tells the student to retry. No draft is stored.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.js";
@@ -23,15 +23,22 @@ async function fixture() {
   return { ...f, secret, intent: { courseId, assignment: { artifactId: f.source.artifactId, revisionId: f.source.revisionId } } };
 }
 
-for (const reason of ["reauth_required", "budget_wait"] as const) {
-  test(`an assignment draft refused by the student's own key (${reason}) names the key, not a retry`, async t => {
-    const f = await fixture(); t.after(f.close);
-    t.mock.method(f.secret, "assignmentDraftReady", async () => true);
-    const remote = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault(reason, "synthetic key refusal"); }));
-    const response = await f.request(route, { ...f.intent, requestId: "key-" + reason });
-    assert.equal(response.status, 424);
-    assert.deepEqual(await response.json(), { code: "ai_key_refused", reason });
-    assert.equal(remote.mock.callCount(), 1);
-    assert.ok(!(await f.vault.listHeads(f.owner.tenantId)).some(ref => ref.artifactId.startsWith("assignment-draft/")));
-  });
-}
+test("an assignment draft refused by the student's own key (revoked or rejected) names the key, not a retry", async t => {
+  const f = await fixture(); t.after(f.close);
+  t.mock.method(f.secret, "assignmentDraftReady", async () => true);
+  const remote = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async () => {
+    throw new ModelFault("reauth_required", "BAZE HTTP 401: key revoked or invalid; reconnect required");
+  }));
+  const response = await f.request(route, { ...f.intent, requestId: "key-revoked" });
+  assert.equal(response.status, 424);
+  assert.deepEqual(await response.json(), { code: "ai_key_refused", reason: "reauth_required" });
+  assert.equal(remote.mock.callCount(), 1);
+  assert.ok(!(await f.vault.listHeads(f.owner.tenantId)).some(ref => ref.artifactId.startsWith("assignment-draft/")));
+});
+
+test("budget_wait does not name the key: it also stands for every refusal before dispatch, so it stays 503", async t => {
+  const f = await fixture(); t.after(f.close);
+  t.mock.method(f.secret, "assignmentDraftReady", async () => true);
+  t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault("budget_wait", "daily cap reached"); }));
+  assert.equal((await f.request(route, { ...f.intent, requestId: "budget" })).status, 503);
+});

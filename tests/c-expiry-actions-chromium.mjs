@@ -137,7 +137,7 @@ const SCENARIOS = {
   },
   /** The student's own AI key is revoked (or refused by the gateway) while the assignment draft is generating. */
   async "draft-key"(browser, width) {
-    for (const reason of ["reauth_required", "budget_wait"]) {
+    for (const reason of ["reauth_required"]) {
       const context = await browser.newContext();
       const posts = [];
       await mountLiveApp(context, { html, origin, answer: (method, path) => {
