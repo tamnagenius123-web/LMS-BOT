@@ -47,7 +47,7 @@ test("code-1 at the stage gate: a verified answer, then 503 for the collect and 
   const reread = p.at(CHECKING);                  // onChanged: the source clears and re-reads
   assert.notEqual(reread.title, "학교 로그인을 확인했어요");
   const down = p.at({ connection: "unavailable", overview: null });
-  assert.equal(down.title, "연결 상태를 확인하지 못했어요");
+  assert.equal(down.title, "서버가 지금 답하지 않아요");
   assert.notEqual(down.steps[0]?.state, "done", "① is not 확인됨 when the server could not be read");
   assert.equal(p.w.posts, 1, "nothing is sent again by itself");
 });
@@ -59,7 +59,7 @@ test("code-2: a gate that opens paints the current connection, never an answer g
   p.at(CHECKING, PENDING);
   p.at(CHECKING, UNVERIFIED);
   const verdict = p.at(SIGNED_OUT);
-  assert.equal(verdict.title, "지금은 학교 로그인을 확인할 수 없어요");
+  assert.equal(verdict.title, "이번 연결은 아직 확인되지 않았어요");
   assert.equal(verdict.form, false);
   // The gate closes ([오늘로 가기]) and opens again: the server still says unconnected, so the form is the way on.
   p.memory.opened();
@@ -70,7 +70,7 @@ test("code-2: a gate that opens paints the current connection, never an answer g
   // A new attempt in this opening is answered here again.
   assert.equal(p.at(CHECKING, PENDING).title, "학교 로그인을 확인하고 있어요");
   p.at(CHECKING, UNVERIFIED);
-  assert.equal(p.at(SIGNED_OUT).title, "지금은 학교 로그인을 확인할 수 없어요");
+  assert.equal(p.at(SIGNED_OUT).title, "이번 연결은 아직 확인되지 않았어요");
 });
 
 test("code-2: a submit still in flight when the gate opens is this opening's, and its answer shows", () => {
@@ -78,7 +78,7 @@ test("code-2: a submit still in flight when the gate opens is this opening's, an
   p.at(CHECKING, PENDING);
   p.memory.opened();
   p.at(CHECKING, UNVERIFIED);
-  assert.equal(p.at(SIGNED_OUT).title, "지금은 학교 로그인을 확인할 수 없어요");
+  assert.equal(p.at(SIGNED_OUT).title, "이번 연결은 아직 확인되지 않았어요");
 });
 
 test("first read: one click, one POST — none while the section is busy, none twice", () => {
