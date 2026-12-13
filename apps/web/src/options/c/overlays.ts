@@ -10,11 +10,11 @@ import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, sc
 import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
 import { fallbackMessage, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
 import { mountSourceDetail } from "../../memory/source-detail.js";
-import { paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
+import { PALETTE_QUERY_MAX, paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
 
 interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; disabled?: boolean; run: (row: HTMLElement, label: string) => void;
   /** DP04.16 search rows: kept through the free-text filter (`keep`) and run without closing the palette (`stay`). */
-  keep?: boolean; stay?: boolean; hit?: boolean }
+  keep?: boolean; stay?: boolean; hit?: boolean; ask?: boolean }
 
 /** Live ⌘K '에이전트에게 묻기': only the agent paths that exist on the normal URL — the board's note quiz
  *  (board-quiz.ts, [data-live-quiz]), the course-note summary proposal (설정 · 강의 노트) and the study-draft page.
@@ -59,7 +59,7 @@ export function initOverlays(app: AppC) {
   }
   function searchRows(q: string): Row[] {
     return paletteSearchView(searchState(q)).rows.map(r => ({ g: "내 공지·과제", ic: r.kind === "ask" ? ic.orb : I.search, lb: r.lb, sub: r.sub,
-      k: r.disabled ? "" : "↵", disabled: r.disabled, keep: true, stay: r.kind !== "pick-notebook", hit: r.kind === "hit",
+      k: r.disabled ? "" : "↵", disabled: r.disabled, keep: true, stay: r.kind !== "pick-notebook", hit: r.kind === "hit", ask: r.kind === "ask",
       run: r.kind === "pick-notebook" ? () => { ctx.go("settings"); life.timeout(() => {
         const s = [...document.querySelectorAll<HTMLElement>("summary")].find(x => x.textContent === "노트북 자료 선택");
         s?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); s?.focus({ preventScroll: true }); }, 360); }
@@ -91,11 +91,19 @@ export function initOverlays(app: AppC) {
   }
   /** MY07.3 ask over the hits on screen: a generated answer shows its citations; a passages-only reply says it is one. */
   async function runAsk(q: string) {
-    const pin = notebook.current(), host = out(), hits = search?.hits ?? [], ctl = searchCtl;
-    if (!pin || !host || !hits.length || !ctl) return;
+    const pin = notebook.current(), host = out(), hits = search?.hits ?? [], ctl = searchCtl, done = search?.state;
+    if (!pin || !host || !hits.length || !ctl || done?.phase !== "done" || done.asking) return;
     const note = document.createElement("p"); note.className = "cmdk-status"; note.setAttribute("role", "status");
     note.textContent = "원문 인용으로 답변을 만들고 있어요…"; host.replaceChildren(note);
+    // U69: the ask row is disabled (답변 만드는 중) until this answer settles, so a question is sent once
+    const asking = (on: boolean) => {
+      if (ctl !== searchCtl || !cmd || search?.state.phase !== "done") return;
+      search = { ...search, state: { ...search.state, asking: on } }; renderRows(false);
+      const k = filtered.findIndex(r => r.ask); if (k >= 0) setSel(k);
+    };
+    asking(true);
     const outcome = await askNotebookQuestion(pin, q, hits.map(h => h.ref), fetch, ctl.signal).catch(() => null);
+    asking(false);
     if (!outcome || ctl !== searchCtl || !cmd) return;
     const openCited = (c: { evidence: { artifactId: string; revisionId: string; anchor: { start: number; end: number } }; quote: string }, chip: HTMLElement) =>
       void detail?.open({ ...pin, source: { artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId } }, chip,
@@ -163,7 +171,7 @@ export function initOverlays(app: AppC) {
     opener = o.from ?? (active instanceof HTMLElement && active !== document.body ? active : null);
     const scrim = must("#c-cmdk"); scrim.hidden = false; scrim.inert = false;
     scrim.innerHTML = `<div class="cmdk" role="dialog" aria-modal="true" aria-label="찾기 · 실행 · 묻기">
-      <div class="cmdk-in">${I.search}<input id="c-cmdk-q" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="찾기 · 실행 · 묻기" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
+      <div class="cmdk-in">${I.search}<input id="c-cmdk-q" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="찾기 · 실행 · 묻기" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" maxlength="${PALETTE_QUERY_MAX}" value="${esc((o.q ?? "").slice(0, PALETTE_QUERY_MAX))}"><kbd>esc</kbd></div>
       <p class="cmdk-status" id="c-cmdk-status" role="status"></p>
       <div class="cmdk-list" id="c-cmdk-list" role="listbox" aria-label="결과"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
       <div class="cmdk-out" id="c-cmdk-out" aria-live="polite"></div><div class="cmdk-detail" id="c-cmdk-detail"></div>
