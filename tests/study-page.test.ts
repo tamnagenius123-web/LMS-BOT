@@ -261,6 +261,23 @@ test("red: exceeding a marker cap fails the draft (F5-R4)", async () => {
   assert.ok(result.value.detail.integrity.violations.some(v => v.includes("evidence markers exceed the per-unit cap of 3")));
 });
 
+test("red: highlighter coverage above 15% of the body text fails the draft (F5-R4)", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const out = defaultResponse(task, inp, refs) as { markers?: unknown[] };
+    // QUOTE is a whole body block: marked, it alone is more than 15% of the page's body text
+    if (task === "study-unit" && inp.unitId === "unit-1")
+      out.markers = [{ kind: "evidence", text: QUOTE, evidence: ev(refs.raw) }];
+    return out;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
+  expectOk(result); expectStatus(result.value, "failed");
+  assert.ok(result.value.detail.integrity.violations.some(v => /highlighter coverage \d+% exceeds 15% of the body text \(F5-R4\)/.test(v)),
+    result.value.detail.integrity.violations.join(" | "));
+});
+
 test("a missing pack member leaves a failed draft naming it, with zero model calls", async () => {
   const scripted = scriptedModel(() => { throw new Error("must not be called"); });
   const h = setup(scripted.model);
