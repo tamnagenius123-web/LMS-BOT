@@ -21,10 +21,12 @@ export function courseDateDays(dates: CourseDates | undefined, clock: string): S
 }
 class CourseReadError extends Error { constructor(readonly status: number) { super("Course source unavailable"); } }
 
+/** DP04.46: no course-notice read waits longer than this; a stalled one fails the scan, which then reads as unavailable. */
+export const COURSE_READ_TIMEOUT_MS = 10_000;
 async function read(command: object, signal: AbortSignal, send: typeof fetch): Promise<unknown> {
   signal.throwIfAborted();
   const response = await send("/api/student/course-notices", { method: "POST", credentials: "same-origin", cache: "no-store",
-    headers: { "content-type": "application/json" }, signal, body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }) });
+    headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(COURSE_READ_TIMEOUT_MS)]), body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }) });
   if (!response.ok) throw new CourseReadError(response.status);
   return response.json();
 }
