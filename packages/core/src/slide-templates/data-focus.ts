@@ -40,7 +40,8 @@ export const dataFocus: SlideTemplate = {
     ],
   },
   exportClaims: [
-    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; the current plan refuses data-focus, and a chart must read back as the same values, labels, order and unit" },
+    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback; the current plan refuses data-focus, and a chart must read back as the same values, labels, order and unit",
+      synthetic: { result: "PASSED", ref: "tests/slides-export-templates.test.ts" } },
     { target: "pptx", status: "NOT_RUN", condition: "SK03.2 export-only adapter; a native chart is expected to keep data, kind and palette, with axis fonts and gridlines differing by target" },
   ],
   deviations: [
