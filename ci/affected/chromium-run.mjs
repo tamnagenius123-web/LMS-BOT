@@ -44,7 +44,12 @@ await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () 
 }));
 // A script that failed under the parallel load runs once more, alone. Failing twice fails the step; passing the second
 // time is reported as FLAKY with the first failure's output, so a flake stays visible instead of turning ci red at random.
-const tail = r => r.output.trimEnd().split('\n').slice(-60).join('\n');
+// the last 60 lines, after every line a script marked as a failed check (some scripts report many checks, then a total)
+const tail = r => {
+  const lines = r.output.trimEnd().split('\n'), last = lines.slice(-60);
+  const marked = lines.slice(0, -60).filter(line => /^\s*(FAIL|not ok)\b/.test(line));
+  return [...marked, ...(marked.length ? ['...'] : []), ...last].join('\n');
+};
 const failed = [], flaky = [];
 for (const first of results.filter(r => !r.ok)) {
   const again = await run(first.file);
