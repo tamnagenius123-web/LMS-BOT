@@ -1,4 +1,5 @@
 import { bindBoardQuiz } from "../../board-quiz.js";
+import { bindQuizDiagnosis } from "../../quiz-diagnosis.js";
 // Option C 「크롬」 — 보드, ported from trial C js/board.js onto core's board doc and agent proposals: a hand-built
 // pan/zoom canvas (no tldraw, owner decision 4) with cards that keep their 원문 line, stickies, text, arrows and
 // frames; the 수집함 tray whose cards drag in 1:1 with velocity tilt and snap magnetically to free frame slots (M2);
@@ -53,7 +54,7 @@ export function initBoard(app: AppC): ViewMod {
   // ---------- markup ----------
   function shell() {
     const live = app.live();
-    if (live) life.add(bindBoardQuiz(must("#v-board"), ctx));
+    if (live) { life.add(bindBoardQuiz(must("#v-board"), ctx)); life.add(bindQuizDiagnosis(must("#v-board"))); }
     must("#v-board").innerHTML = `
     <div class="wb" id="c-wb">
       <div class="wb-vp" id="c-wb-vp" tabindex="0" aria-label="보드 캔버스. 끌어서 이동, 스페이스+끌기로 화면 이동, ⌘± 확대">
@@ -67,7 +68,7 @@ export function initBoard(app: AppC): ViewMod {
         <div class="wb-name"><span class="ic"></span><span class="t-section" id="c-wb-title"></span><span class="t-cap" id="c-wb-sub"></span></div>
         <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">${live ? "나" : "하"}</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
         <div class="r">
-          ${live ? '<button class="btn btn-acc" id="c-wb-tidy" type="button" aria-describedby="c-wb-agent-why"><span class="orb orb-ic"></span><span>노트로 퀴즈<span class="long"> 만들기</span></span></button><span class="sr" id="c-wb-agent-why"></span><button class="btn btn-sm" id="c-wb-retry" type="button" hidden>다시 확인</button>'
+          ${live ? '<button class="btn btn-acc" id="c-wb-tidy" type="button" aria-describedby="c-wb-agent-why"><span class="orb orb-ic"></span><span>노트로 퀴즈<span class="long"> 만들기</span></span></button><span class="sr" id="c-wb-agent-why"></span><button class="btn btn-sm" type="button" data-quiz-diagnosis>내 퀴즈 진단</button><button class="btn btn-sm" id="c-wb-retry" type="button" hidden>다시 확인</button>'
             : '<button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>'}
           <div class="zoom"><button class="zout" type="button" aria-label="축소" data-z="-1">−</button><button class="num" id="c-wb-zoom" type="button" title="1 = 화면에 맞추기">100%</button><button class="zin" type="button" aria-label="확대" data-z="1">+</button></div>
           <button class="btn btn-ghost" type="button" id="c-wb-export">내보내기</button>

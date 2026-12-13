@@ -490,6 +490,6 @@ export default {
       }, action, audit, now);
       return json(result, result.ok ? 200 : 403);
     }
-    return json({ worker: "gateway", status: "not_found" }, 404);
+    return url.pathname.startsWith("/api/") ? Response.json({ worker: "gateway", status: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }) : json({ worker: "gateway", status: "not_found" }, 404);
   },
 };
