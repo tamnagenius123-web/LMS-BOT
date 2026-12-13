@@ -31,6 +31,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleAttendanceAutomation } from "./student-attendance-automation.js";
 import { handleStudentAiKey } from "./student-ai-key.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRunHistory } from "./student-run-history.js";
@@ -307,6 +308,8 @@ export default {
         USER_RUNTIME: env.USER_RUNTIME, USER_SECRET: env.USER_SECRET });
     if (request.method === "POST" && url.pathname === "/api/student/course-notes")
       return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "POST" && url.pathname === "/api/student/attendance-automation") // U34.1: opt-ins only, no dispatch
+      return handleAttendanceAutomation(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
       const ports = resolveBrowserEnv(env);
       return handleResearchSources(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
