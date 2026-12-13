@@ -8,17 +8,15 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** branch head `e44525f2` (main `ef179eb4` merged in), `apps/web/dist/index.html` sha256 `22e38e6a0066…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **205/235 ok, 0 failed, 30 pending.**
+**Measured at:** branch head `8bfc1aa9` (main `7e9b808d` merged in), `apps/web/dist/index.html` sha256 `1897175556da…` rebuilt just before the run, all modes (flow at 1440/390/360, reduced motion, keyboard, offline, expiry): **213/235 ok, 0 failed, 22 pending.**
 
 Pending by lane:
 - application identity (owner decision): 10;
 - live Google receipt (owner step after redeploy): 4;
-- F4 textbook mapping (U46–U48): 4;
-- SK05.3 quiz attempt: 4 (unit merged; turned into a must in the follow-up PR);
-- DP04.34 calendar decision: 4 (unit merged; turned into a must in the follow-up PR);
+- F4 textbook mapping (U48.1): 4;
 - DP04.39 re-auth gaps: 4.
 
-The run before this one, at `f7526980`, gave the same 205/235 / 0 / 30.
+Since slice 1 (205/235 / 0 / 30), the SK05.3 quiz and DP04.34 decision targets became passing musts at all 4 flow runs. Later commits changed only doc text and a target label (U46–U48 → U48.1).
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
@@ -34,10 +32,10 @@ The run before this one, at `f7526980`, gave the same 205/235 / 0 / 30.
 | 10 | Study draft: TF02 rating (아쉬워요 + reasons + purpose) | `/api/student/feedback` (rate) | works (new) | — |
 | 11 | Study draft: hold-to-confirm | `/api/student/study-drafts` (confirm) | works | — |
 | 12 | Course notes: create and read back | `/api/student/course-notes` | works (new) | — |
-| 13 | 과목: stored lectures | `/api/student/lectures` | works | No student route supplies textbook material bytes (see step 16, gap a) |
+| 13 | 과목: stored lectures | `/api/student/lectures` | works | Materials come from *collected* course materials by design (U46: U30 attachments through SK08.2 blocks), and in production they wait on the live school login (BA07.2/BA08). The F4 mapping gap is **U48.1** (step 16) |
 | 14 | Recording: WAV upload with consent, transcription after cost consent (with the #972 final stitch), U40 attribution to the timetable meeting | `/api/student/recordings`, `/transcribe`, attribution | works (new) | Speech provider HTTP is the only fake; the student's own key, route, grant and meter are real |
 | 15 | Recording: live microphone (Chromium fake device), one segment uploaded and transcribed, microphone released | `/api/student/recordings*` | works (new) | — |
-| 16 | Recording → textbook pages (F4) | `GET /api/student/recordings/alignment` | target | **U46–U48 lane.** #832's units are merged; two gaps remain. (a) No student route supplies textbook material: mapping runs come from `workers/study/src/offline-mapping.ts` over vault material anchors, and no gateway route feeds them. (b) The live 복습 노트 has no 매핑 검토 entry: `notes.ts` renders it only on the preview study model. |
+| 16 | Recording → textbook pages (F4) | `GET /api/student/recordings/alignment` | target | **U48.1.** (a) Nothing invokes the study worker's `offlineMappingAction` when an attributed recording's transcript lands. (b) The live 복습 노트 (`apps/web/src/live/study-view.ts`) has no 교재 위치 · 오프라인 매핑 block, so 매핑 검토 is unreachable. |
 | 17 | 설정: today's usage, never an invented figure | `/api/student/usage` | works (tightened) | — |
 | 18 | 설정 → AI 모델 연결 (#951): type the BAZE key, checked by a credits read only, key never left in the page, then disconnect | `/api/student/ai-key`, `/ai-key/disconnect` | works (new) | BAZE HTTP is the only fake (on the student's secret DO); #1035 is fixed by #951 |
 | 19 | 설정 → Google Workspace (#1007, #1053, #1066): status read, OAuth connect round trip (consent → callback → one token exchange), disconnect revokes | `/api/student/workspace-proof`, `/workspace/connect`, `/workspace/oauth/callback`, `/workspace/disconnect` | works (new), target for a live receipt | Google token/revoke HTTP and the consent page are fakes; the gateway routes and secret DO are real. #1036 is fixed by #1007. A live Google receipt is an owner step after redeploy |
@@ -46,8 +44,8 @@ The run before this one, at `f7526980`, gave the same 205/235 / 0 / 30.
 | 22 | The same session in another browser context: the same overview; a racing save of the same course note (DP04.33) | `/api/student/overview`, `/api/student/course-notes` (save) | works (new): the second save is refused (409), shows the conflict line, keeps its own text, and the first save's text is stored | **target** for a sign-in on another device reaching the same account: owner decision on application identity (below) |
 | 23 | The session ends mid-save: an assignment draft saved as a note, and a typed course note (DP04.27); its own `expiry` run | `/api/student/assignment-drafts/confirm`, `/api/student/course-notes` | works (new): 401, the expired notice in place, the draft and the typed text kept | **targets:** (a) **DP04.39**: 다시 로그인 leads to a sign-in the student can complete. In 원문 보기 the gate opens behind the modal `#lms-source-dialog`; uncovered, it shows the stale 완료 state with no 비밀번호 field because `/api/student/connection` is not re-read after the 401. 강의 노트 shows the same stale gate. (b) **DP04.39**: the first sign-in after an ended session answers 401 `sign_in_required` to the old cookie (exact repro in the target text). (c) application identity: signing in again reaches the same account |
 | 24 | 로그아웃 (DP04.32), then sign in again | `/api/student/sign-out`, `/api/student/connect` | works (new): the session ends, the cookie and every stored value of the student are gone, and the browser signs in again | **target:** the student's data returns. Today a sign-in without a live session mints a new app account (`student-connection.ts`: the school login is not app identity) |
-| 25 | Board quiz attempt and reveal (SK05.3) | — | target | SK05.3 not merged; turns into a must when it merges |
-| 26 | Calendar date decision (DP04.34) | — | target | DP04.34 not merged; turns into a must when it merges |
+| 25 | Board quiz from my own course note: attempt, then reveal (SK05.3) | `/api/student/agent/proposals` (board-quiz), `/api/student/quiz-attempts` | works (new, must) | The student's own model on the secret DO writes the summary, then the quiz (`summary-notes` → `exam-prep`); it is the only fake. The answer is not on the page before the attempt. The attempt route scores it and reveals 정답 with its 근거 |
+| 26 | Calendar decision on a 제안 row (DP04.34) | `/api/student/calendar` (dismiss, undo) | works (new, must) | 빼기 is stored and survives a reload; 되돌리기 returns the row to 제안. The journey's notice yields only an undated 제안 row, so 확정 on a dated proposal is covered by `tests/c-calendar-confirm-chromium.mjs` |
 
 **Application identity (owner decision; DESIGN.md §6.1, #964; reported 2026-12-13):** `POST /api/student/connect` without a live app session creates a new `app:` account, by design, because a typed school login is not application identity. As a result:
 - After 로그아웃 or any ended session, a new sign-in starts an empty account; the old one is unreachable, not deleted.
