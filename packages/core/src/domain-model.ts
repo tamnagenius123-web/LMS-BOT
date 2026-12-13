@@ -5,5 +5,6 @@ export function boundDomainModel(binding: DomainModelBinding | undefined, envelo
   action: DomainModelAction): ModelPort | undefined {
   const owner = paidOwner(envelope);
   if (!binding || !owner || envelope?.actionId !== action) return undefined;
-  return { async generate(request) { return unwrapDomainReply(await binding.generate(owner, action, request)); } };
+  const runKey = typeof envelope?.requestId === "string" ? envelope.requestId : undefined;
+  return { async generate(request) { return unwrapDomainReply(await binding.generate(owner, action, request, runKey)); } };
 }

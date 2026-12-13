@@ -18,6 +18,7 @@
 //   option's own pill already shows the one on screen; the status is a text chip.
 import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
+import { afterOverlayPops, overlayClosed, overlayOpened } from "../back.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
 import type { ConnectionSubmission, LiveConnection, LivePhase, LiveSource, ViewId } from "../types.js";
@@ -247,7 +248,8 @@ export interface GateSheetDeps {
 }
 export interface GateSheet {
   open(returnFocus?: HTMLElement | null): void;
-  close(): void;
+  /** `then` (a navigation) runs once the sheet's history entry has been popped. */
+  close(then?: () => void): void;
   readonly opened: boolean;
 }
 
@@ -274,6 +276,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // DP04.39: where the sheet's host lives while it is mounted inside a modal <dialog> (put back on close).
   let home: { parent: Node; next: Node | null } | null = null;
+  // DP04.17: the sheet's history entry while an option takes part (core/back.ts); Back closes the sheet
+  let entry = 0, byBack = false;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
 
@@ -371,7 +375,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (c === "first-read") { memory.firstRead(); schedule(); }
     else if (c === "open-form") handle?.openForm();
     else if (c === "close") close();
-    else { close(); d.go("today"); }
+    else close(() => d.go("today"));
   }
 
   function trap(e: KeyboardEvent): void {
@@ -462,9 +466,10 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     animate(panel, narrow ? [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }]
       : [{ opacity: 0, transform: "translateY(-12px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE.sheet, fill: "backwards" });
     animate(el.firstElementChild, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "backwards" });
+    afterOverlayPops(() => { if (opened && !entry) entry = overlayOpened(() => { byBack = true; close(); }); });
   }
-  function close(): void {
-    if (!opened) return;
+  function close(then?: () => void): void {
+    if (!opened) { then?.(); return; }
     opened = false; shown = null;
     // Every way out (나중에 연결, Esc, 닫기, the scrim, a route change) does what the form's 취소 does before the section
     // goes back: a password typed here never waits in the page for the next opening (security-1).
@@ -481,6 +486,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     back?.focus({ preventScroll: true });
     // The opener can be gone (an option repainted it) or hidden (a closed panel): the needs band's button stands in.
     if (!back || doc.activeElement !== back) doc.querySelector<HTMLElement>('#app [data-lms-region="needs"] button:not([disabled])')?.focus({ preventScroll: true });
+    const was = entry; entry = 0;
+    if (byBack) { byBack = false; then?.(); }
+    else if (was) overlayClosed(was, then); else then?.();
   }
 
   return { open, close, get opened() { return opened; } };

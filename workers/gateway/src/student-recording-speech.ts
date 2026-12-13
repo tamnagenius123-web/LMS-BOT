@@ -17,8 +17,9 @@ import { isAppTenant } from "./durable/authority-scope.js";
 import { studentCollectionAuthority, type StudentCollectionAuthorityEnv } from "./student-collection-authority.js";
 import { stitchRollingFragments } from "../../media/src/stitch.js";
 import { MAX_RECORDING_SECONDS, recordingChunk, recordingOwnedBy } from "./student-recording-wav.js";
+import { commitRecordingTranscript, mapAttributedRecording, type StudyBinding } from "./recording-offline-mapping.js";
 
-export interface RecordingSpeechEnv extends StudentCollectionAuthorityEnv { VAULT?: R2BucketLike; AUDIT?: AuditPort }
+export interface RecordingSpeechEnv extends StudentCollectionAuthorityEnv { VAULT?: R2BucketLike; AUDIT?: AuditPort; STUDY?: StudyBinding }
 const action = "media-transcribe.transcribe";
 const input = z.strictObject({ recording: z.strictObject({ tenantId: z.string().max(256), artifactId: z.string().max(512),
   revisionId: z.string().regex(/^[a-f0-9]{64}$/) }), totalSeconds: z.number().positive().max(MAX_RECORDING_SECONDS) });
@@ -131,6 +132,11 @@ export async function handleStudentRecordingSpeech(request: Request, env: Record
       return { index: fragment.index, transcript: fragment.transcript, text: result.text, words: result.words,
         accountedUSD: result.accountedUSD };
     }));
+    // U48.1: commit the stitch exactly as returned, then map it if the student already attributed the recording.
+    const now = () => new Date().toISOString();
+    await commitRecordingTranscript(vault, recording, transcript, now);
+    await authorize();
+    await mapAttributedRecording({ vault, study: env.STUDY, owner: { tenantId, userId }, recording, now }).catch(() => null);
     return reply(200, { ...output, transcript });
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }

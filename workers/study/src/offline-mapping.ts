@@ -1,7 +1,8 @@
 import { refKey, sameTenantRef, type ArtifactRef, type EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import {
-  MAPPING_ALGORITHM, mapTranscriptToAnchors, type AttributedRecording, type MappingRunData,
+  MAPPING_ALGORITHM, mapTranscriptToAnchors, type AttributedRecording, type MappingAttemptData, type MappingAttemptStatus,
+  type MappingRunData, type MappingTranscript,
 } from "../../../packages/contracts/src/offline-mapping.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
@@ -44,13 +45,76 @@ function isInput(input: unknown): input is OfflineMapInput {
     && Array.isArray(i.materials) && i.materials.length > 0 && i.materials.every(m => sameTenantRef(m, i.tenantId));
 }
 
+// offline-mapping.map-recording (U48.1): the trigger-facing entry. It reads the
+// course's current collected material anchors itself and records one attempt
+// for the recording either way: mapped (delegating to map above), no-material
+// when the course has no anchored material, or failed with the refusal.
+export interface MapRecordingInput { tenantId: string; userId: string; runId: string; transcript: ArtifactRef; recording: AttributedRecording }
+export type MapRecordingOutput =
+  | { status: MappingAttemptStatus; attempt: ArtifactRef; publication: "committed" | "already-committed"; mapping: ArtifactRef | null }
+  | { status: "refused"; reason: string };
+
+export const mappingAttemptArtifactId = async (recording: ArtifactRef): Promise<string> =>
+  "offline-mapping-attempt:" + await hashValue(["offline-mapping-attempt", refKey(recording)]);
+
+function isRecordingInput(input: unknown): input is MapRecordingInput {
+  if (typeof input !== "object" || input === null) return false;
+  const i = input as Record<string, unknown>, r = i.recording as Record<string, unknown> | undefined;
+  return text(i.tenantId) && text(i.userId) && text(i.runId) && sameTenantRef(i.transcript, i.tenantId)
+    && typeof r === "object" && r !== null && sameTenantRef(r.recording, i.tenantId) && text(r.courseKey) && text(r.meetingId);
+}
+
 export class OfflineMappingStore {
   constructor(private readonly deps: { objects: ObjectStorePort; vault: VaultStore; now: () => string; release: string }) {}
+
+  // The course's current collected materials that have anchors: each anchored
+  // revision whose material envelope names this course and is that material's head.
+  async currentMaterials(tenantId: string, courseKey: string): Promise<ArtifactRef[]> {
+    const current: ArtifactRef[] = [];
+    for (const ref of await new MaterialAnchorStore(this.deps.objects, tenantId).materials()) {
+      if (ref.tenantId !== tenantId) continue;
+      const material = await this.deps.vault.readRevision(ref);
+      if (material?.courseKey !== courseKey || material.tenantId !== tenantId) continue;
+      if (await this.deps.vault.headRevision(tenantId, ref.artifactId) === ref.revisionId) current.push(ref);
+    }
+    return current;
+  }
+
+  async mapRecording(input: MapRecordingInput): Promise<MapRecordingOutput> {
+    const transcript = await this.deps.vault.readRevision(input.transcript);
+    if (!transcript || transcript.tenantId !== input.tenantId || !["Transcript", "RecordingTranscript"].includes(transcript.kind))
+      return { status: "refused", reason: "transcript revision not found" };
+    if (!transcript.inputRefs.some(ref => refKey(ref) === refKey(input.recording.recording)))
+      return { status: "refused", reason: "transcript does not cite this recording" };
+    // A student upload's stitch carries no course of its own: it is read under the attribution that cites it.
+    const data: MappingTranscript = transcript.kind === "Transcript" ? transcript.data as TranscriptData
+      : { courseKey: input.recording.courseKey, segments: (transcript.data as { segments: MappingTranscript["segments"] }).segments };
+    const materials = await this.currentMaterials(input.tenantId, input.recording.courseKey);
+    let attempt: Omit<MappingAttemptData, "recording" | "transcript" | "materials">;
+    if (materials.length === 0) attempt = { status: "no-material", mapping: null, reason: null };
+    else {
+      const out = await this.mapResolved({ ...input, materials }, data);
+      attempt = out.status === "mapped" ? { status: "mapped", mapping: out.mapping, reason: null }
+        : { status: "failed", mapping: null, reason: out.reason };
+    }
+    const record: MappingAttemptData = { recording: input.recording, transcript: input.transcript, materials, ...attempt };
+    const published = await publishRevision(this.deps.vault, {
+      schemaVersion: "1", tenantId: input.tenantId, artifactId: await mappingAttemptArtifactId(input.recording.recording),
+      kind: "MappingAttempt", courseKey: input.recording.courseKey,
+      provenance: { state: "derived", method: MAPPING_ALGORITHM }, state: "complete",
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+      inputRefs: [input.transcript, ...materials, ...(record.mapping ? [record.mapping] : [])], evidenceRefs: [], data: record,
+    }, this.deps.now);
+    return { status: record.status, attempt: published.ref, publication: published.status, mapping: record.mapping };
+  }
 
   async map(input: OfflineMapInput): Promise<OfflineMapOutput> {
     const transcript = await this.deps.vault.readRevision(input.transcript);
     if (!transcript || transcript.kind !== "Transcript") return { status: "refused", reason: "transcript revision not found" };
-    const data = transcript.data as TranscriptData;
+    return this.mapResolved(input, transcript.data as TranscriptData);
+  }
+
+  private async mapResolved(input: OfflineMapInput, data: MappingTranscript): Promise<OfflineMapOutput> {
     const store = new MaterialAnchorStore(this.deps.objects, input.tenantId);
     const anchors = [];
     for (const material of input.materials) {
@@ -83,4 +147,10 @@ export function offlineMappingAction(store: OfflineMappingStore): ActionRegistra
   return { id: "offline-mapping.map", manifest, capabilities: manifest.capabilities,
     validateInput: isInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.map(input) };
+}
+
+export function mapRecordingAction(store: OfflineMappingStore): ActionRegistration<MapRecordingInput, MapRecordingOutput> {
+  return { id: "offline-mapping.map-recording", manifest, capabilities: manifest.capabilities,
+    validateInput: isRecordingInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    execute: input => store.mapRecording(input) };
 }

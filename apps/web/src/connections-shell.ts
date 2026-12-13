@@ -1,4 +1,5 @@
 import css from "./connections-shell.css";
+import { dialogHistory } from "./core/back.js";
 import { applyLocalSwitch, connectionsView, demoConnectionReadback, renderConnections, type UiRouteId } from "./connections.js";
 
 /** Keep the existing synthetic Connections renderer outside the remounted option host. */
@@ -29,10 +30,12 @@ export function mountConnections(doc: Document): void {
     paint();
   };
 
+  const entry = dialogHistory(dialog);
   open.addEventListener("click", () => {
     status.textContent = "";
     paint();
     dialog.showModal();
+    entry.opened();
   });
   dialog.addEventListener("close", () => open.focus());
   open.hidden = false;

@@ -6,7 +6,10 @@ import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/act
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { r2ObjectStore, type R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
-import { mappingRunSchema } from "../../../packages/contracts/src/offline-mapping-wire.js";
+import { mappingRunSchema, type RecordingMappingSummary } from "../../../packages/contracts/src/offline-mapping-wire.js";
+import type { MappingAttemptData } from "../../../packages/contracts/src/offline-mapping.js";
+import { mappingAttemptArtifactId } from "../../study/src/offline-mapping.js";
+import { recordingTranscriptId } from "./recording-offline-mapping.js";
 import { attributedArtifactId } from "../../media/src/offline-upload.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
@@ -15,7 +18,7 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 // recordings (all of them, or one when ?recording=<sha256> is given), each
 // with the U40 attribution its recording was uploaded under. Read only:
 // nothing here edits the transcript, the material or the mapping.
-const PAGE = 20;
+const PAGE = 20, MAX_SUMMARY_PAGES = 25, MAX_SUMMARIES = 50;
 const reply = (status: number, payload: unknown = {}) => Response.json(payload, { status, headers: {
   "cache-control": "private, no-store", vary: "Cookie", "x-content-type-options": "nosniff",
 } });
@@ -84,7 +87,36 @@ export async function handleStudentRecordingAlignment(
         || (recordingHash !== null && hash !== recordingHash)) continue;
       runs.push({ mapping: ref, observedAt: head.observedAt, run, attribution: await attributionOf(hash) });
     }
+    // U48.1: on the first page, one summary per attributed upload for the live study block (bounded).
+    const recordings: RecordingMappingSummary[] = [];
+    if (cursor === null) {
+      const attributed: ArtifactRef[] = [];
+      let next: string | undefined, pages = 0;
+      do {
+        const listed = await vault.listHeadRefsPage(auth.tenantId, `offline-recording/${owner}/`, next, PAGE);
+        attributed.push(...listed.refs); next = listed.cursor ?? undefined;
+      } while (next && ++pages < MAX_SUMMARY_PAGES && attributed.length < MAX_SUMMARIES);
+      for (const ref of attributed.slice(0, MAX_SUMMARIES)) {
+        const hash = ref.artifactId.slice(`offline-recording/${owner}/`.length);
+        if (!/^[a-f0-9]{64}$/.test(hash) || (recordingHash !== null && hash !== recordingHash)) continue;
+        const head = await vault.readRevision(ref);
+        if (head?.kind !== "AttributedRecording") continue;
+        const { occurrence } = head.data as AttributedRecordingData, base = { recording: hash, courseKey: occurrence.courseKey, date: occurrence.date };
+        const recording = { tenantId: auth.tenantId, artifactId: `recordings/${owner}/${hash}`, revisionId: hash };
+        const attempt = (await vault.readHead(auth.tenantId, await mappingAttemptArtifactId(recording)))?.data as MappingAttemptData | undefined;
+        if (!attempt) {
+          const transcribed = await vault.headRevision(auth.tenantId, recordingTranscriptId(recording)) !== null;
+          recordings.push({ ...base, state: transcribed ? "pending" : "awaiting-transcript" }); continue;
+        }
+        if (attempt.status !== "mapped" || !attempt.mapping) { recordings.push({ ...base, state: attempt.status === "no-material" ? "no-material" : "failed" }); continue; }
+        const run = mappingRunSchema.safeParse((await vault.readRevision(attempt.mapping))?.data);
+        if (!run.success) { recordings.push({ ...base, state: "pending" }); continue; }
+        const results = run.data.results;
+        recordings.push({ ...base, state: "mapped", page: results.find(r => r.state === "mapped")?.primary?.page ?? null,
+          unresolved: results.filter(r => r.state !== "mapped").length });
+      }
+    }
     await authorize();
-    return reply(200, { runs, cursor: page.cursor });
+    return reply(200, { runs, cursor: page.cursor, recordings });
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }

@@ -85,8 +85,13 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
     }));
     // The action audit reserves the stable key before any model use, including across concurrent deliveries.
     const durationMs = Math.max(0, Date.now() - started);
-    const failure = (attemptId: string, failureCause: TaskRunInput["failureCause"]) =>
-      record(context, { attemptId, outcome: "failure", failureCause, route: null, model: null, settledUSD: 0, durationMs });
+    // TF01.3: an attempt that may have dispatched claims the receipts of every model request this action request made
+    // that were opened today (the secret DO links them by run, the model request ids stay as they are); a wait or
+    // refusal claims none.
+    const paid = { logicalRun: runId, paidRequests: [requestId + "/*@" + day] };
+    const failure = (attemptId: string, failureCause: TaskRunInput["failureCause"], dispatched = true) =>
+      record(context, { attemptId, outcome: "failure", failureCause, route: null, model: null,
+        settledUSD: failureCause === "unknown_outcome" ? null : 0, durationMs, ...dispatched ? paid : { logicalRun: runId } });
     if (!response.ok) { await failure(`${runId}#unknown/${day}`, "unknown_outcome"); complete = false; continue; }
     const result = await response.json() as { ok?: boolean; value?: { status?: string; draft?: { tenantId?: string; artifactId?: string };
       cost?: { route?: unknown; model?: unknown; accountedUSD?: unknown } } };
@@ -96,9 +101,9 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
       const settledUSD = typeof cost?.accountedUSD === "number" && Number.isFinite(cost.accountedUSD) && cost.accountedUSD >= 0 ? cost.accountedUSD : null;
       await record(context, { attemptId: runId, outcome: status === "draft" ? "success" : "failure",
         failureCause: status === "draft" ? null : "parse_error", route: typeof cost?.route === "string" ? cost.route : null,
-        model: typeof cost?.model === "string" ? cost.model : null, settledUSD, durationMs });
-    } else if (status === "waiting_budget") await failure(`${runId}#wait/${day}`, "policy_refusal");
-    else if (status === "refused") await failure(runId, "policy_refusal");
+        model: typeof cost?.model === "string" ? cost.model : null, settledUSD, durationMs, ...paid });
+    } else if (status === "waiting_budget") await failure(`${runId}#wait/${day}`, "policy_refusal", false);
+    else if (status === "refused") await failure(runId, "policy_refusal", false);
     else await failure(`${runId}#unknown/${day}`, "unknown_outcome");
     if (result.ok && result.value?.status === "waiting_budget") {
       await objects.putIfMatch(budgetKey, new TextEncoder().encode(day), wait?.etag ?? null);

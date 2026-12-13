@@ -45,7 +45,9 @@ export function runHistoryHTML(h: RunHistory): string {
       : a.heldUSD > 0 ? `비용 모름 · 예약 ${currency(a.heldUSD)}` : "비용 모름";
     const attempts = run.attempts.map(a => `<li>${esc(a.day)} · ${a.outcome === "success" ? "완료" : "실패"}${a.reason ? " · " + esc(a.reason) : ""} · ${
       cost(a)}</li>`).join("");
-    return `<li class="rh-run"><div class="rh-head"><span class="grow">${esc(TASKS[run.taskType] ?? run.taskType)}</span>${tag}${
+    // TF01.3: a run a collection round started on its own says so; the student's own requests carry no label.
+    const trigger = run.trigger === "collection" ? ' <span class="t-cap muted">수집 후 자동</span>' : "";
+    return `<li class="rh-run"><div class="rh-head"><span class="grow">${esc(TASKS[run.taskType] ?? run.taskType)}${trigger}</span>${tag}${
       run.attempts.length > 1 ? `<span class="t-cap muted">시도 ${run.attempts.length}회</span>` : ""}</div><ol class="rh-att">${attempts}</ol></li>`;
   }).join("");
   return pane("ready", `<span class="t-cap muted">최근 7일 · 한국 시간</span>`, total(h.today)
