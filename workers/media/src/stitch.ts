@@ -81,6 +81,106 @@ function indexWords(words: ChunkTranscriptData["words"], text: string, textOffse
   return { words: out, clamped, rejected };
 }
 
+// Rolling recording stitch (BE05 follow-up to issue #972). A phone
+// recording is transcribed in rolling windows (VX04: 30-second windows
+// with a 2-second overlap), so unlike F3-R5's hard cuts the same speech
+// can appear at the end of one window and the start of the next. The
+// assembly is otherwise U39's: each window's verbatim text, in window
+// order, joined by a blank line (F3-R6), with words placed at recording
+// offsets through indexWords. The overlap is split at its midpoint and
+// each window keeps only the words that start in its own share. Text is
+// cut only at a word whose character span indexWords aligned, so nothing
+// is rewritten, only trimmed. Where a cut cannot be proven safe (a word
+// did not align, a provider time was rejected, or untimed text remains),
+// the window's text is kept whole and the seam is listed in
+// `untrimmedSeams`, never guessed. A missing or empty window is a gap: the
+// transcript is then partial and its cost unknown (null), as in U39.
+
+export interface RollingStitchWindow { index: number; offsetSeconds: number; durationSeconds: number; overlapSeconds: number }
+export interface RollingStitchFragment {
+  index: number; transcript: ArtifactRef; text: string; words: ChunkTranscriptData["words"]; accountedUSD: number;
+}
+export interface RollingStitchSegment {
+  index: number; transcript: ArtifactRef; startSeconds: number; endSeconds: number; text: string; words: TranscriptWord[];
+}
+export interface RollingStitch {
+  status: "complete" | "partial";
+  text: string;
+  segments: RollingStitchSegment[];
+  gaps: { index: number; startSeconds: number; endSeconds: number; reason: string }[];
+  completeness: { expected: number; present: number[]; missing: number[] };
+  // Seam k lies between window k-1 and window k. A listed seam kept duplicated overlap text verbatim.
+  untrimmedSeams: number[];
+  wordTimeFlags: TranscriptWordTimeFlag[];
+  accountedUSD: number | null;
+}
+
+export function stitchRollingFragments(windows: readonly RollingStitchWindow[],
+  fragments: readonly RollingStitchFragment[]): RollingStitch {
+  const ordered = [...windows].sort((a, b) => a.index - b.index);
+  ordered.forEach((w, i) => {
+    if (w.index !== i || !(w.durationSeconds > 0) || w.overlapSeconds < 0 || w.overlapSeconds >= w.durationSeconds
+      || (i > 0 && Math.abs(w.offsetSeconds - (ordered[i - 1]!.offsetSeconds + ordered[i - 1]!.durationSeconds
+        - ordered[i - 1]!.overlapSeconds)) > 1e-9)) throw new Error("rolling windows are not contiguous");
+  });
+  const byIndex = new Map<number, RollingStitchFragment>();
+  for (const f of fragments) {
+    if (byIndex.has(f.index)) throw new Error("a rolling window has two fragments");
+    byIndex.set(f.index, f);
+  }
+  const usable = (i: number) => (byIndex.get(i)?.text.trim().length ?? 0) > 0;
+  const segments: RollingStitchSegment[] = [], gaps: RollingStitch["gaps"] = [];
+  const untrimmed = new Set<number>(), wordTimeFlags: TranscriptWordTimeFlag[] = [];
+  let textOffset = 0, accountedUSD = 0;
+  for (const [i, w] of ordered.entries()) {
+    const end = w.offsetSeconds + w.durationSeconds, fragment = byIndex.get(w.index);
+    if (!fragment || !usable(w.index)) {
+      gaps.push({ index: w.index, startSeconds: w.offsetSeconds, endSeconds: end,
+        reason: fragment ? "stored window transcript is empty" : "no stored transcript for this window" });
+      continue;
+    }
+    const text = fragment.text;
+    const indexed = indexWords(fragment.words, text, 0, w.offsetSeconds, end);
+    if (indexed.clamped + indexed.rejected > 0)
+      wordTimeFlags.push({ index: w.index, clamped: indexed.clamped, rejected: indexed.rejected });
+    // Untimed text is only ruled out when every word aligned and nothing but punctuation follows the last one.
+    const lastSpan = indexed.words.at(-1)?.span;
+    const covered = indexed.rejected === 0 && indexed.words.length === fragment.words.length
+      && indexed.words.every(word => word.span) && /^[\s\p{P}\p{S}]*$/u.test(text.slice(lastSpan?.end ?? 0));
+    // A window shares an overlap only with a usable neighbour; next to a gap it keeps the whole range.
+    const ownStart = i > 0 && usable(w.index - 1) ? w.offsetSeconds + ordered[i - 1]!.overlapSeconds / 2 : w.offsetSeconds;
+    const ownEnd = i + 1 < ordered.length && usable(w.index + 1) ? end - w.overlapSeconds / 2 : end;
+    const cutAt = (seconds: number): number | null => {
+      const first = indexed.words.find(word => word.start >= seconds);
+      if (first?.span) return first.span.start;
+      return !first && covered ? text.length : null;
+    };
+    let from = 0, to = text.length;
+    if (ownStart > w.offsetSeconds) {
+      const cut = cutAt(ownStart);
+      if (cut === null) untrimmed.add(w.index); else from = cut;
+    }
+    if (ownEnd < end) {
+      const cut = cutAt(ownEnd);
+      if (cut === null) untrimmed.add(w.index + 1); else to = cut;
+    }
+    const kept = text.slice(from, Math.max(from, to)).trim();
+    const lead = text.slice(from).length - text.slice(from).trimStart().length;
+    const words = indexed.words
+      .filter(word => word.start >= ownStart && word.start < ownEnd)
+      .map(({ span, ...word }) => span && span.start >= from + lead && span.end <= from + lead + kept.length
+        ? { ...word, span: { start: span.start - from - lead + textOffset, end: span.end - from - lead + textOffset } } : word);
+    segments.push({ index: w.index, transcript: fragment.transcript, startSeconds: ownStart, endSeconds: ownEnd, text: kept, words });
+    if (kept.length > 0) textOffset += kept.length + 2; // the blank line between segments (F3-R6)
+    accountedUSD += fragment.accountedUSD;
+  }
+  return { status: gaps.length === 0 ? "complete" : "partial",
+    text: segments.map(segment => segment.text).filter(t => t.length > 0).join("\n\n"), segments, gaps,
+    completeness: { expected: ordered.length, present: segments.map(s => s.index), missing: gaps.map(g => g.index) },
+    untrimmedSeams: [...untrimmed].sort((a, b) => a - b), wordTimeFlags,
+    accountedUSD: gaps.length === 0 ? accountedUSD : null };
+}
+
 export class MediaStitchStore {
   constructor(private readonly deps: MediaStitchDeps) {}
 
