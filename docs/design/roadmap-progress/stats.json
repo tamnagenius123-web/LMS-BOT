@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 324 + GitHub PR merged_at timeline",
-  "units_revision": 324,
-  "total_units": 442,
+  "generated_from": "units.json revision 325 + GitHub PR merged_at timeline",
+  "units_revision": 325,
+  "total_units": 443,
   "states": {
     "merged": 360,
     "blocked_source": 10,
     "unclaimed": 44,
-    "claimed": 27,
+    "claimed": 28,
     "blocked_authorization": 1
   },
   "merged_units_on_curve": 360,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-12-17T22:55:05+09:00",
-  "merged_prs_total": 1465,
+  "merged_prs_total": 1468,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-17T23:02:07+09:00",
+  "last_pr_merge_kst": "2026-12-17T23:42:40+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -73,7 +73,7 @@
     "12-14 07:00": 75,
     "12-14 08:00": 2,
     "12-17 22:00": 6,
-    "12-17 23:00": 2
+    "12-17 23:00": 5
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -87,13 +87,13 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 322,
-      "descendants_not_merged": 72
+      "descendants_total": 323,
+      "descendants_not_merged": 73
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 300,
-      "descendants_not_merged": 57
+      "descendants_total": 301,
+      "descendants_not_merged": 58
     }
   },
   "ready_to_start": [
@@ -249,12 +249,12 @@
       }
     },
     "1.5.0": {
-      "total": 213,
+      "total": 214,
       "states": {
         "blocked_authorization": 1,
         "merged": 178,
         "unclaimed": 5,
-        "claimed": 26,
+        "claimed": 27,
         "blocked_source": 3
       }
     }
@@ -280,7 +280,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 916,
+  "version_edges": 920,
   "version_order_violations": 18,
   "cross_version_flows": [
     {
@@ -361,7 +361,7 @@
     {
       "from": "0.6.0",
       "to": "1.5.0",
-      "count": 17
+      "count": 18
     },
     {
       "from": "0.7.0",
