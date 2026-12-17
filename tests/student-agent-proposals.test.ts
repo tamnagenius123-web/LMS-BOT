@@ -72,7 +72,7 @@ test("owner proposals audit before generation, replay without another call, and 
   assert.equal(missing.status, 503);
   assert.deepEqual(await missing.json(), { code: "agent_unavailable", retryable: true });
   t.mock.method(secret, "studentProposalReady", async () => true);
-  const remote = t.mock.method(secret, "generateStudentProposal", asRpc(async (scope: string, user: string, req: ModelRequest): Promise<ModelResult> => {
+  const successfulModel = asRpc(async (scope: string, user: string, req: ModelRequest): Promise<ModelResult> => {
     assert.equal(scope, tenant); assert.equal(user, tenant);
     assert.ok(f.state.sql.rows("SELECT * FROM action_audit WHERE outcome='allowed'").length);
     calls.push(req.task);
@@ -84,7 +84,8 @@ test("owner proposals audit before generation, replay without another call, and 
     return { provider: "openai", model: "fixture", effort: req.effort, text,
       receipt: { accountedUSD: 0.01, accounting: "conservative-upper-bound", providerRequestId: "fixture",
         inputTokens: 10, outputTokens: 3 } };
-  }));
+  });
+  const remote = t.mock.method(secret, "generateStudentProposal", successfulModel);
   const before = await objects.list("");
   const response = await send(env, { sourceId, kind: "board-quiz" });
   assert.equal(response.status, 200);
@@ -118,6 +119,28 @@ test("owner proposals audit before generation, replay without another call, and 
   const replay = await send(env, { sourceId, requestId: "no-receipt" });
   assert.equal(replay.status, 409);
   assert.equal((await replay.json()).retryable, undefined);
+  remote.mock.mockImplementation(asRpc(async (_scope, _user, req: ModelRequest) => ({
+    provider: "openai", model: "fixture", effort: req.effort, text: "not-json",
+    receipt: { accountedUSD: 0, accounting: "conservative-upper-bound", providerRequestId: "fixture", inputTokens: 1, outputTokens: 1 }
+  })));
+  const failed = await send(env, { sourceId, requestId: "bad-output" });
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { code: "invalid_output", retryOf: "bad-output" });
+
+  const retry = (id: string, prior: string, kind = "note-summary") => send(env, { sourceId, kind, requestId: id, retryOf: prior });
+  for (const prior of ["missing", "no-receipt", "fixture-proposal"])
+    assert.equal((await retry("retry-" + prior, prior)).status, 409);
+  assert.equal((await retry("wrong-kind", "bad-output", "board-quiz")).status, 409);
+  const secondFailure = await retry("bad-output-2", "bad-output");
+  assert.deepEqual(await secondFailure.json(), { code: "invalid_output", retryOf: "bad-output-2" });
+  assert.equal((await retry("spent-root", "bad-output")).status, 409);
+  withdraw = false;
+  remote.mock.mockImplementation(successfulModel);
+  const siblings = await Promise.all([retry("retry-a", "bad-output-2"), retry("retry-b", "bad-output-2")]);
+  assert.deepEqual(siblings.map(r => r.status).sort(), [200, 409]);
+  const { runId } = await siblings.find(r => r.status === 200)!.json();
+  const attempts = f.state.sql.rows("SELECT attempt_id, outcome FROM task_runs WHERE logical_run=(SELECT logical_run FROM task_runs WHERE attempt_id=?) ORDER BY rowid", runId);
+  assert.deepEqual(attempts.map(a => a.outcome), ["failure", "failure", "success"]);
 });
 
 test("generating from a collected notice requires its exact current revision and the owner's section binding", async t => {

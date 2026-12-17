@@ -23,7 +23,8 @@ const OUTCOME = { correct: "맞았어요", incorrect: "틀렸어요", skipped: "
 const whereOf = (a: z.infer<typeof revealSchema>["reveal"]["anchors"][number]["anchor"]) => a.kind === "span"
   ? `노트의 ${a.start + 1}–${a.end}번째 글자` : a.kind === "page" ? `${a.page}쪽` : a.kind === "time" ? `${a.startSeconds}–${a.endSeconds}초` : "노트 본문";
 // The owner-scoped note context also isolates attempts when options switch within one tab.
-const attempts = new Map<string, string>();
+const attempts = new Map<string, { requestId?: string; retryOf?: string }>();
+const invalidQuiz = "모델 응답으로 퀴즈를 만들 수 없었어요. 다시 요청하면 새 모델 호출 비용이 발생할 수 있어요.";
 // U63: the quiz a request id delivered, kept per (context, note) for this page, so asking again shows the same cards
 // instead of re-sending the admitted request id (the gateway answers that with 409). A generation keeps running after
 // its dialog closes; a failed ask is not kept.
@@ -85,6 +86,8 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         if (stop) throw Object.assign(new Error("own-key"), { stop });
         const failure = response.status === 503 && path === "agent/proposals" ? await response.json().catch(() => null) : null;
         if (failure?.code === "agent_unavailable" && failure.retryable === true) throw new Error("unfunded");
+        if (failure?.code === "invalid_output" && "requestId" in body && failure.retryOf === body.requestId) throw new Error("invalid_output");
+        if (path === "agent/proposals" && response.status === 409) throw new Error("proposal-conflict");
         throw new Error(String(response.status));
       }
       return response.json();
@@ -125,21 +128,26 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
     };
     courses.onchange = () => void load(false);
     more.onclick = () => void load(true);
-    notes.onchange = () => { cancel(); cards.replaceChildren(); status.textContent = ""; generate.disabled = !notes.value; };
+    notes.onchange = () => {
+      cancel(); cards.replaceChildren();
+      const attempt = attempts.get(context + "/" + notes.value);
+      status.textContent = attempt?.retryOf && !attempt.requestId ? invalidQuiz : "";
+      generate.disabled = !notes.value;
+    };
     generate.onclick = async () => {
       if (!notes.value || !context || generate.disabled) return;
       const ctl = start(), sourceId = notes.value, courseKey = courses.value;
-      const key = context + "/" + sourceId, requestId = attempts.get(key) ?? crypto.randomUUID();
-      attempts.set(key, requestId); generate.disabled = true; more.disabled = true; notes.disabled = true;
+      const key = context + "/" + sourceId, attempt = attempts.get(key) ?? {};
+      const requestId = attempt.requestId ??= crypto.randomUUID();
+      attempts.set(key, attempt); generate.disabled = true; more.disabled = true; notes.disabled = true;
       status.textContent = "선택한 노트로 퀴즈를 만들고 있어요.";
       let asked = delivered.get(key);
       if (!asked) {
         // Not tied to this dialog: closing it or hiding the page does not abandon a paid generation.
-        asked = post("agent/proposals", { kind: "board-quiz", requestId, courseKey, sourceId }, new AbortController())
+        asked = post("agent/proposals", { kind: "board-quiz", requestId, retryOf: attempt.retryOf, courseKey, sourceId }, new AbortController())
           .then(data => quiz.parse(data).proposal);
         delivered.set(key, asked);
-        // Only a quiz in flight or delivered is kept. A failed ask is forgotten, so asking again re-sends the same request
-        // id (the gateway never generates twice for it) and shows what that answer says.
+        // Keep only in-flight or delivered cards. The separate attempt records which request can be sent next.
         asked.catch(() => { if (delivered.get(key) === asked) delivered.delete(key); });
       }
       try {
@@ -160,8 +168,17 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         status.textContent = proposal.title + " · 이 화면에서만 검토해요.";
       } catch (error) {
         // Nothing was charged: the next try is a new request (the gateway answers a reused one as already handled).
-        if (error instanceof Error && (error.message === "unfunded" || error.message === "own-key")) attempts.delete(key);
+        if (error instanceof Error && attempt.requestId === requestId) {
+          if (error.message === "invalid_output") {
+            attempt.retryOf = requestId;
+            delete attempt.requestId;
+          } else if (["unfunded", "own-key"].includes(error.message)) delete attempt.requestId;
+        }
         if (pending === ctl) {
+          if (error instanceof Error && error.message === "invalid_output") {
+            cards.replaceChildren(); status.textContent = invalidQuiz; generate.disabled = false;
+            return;
+          }
           failed(error);
           if (error instanceof Error && (error.message === "unfunded" || error.message === "expired")) generate.disabled = false;
           else if (error instanceof Error && error.message === "own-key") { /* nothing to retry until the key changes */ }

@@ -1,0 +1,1 @@
+2026-12-17 22:46 KST	Link an explicitly retried unusable quiz or summary to the failed proposal attempt.	A confirmed invalid model reply can start a fresh paid request while an unknown outcome must keep its existing admission.	dhkim0066	U103, #826, TF01.3; synthetic gateway and student browser regressions.
