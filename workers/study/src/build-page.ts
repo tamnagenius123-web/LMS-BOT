@@ -12,6 +12,7 @@ import type {
   StudyPageDraftData, StudyUnit,
 } from "../../../packages/contracts/src/study.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { htmlText, isHtmlBody } from "../../../packages/core/src/html-text.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { groundStudyUnits } from "./page-grounding.js";
@@ -67,6 +68,28 @@ function sourceText(member: Artifact<unknown>): string | null {
 function sourceLocator(member: Artifact<unknown>): string {
   return member.provenance.state === "original" ? member.provenance.sourceLocator : member.artifactId;
 }
+// Projection is only for model input; stored-body span offsets and transcript times stay original.
+function modelText(member: Artifact<unknown>): string {
+  const text = sourceText(member) ?? "";
+  return member.kind === "RawItem" ? htmlText(text).text : text;
+}
+function inputPolicy(content: readonly Artifact<unknown>[]): { inputPolicy?: string } {
+  return content.some(m => (m.kind === "RawItem" && isHtmlBody(sourceText(m) ?? "")) || (sourceText(m)?.length ?? 0) > 400)
+    ? { inputPolicy: "readable-excerpt/v1" } : {};
+}
+function unitSource(m: Artifact<unknown>) {
+  return { artifactId: m.artifactId, revisionId: m.revisionId, locator: sourceLocator(m), text: modelText(m),
+    ...(m.kind === "Transcript" ? { segments: ((m.data as TranscriptData).segments ?? [])
+      .map(({ startSeconds, endSeconds, text }) => ({ startSeconds, endSeconds, text })) } : {}) };
+}
+class StudyInputTooLarge extends Error {}
+function stageInput(task: TaskKind, instructions: string, payload: unknown): string {
+  const serialized = JSON.stringify(payload);
+  // Same UTF-8 input + instructions ceiling as both production model adapters, before admission.
+  const bytes = new TextEncoder().encode(serialized + instructions).byteLength;
+  if (bytes > 96_000) throw new StudyInputTooLarge(`${task} input exceeds 96000 bytes (${bytes}); this stage was not dispatched`);
+  return serialized;
+}
 // Verbatim means the source says exactly this: a span anchor must slice
 // to the text, a time anchor must sit inside one transcript segment
 // containing it, a body anchor must contain it. A page anchor has no
@@ -81,7 +104,7 @@ function verifiesVerbatim(member: Artifact<unknown>, anchor: EvidenceRef["anchor
     return segments.some(segment => segment.startSeconds <= anchor.startSeconds
       && anchor.endSeconds <= segment.endSeconds && segment.text.includes(text));
   }
-  if (anchor.kind === "body") return source.includes(text);
+  if (anchor.kind === "body") return modelText(member).includes(text);
   return false;
 }
 
@@ -130,6 +153,7 @@ export class StudyPageBuildStore {
       release: this.deps.release, profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
       efforts: [ROUTES["study-outline"], ROUTES["study-unit"], ROUTES["study-final"]],
       template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1+RAG-06/v1",
+      ...inputPolicy(members),
     });
     const head = await this.deps.vault.readHeadEntry(input.tenantId, draftArtifactId(input));
     if (head?.artifact.kind === "StudyPageDraft") {
@@ -150,6 +174,8 @@ export class StudyPageBuildStore {
     try {
       generated = await this.generate(input, buildCacheKey, content, professorList, calls);
     } catch (error) {
+      if (error instanceof StudyInputTooLarge)
+        return this.fail(input, [error.message], { expected: content.length, actual: 0 }, calls, buildCacheKey);
       if (error instanceof ModelFault && error.code === "budget_wait")
         return { status: "waiting_budget", reason: error.message };
       throw error;
@@ -196,12 +222,14 @@ export class StudyPageBuildStore {
   // leaves its record as a failed draft on the chain — the plan's rule
   // is that the result stays failed/draft, never silently absent.
   private async fail(input: BuildStudyPageInput,
-    violations: readonly string[], chunks: { expected: number; actual: number }): Promise<BuildStudyPageOutput> {
+    violations: readonly string[], chunks: { expected: number; actual: number },
+    calls: StudyGenerationRecord["calls"] = [], buildCacheKey?: string): Promise<BuildStudyPageOutput> {
     const data: StudyPageDraftData = { courseKey: input.courseKey, weekKey: input.weekKey,
       title: "", overview: "", units: [], sourceMap: input.members.map(artifactRef),
       integrity: { chunks, selfTest: { expected: 0, actual: 0 }, checkpoints: { expected: 0, actual: 0 },
         violations, rendering: { status: "not-verified", note: RENDERING_NOTE } },
-      generation: { model: "", calls: [], accountedUSD: 0 } };
+      generation: { model: "", calls, accountedUSD: calls.reduce((sum, c) => sum + c.accountedUSD, 0) },
+      ...(buildCacheKey ? { buildCacheKey, houseFormatRevision: HOUSE_FORMAT.revision } : {}) };
     const ref = await this.publish(input, data, "failed");
     return { status: "failed", draft: ref, detail: data };
   }
@@ -211,6 +239,11 @@ export class StudyPageBuildStore {
     calls: StudyGenerationRecord["calls"][number][]):
     Promise<{ title: string; overview: string; units: StudyUnit[]; expectedSelfTest: number; expectedCheckpoints: number; model: string }> {
     const byId = new Map(content.map(m => [m.artifactId, m]));
+    // A member that cannot fit even on its own must not buy an unusable outline first.
+    // Exact planned payloads (including headers and combined members) are checked again at dispatch.
+    for (const member of content) stageInput("study-unit", HOUSE_FORMAT.unitInstructions
+      + (member.kind === "Transcript" ? HOUSE_FORMAT.transcriptInstructions : ""),
+      { professorList, sources: [unitSource(member)] });
     const { plans, model } = await this.outline(input, content, byId, calls);
     const units: StudyUnit[] = [];
     for (const plan of plans) {
@@ -220,11 +253,7 @@ export class StudyPageBuildStore {
         { stage: "unit", unitId: plan.unitId, header: plan.header,
           expectedSelfTest: plan.expectedSelfTest, expectedCheckpoints: plan.expectedCheckpoints,
           professorList,
-          sources: sources.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId,
-            locator: sourceLocator(m), text: sourceText(m) ?? "",
-            // U78 (F5-R6): the spoken times, so the professor's words can be cited where they were said.
-            ...(m.kind === "Transcript" ? { segments: ((m.data as TranscriptData).segments ?? [])
-              .map(({ startSeconds, endSeconds, text }) => ({ startSeconds, endSeconds, text })) } : {}) })) },
+          sources: sources.map(unitSource) },
         4096, calls)).parsed;
       units.push(assembleUnit(input.tenantId, plan, sources, parseUnit(raw)));
     }
@@ -249,6 +278,7 @@ export class StudyPageBuildStore {
       sources: content.map(artifactRef), task: "study-outline", skill: manifest.version,
       release: this.deps.release, profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
       effort: ROUTES["study-outline"], template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
+      ...inputPolicy(content),
     });
     const artifactId = `study-outline/${input.courseKey}/${input.weekKey}`;
     const head = await this.deps.vault.readHead(input.tenantId, artifactId);
@@ -261,11 +291,18 @@ export class StudyPageBuildStore {
           return { plans, model: cached.model };
       } catch { /* A malformed cached mapping is rebuilt from the validated evidence pack. */ }
     }
+    const excerpts = content.map(m => {
+      const text = modelText(m);
+      return { artifactId: m.artifactId, revisionId: m.revisionId, kind: m.kind,
+        locator: sourceLocator(m), excerpt: text.slice(0, 400),
+        ...(text.length > 400 ? { excerptTruncated: true, originalCharacters: text.length } : {}) };
+    });
+    const excerptLimits = excerpts.filter(m => m.excerptTruncated).map(m => ({
+      member: artifactRef(byId.get(m.artifactId)!), originalCharacters: m.originalCharacters!, shownCharacters: 400 }));
     const generated = await this.call(input, cacheKey, "study-outline", "outline",
       "You are the outline stage of a study-page builder. Partition the supplied content members into study units in source order; assign every content member to exactly one unit. Return only JSON: {\"units\":[{\"unitId\":\"stable-slug\",\"header\":\"...\",\"memberArtifactIds\":[\"...\"],\"expectedSelfTest\":0,\"expectedCheckpoints\":0}]}. expectedSelfTest and expectedCheckpoints are the item counts each unit writer must produce.",
       { stage: "outline", courseKey: input.courseKey, weekKey: input.weekKey,
-        members: content.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId, kind: m.kind,
-          locator: sourceLocator(m), excerpt: (sourceText(m) ?? "").slice(0, 400) })) },
+        members: excerpts },
       2048, calls);
     const plans = parseOutline(generated.parsed, byId);
     // Keep the original expected counts even if a later unit fails or waits for budget.
@@ -276,7 +313,8 @@ export class StudyPageBuildStore {
         state: "complete",
         producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
         inputRefs: content.map(artifactRef), evidenceRefs: [],
-        data: { cacheKey, outline: generated.parsed, model: generated.model } }, this.deps.now,
+        data: { cacheKey, outline: generated.parsed, model: generated.model,
+          ...(excerptLimits.length ? { excerptLimits } : {}) } }, this.deps.now,
       input.collectionSnapshot ? () => this.checkCollection(input) : undefined);
     return { plans, model: generated.model };
   }
@@ -325,9 +363,10 @@ export class StudyPageBuildStore {
     instructions: string, payload: unknown, maxOutputTokens: number,
     calls: StudyGenerationRecord["calls"][number][]): Promise<{ parsed: unknown; model: string }> {
     await this.checkCollection(input);
+    const serialized = stageInput(task, instructions, payload);
     const result: ModelResult = await this.deps.model.generate({ tenantId: input.tenantId,
       requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
-      input: JSON.stringify(payload), maxOutputTokens });
+      input: serialized, maxOutputTokens });
     await this.checkCollection(input);
     calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD, ...(result.settled ? { settled: result.settled } : {}) });
     try { return { parsed: JSON.parse(result.text) as unknown, model: result.model }; }
