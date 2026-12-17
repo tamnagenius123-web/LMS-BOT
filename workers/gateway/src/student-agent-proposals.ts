@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
-import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import { ModelFault, type ModelPort } from "../../../packages/contracts/src/model.js";
 import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
 import { ownKeyRefusal, ownKeyReply, type OwnKeyOutcome } from "./own-key-refusal.js";
 import { decodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
@@ -21,8 +21,8 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { readbackSchema } from "./student-overview.js";
 import { proposalTaskPort, trackStudentProposal } from "./student-tasks.js";
 
-const command = z.strictObject({ requestId: browserRefSchema, kind: z.enum(["note-summary", "board-quiz"]),
-  courseKey: studentCourseIdSchema, sourceId: z.string().min(1).max(14_000) });
+const command = z.strictObject({ requestId: browserRefSchema, retryOf: browserRefSchema.optional(), kind: z.enum(["note-summary", "board-quiz"]),
+  courseKey: studentCourseIdSchema, sourceId: z.string().min(1).max(14_000) }).refine(v => v.retryOf !== v.requestId);
 const capabilities = ["read-source"] as const;
 const reply = (status: number, body: unknown = status === 503 ? { code: "agent_unavailable" } : {}) =>
   Response.json(body, { status, headers: { "cache-control": "private, no-store", vary: "Cookie" } });
@@ -87,6 +87,10 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
       return { title: note.title, body: note.body };
     };
     const actionId = "student.agent.proposals", requestId = "proposal:" + await hashValue([userId, intent.requestId]);
+    const objects = r2ObjectStore(bucket);
+    const failureKey = async (id: string) => "proposal-failures/" + await hashValue(
+      [tenantId, userId, intent.kind, intent.courseKey, intent.sourceId, id]);
+    let logicalRun = requestId, recordedInvalidOutput = false;
     let admittedBefore = false, refusedBeforeGeneration = false, keyRefused: OwnKeyOutcome | null = null;
     let proposal: Awaited<ReturnType<typeof generateStudentProposal>> | undefined;
     // nonReplayable normally rechecks a read by running it again. A paid action
@@ -105,6 +109,15 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
         try {
           const source = await readSource();
           if (!source.body.trim() || source.body.length > 32_000 || source.title.length > 300) return 422;
+          let priorKey: string | undefined;
+          if (intent.retryOf) {
+            priorKey = await failureKey(intent.retryOf);
+            const failure = await objects.get(priorKey);
+            if (!failure) return 409;
+            const root = new TextDecoder().decode(failure.body);
+            if (!/^proposal:[a-f0-9]{64}$/.test(root)) return 409;
+            logicalRun = root;
+          }
           if (!isAppTenant(tenantId) || !secrets || !env.USER_RUNTIME) {
             refusedBeforeGeneration = true;
             return 503;
@@ -114,6 +127,8 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
             refusedBeforeGeneration = true;
             return 503;
           }
+          // At most one paid successor may claim a recorded failure, even across browser tabs.
+          if (priorKey && !await objects.putIfMatch(priorKey + "/successor", new TextEncoder().encode(requestId), null)) return 409;
           // TF02: the proposal generation is one TF01 run, rated by its runId (the admitted request id).
           run = capturing({ generate: async modelRequest => {
             await readSource();
@@ -131,12 +146,17 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
               await readSource();
               return generated;
             });
-          await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run);
+          await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, null, logicalRun);
           return 200;
         } catch (error) {
           // A failure after the model was reached is one failed run under the admitted request id.
           const cause = !run ? null : error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
-          if (run && cause) await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, cause);
+          if (run && cause) await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, cause, logicalRun);
+          if (run?.dispatched && error instanceof ModelFault && error.code === "invalid_output") {
+            await readSource();
+            recordedInvalidOutput = !!await objects.putIfMatch(await failureKey(intent.requestId),
+              new TextEncoder().encode(logicalRun), null);
+          }
           // DP04.27: the student's own key refused the generation: the key's problem, not a retry.
           const refused = ownKeyRefusal(error);
           if (refused) { keyRefused = refused; return ownKeyReply(refused).status; }
@@ -146,6 +166,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
     }, once, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
     if (keyRefused && result.value === ownKeyReply(keyRefused).status) return reply(result.value, ownKeyReply(keyRefused).body);
+    if (result.value === 503 && recordedInvalidOutput) return reply(503, { code: "invalid_output", retryOf: intent.requestId });
     if (result.value === 503 && refusedBeforeGeneration) return reply(503, { code: "agent_unavailable", retryable: true });
     if (result.value !== 200 || !proposal) return reply(result.value);
     await readSource();

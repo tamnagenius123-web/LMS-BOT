@@ -50,10 +50,10 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   let retry: { content: string; requestId: string } | null = null;
   let pending: Navigation | null = null;
   let dirty = false;
-  let proposedText = "", proposalRequestId = "";
+  let proposedText = "", proposalRequestId = "", proposalRetryOf = "";
   function clearProposal() {
     proposal.hidden = true;
-    review.textContent = proposedText = proposalRequestId = "";
+    review.textContent = proposedText = proposalRequestId = proposalRetryOf = "";
     apply.hidden = true;
   }
   const capture = () => ({ course: committedCourse, context, opened, retry, title: title.value,
@@ -310,7 +310,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       const response = await fetcher("/api/student/agent/proposals", { method: "POST", credentials: "same-origin",
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60_000),
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: "note-summary", courseKey: committedCourse, sourceId, requestId: proposalRequestId }) });
+        body: JSON.stringify({ kind: "note-summary", courseKey: committedCourse, sourceId, requestId: proposalRequestId, retryOf: proposalRetryOf || undefined }) });
       if (!response.ok) {
         // DP04.27: an expired session keeps the note and the request (the retry is the same request); a refused own
         // key is the key's problem (no retry), with the key settings one step away.
@@ -320,6 +320,12 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
         stop = mine === generation && !doc.hidden ? await ownKeyStop(response) : null;
         if (stop) { proposalRequestId = ""; return; }
         const refusal = response.status === 503 ? await response.json().catch(() => null) : null;
+        if (mine === generation && refusal?.code === "invalid_output" && refusal.retryOf === proposalRequestId) {
+          proposalRetryOf = proposalRequestId;
+          proposalRequestId = "";
+          review.textContent = "모델 응답으로 요약을 만들 수 없었어요. 다시 요청하면 새 모델 호출 비용이 발생할 수 있어요.";
+          return;
+        }
         if (mine === generation && refusal?.retryable === true) proposalRequestId = "";
         throw new Error("proposal unavailable");
       }
