@@ -18,6 +18,7 @@ import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, keepFocus, must, receive, statusTag } from "./kit.js";
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, timeLanes, todayMeetings, toMin } from "./shell.js";
 import { matsHTML } from "./today.js";
+import { ACCOUNT_CHANGED_EVENT } from "../../live/account-signal.js";
 import { mountAttendanceReminders } from "./attendance-reminders.js";
 import { dateWords, inboxCell, studyWords } from "./today-words.js";
 
@@ -52,10 +53,29 @@ export function initTodayLive(app: AppC): ViewMod {
         <aside class="trail" id="c-trail" aria-label="오늘 수업과 마감"></aside>
       </div></div>`;
     built = true;
-    // U33a: the reminder pane, mounted once per build in its own host (no repaint replaces it). U83: it lists again on its
-    // own (next opening, tab shown again); the option's lifetime stops its timer and listeners on unmount.
-    const reminders = mountAttendanceReminders(must("#c-remind"), { courseName: key => m().courses.find(c => c.id === key)?.name ?? key });
-    app.life.add(reminders.dispose);
+    document.addEventListener(ACCOUNT_CHANGED_EVENT, releaseReminders);
+    app.life.add(() => {
+      document.removeEventListener(ACCOUNT_CHANGED_EVENT, releaseReminders);
+      releaseReminders();
+    });
+  }
+
+  // First-run onboarding mounts Today before the student connects. Never bind its
+  // reminder controls to that anonymous session or reuse them for another account.
+  let reminders: ReturnType<typeof mountAttendanceReminders> | undefined;
+  function releaseReminders() {
+    if (!reminders) return;
+    reminders.dispose();
+    reminders = undefined;
+    sec.querySelector("#c-remind")?.replaceChildren();
+  }
+  function syncReminders(vm: ViewModel) {
+    if (vm.needs.some(n => n.id === "need-account-connect")) { releaseReminders(); return; }
+    if (reminders || vm.run.session.state !== "valid") return;
+    // A new host isolates delegated listeners and late answers from the previous pane.
+    const host = document.createElement("div");
+    must("#c-remind").replaceChildren(host);
+    reminders = mountAttendanceReminders(host, { courseName: key => m().courses.find(c => c.id === key)?.name ?? key });
   }
 
   // ---------- identity band: words from core, counts only where a source answered ----------
@@ -228,6 +248,7 @@ export function initTodayLive(app: AppC): ViewMod {
   function paint() {
     if (!built) return;
     const vm = m();
+    syncReminders(vm);
     // a live refresh rebuilds these parts: the focused control comes back instead of focus falling to <body>
     keepFocus(sec, () => { paintIdent(vm); renderNeeds(); renderStrip(); renderRows(); renderRail(); });
   }

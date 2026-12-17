@@ -17,7 +17,8 @@ const httpsUrl = (value: string | null | undefined) => {
 
 async function read(path: string, input: unknown, fetcher: typeof fetch, signal?: AbortSignal): Promise<Response> {
   return fetcher(path, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-    headers: { "content-type": "application/json", accept: "application/json" },
+    headers: { "content-type": "application/json",
+      accept: path === "/api/student/inbox" ? 'application/json; profile="inbox-v2"' : "application/json" },
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
     body: JSON.stringify({ requestId: crypto.randomUUID(), ...input as object }) });
 }

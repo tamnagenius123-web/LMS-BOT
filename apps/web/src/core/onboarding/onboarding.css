@@ -522,8 +522,8 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-dock__title { grid-area: title; margin-top: 1px; font-size: 15px; line-height: 1.2; }
   .lms-onb-dock__desc { grid-area: desc; display: -webkit-box; overflow: hidden; margin-top: 1px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; }
   .lms-onb-dock__bar { top: 4px; left: 12px; right: 12px; }
-  /* the gate's field focused: the bar folds away (below), so does its room */
-  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-dock { padding-top: 8px; }
+  /* the gate form has focus: the bar folds away (below), so does its room */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate .live-connect-form:focus-within) .lms-onb-dock { padding-top: 8px; }
   .lms-onb-dock__mascot { grid-area: mascot; align-self: center; width: 44px; height: 44px; margin: 5px 0 0; }
   .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
   /* every dock button is a 44px target (§12), the quiet ones too (나중에 연결, 고르지 않고 다음, 오늘로 가기) */
@@ -634,11 +634,12 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-gate .live-connect-form { gap: 8px; margin-top: 8px; }
   .lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button { min-height: 44px; }
   .lms-onb-gate .live-connect-form { max-width: none; }
-  /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
-  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
+  /* Keep the compact layout while focus moves from an input to a form button. Restoring the tab bar
+     on pointerdown can steal the submit button's pointerup before the browser dispatches click. */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate .live-connect-form:focus-within) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
   /* …and the example's tabbar steps away (repair R9). The dock keeps its place: the press that blurs the field lands on
      the dock's own buttons, and a dock that moved back on blur would slide them out from under the pointer. */
-  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-nav { display: none; }
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate .live-connect-form:focus-within) .lms-onb-nav { display: none; }
   .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; margin: 0; padding: 12px; }
   .lms-onb-landdock__title { font-size: 16px; }
   .lms-onb-landdock__desc { font-size: 13px; }
