@@ -126,7 +126,10 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       return { ids, fingerprint: await hashValue([ids, scopes]) };
     };
     const scope = await readScope();
-    const cursorScope = await hashValue(["student-inbox-v1", owner, connection.generation, receipt,
+    // Pre-U54 tabs explicitly ask for plain JSON and strictly parse every row.
+    // Profiled tabs and callers accepting any representation get the current shape.
+    const legacy = request.headers.get("accept")?.trim().toLowerCase() === "application/json";
+    const cursorScope = await hashValue([legacy ? "student-inbox-v1" : "student-inbox-v2", owner, connection.generation, receipt,
       baselineHead && refKey(baselineHead), scope.fingerprint]);
     const courses: StudentInbox["courses"] = scope.ids.map(courseKey => ({ courseKey, state: "unknown", items: [], removals: "unknown" }));
     const candidates: { courseKey: string; ref: ArtifactRef; removed: boolean }[] = [];
@@ -147,6 +150,8 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       const fresh = new Set([...latestRevisions].filter(([itemId]) => ids.has(itemId)).map(([itemId, revisionId]) => refKey({ tenantId: owner.tenantId,
         artifactId: `${namespace}/raw/${encodeURIComponent(result.target.sourceId)}/${encodeURIComponent(itemId)}`, revisionId })));
       for (const ref of result.snapshot.newRevisionRefs) if (fresh.has(refKey(ref))) candidates.push({ courseKey: result.target.courseKey, ref, removed: false });
+      // Old clients have no removed marker. Never present a deletion as a new item.
+      if (legacy) continue;
       // U57: a removal is the last revision the ledger recorded for an item a complete scan no longer lists.
       // That stored revision stays the evidence; nothing is deleted.
       const priorResult = baseline?.data.results.find(r => r.target.courseKey === result.target.courseKey);
@@ -202,8 +207,15 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
         throw new Unavailable(404);
     }));
     await authorize();
-    return reply(studentInboxSchema.parse({ roundId: receipt.roundId, sequence: receipt.sequence,
-      baseline: !receipt.baselineRoundId, courses, cursor: end < candidates.length ? encodeCursor(end, cursorScope) : null, lectureComparisons }), 200);
+    const page = studentInboxSchema.parse({ roundId: receipt.roundId, sequence: receipt.sequence,
+      baseline: !receipt.baselineRoundId, courses, cursor: end < candidates.length ? encodeCursor(end, cursorScope) : null, lectureComparisons });
+    if (!legacy) return reply(page, 200);
+    return reply({ ...page, courses: page.courses.map(({ courseKey, state, items }) => ({
+      courseKey, state, items: items.map(({ artifactId, revisionId, title, kind, modifiedAt, classification }) => ({
+        artifactId, revisionId, title, kind, modifiedAt,
+        classification: classification?.categories.some(c => c.kind === "assignment-cancellation") ? null : classification,
+      })),
+    })) }, 200);
   } catch (error) {
     return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof Unavailable ? error.status : 503);
   }

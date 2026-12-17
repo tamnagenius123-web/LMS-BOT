@@ -396,8 +396,13 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.deepEqual(s.blocked, [], "no submit or outside request");
     });
     await must("overlay: Esc closes 원문 보기", async () => {
+      await dialog.evaluate(el => {
+        window.__sourceCloseObserved = false;
+        el.addEventListener("close", () => { window.__sourceCloseObserved = true; }, { once: true });
+      });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => window.__sourceCloseObserved, null, { timeout: 2000 });
     });
     await must("overlay: focus returns to the 본문 열기 opener after Esc", async () => {
       assert.ok(await opener.evaluate(el => el === document.activeElement), "focus on " + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
