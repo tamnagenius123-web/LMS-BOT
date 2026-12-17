@@ -1,0 +1,1 @@
+2026-12-17 22:40 KST	Board revision 323 assigns U103 and U146 to dhkim0066 for confirmed proposal retries and bounded study generation.	Both units have merged prerequisites. U119 retains successful quiz recovery. U145 waits for U126 under revision 322.	dhkim0066	docs/design/demo-snippets/roadmap/units.json; tools/orchestration/state/events.json; base 99c55d45
