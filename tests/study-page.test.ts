@@ -147,6 +147,153 @@ function setup(model: ModelPort, modelProfileRevision?: string) {
 const input = (members: readonly ArtifactRef[]): BuildStudyPageInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", courseKey: COURSE, weekKey: WEEK, members });
 
+async function replaceBody(vault: VaultStore, ref: ArtifactRef, body: string): Promise<ArtifactRef> {
+  const original = (await vault.readRevision(ref))!;
+  const data = { ...original.data as RawItem, body };
+  const hash = await hashValue(data);
+  const next = await vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+  await vault.commitHead(next, ref.revisionId);
+  return next;
+}
+
+test("U146: outline and units read visible HTML text while original refs and quote coordinates survive", async () => {
+  let refs!: Refs;
+  const body = `<section data-hidden="${"x".repeat(600)}"><style>hidden fixture</style><p>${BODY.replace("measures", "<b>measures</b>")}</p></section>`;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  refs.raw = await replaceBody(h.vault, refs.raw, body);
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "html");
+  expectOk(result); expectStatus(result.value, "draft");
+  assert.equal(JSON.parse(scripted.requests[0]!.input).members[0].excerpt, BODY);
+  assert.equal(JSON.parse(scripted.requests[1]!.input).sources[0].text, BODY);
+  assert.deepEqual(result.value.detail.sourceMap, [refs.raw, refs.transcript, refs.list]);
+  assert.equal(((await h.vault.readRevision(refs.raw))!.data as RawItem).body, body);
+});
+
+for (const body of ["가".repeat(32_000), "\\\"".repeat(24_000)]) {
+  test("U146: an oversized member is named before buying even an outline (UTF-8 and JSON escaping)", async () => {
+    let refs!: Refs;
+    const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+    const h = setup(scripted.model);
+    refs = await h.publishPack();
+    refs.raw = await replaceBody(h.vault, refs.raw, body);
+    const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "oversize");
+    expectOk(result); expectStatus(result.value, "failed");
+    assert.match(result.value.detail.integrity.violations.join(" "), /study-unit.*96000/);
+    assert.equal(scripted.requests.length, 0);
+    assert.equal(result.value.detail.generation.accountedUSD, 0);
+  });
+}
+
+test("U146: final input refusal keeps paid stages and retry does not buy them twice", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const response = defaultResponse(task, inp, refs);
+    return task === "study-unit" ? { ...response as object, summary: "가".repeat(20_000) } : response;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const deps = { vault: h.vault, model: scripted.model, now: () => NOW, release: "test", modelProfileRevision: "profile-a" };
+  const result = await new StudyPageBuildStore(deps).build(pack);
+  expectStatus(result, "failed");
+  assert.match(result.detail.integrity.violations.join(" "), /study-final.*96000/);
+  assert.deepEqual(scripted.requests.map(r => r.task), ["study-outline", "study-unit", "study-unit"]);
+  assert.equal(result.detail.generation.accountedUSD, 0.003);
+  const resumed = await new StudyPageBuildStore(deps).build({ ...pack, runId: "next-run" });
+  expectStatus(resumed, "failed");
+  assert.equal(scripted.requests.length, 3);
+  assert.deepEqual(resumed, result, "retry preserves the failed revision and every recorded paid receipt");
+});
+
+test("U146: a combined unit is checked with its full planned payload and keeps the outline receipt", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel(task => task === "study-outline" ? { units: [
+    { unitId: "combined", header: "Combined", memberArtifactIds: [refs.raw.artifactId, refs.transcript.artifactId],
+      expectedSelfTest: 0, expectedCheckpoints: 0 }] } : assert.fail("oversized unit must not dispatch"));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  refs.raw = await replaceBody(h.vault, refs.raw, "a".repeat(49_000));
+  const raw = (await h.vault.readRevision(refs.raw))!;
+  const data = { ...raw.data as RawItem, itemId: "second-material" };
+  const hash = await hashValue(data);
+  refs.transcript = await h.vault.putArtifact({ ...raw, artifactId: "second-material", revisionId: hash, contentHash: hash, data });
+  await h.vault.commitHead(refs.transcript, null);
+  const result = await new StudyPageBuildStore({ vault: h.vault, model: scripted.model, now: () => NOW, release: "test" })
+    .build(input([refs.raw, refs.transcript]));
+  expectStatus(result, "failed");
+  assert.match(result.detail.integrity.violations.join(" "), /study-unit.*96000/);
+  assert.deepEqual(scripted.requests.map(r => r.task), ["study-outline"]);
+  assert.equal(result.detail.generation.accountedUSD, 0.001);
+  const outline = await h.vault.readHead("tenant-a", `study-outline/${COURSE}/${WEEK}`);
+  assert.equal((outline!.data as { excerptLimits: unknown[] }).excerptLimits.length, 2);
+  assert.equal(JSON.parse(scripted.requests[0]!.input).members[0].excerptTruncated, true);
+});
+
+test("U146: oversized outline metadata is refused before dispatch", async () => {
+  const scripted = scriptedModel(() => assert.fail("oversized outline must not dispatch"));
+  const h = setup(scripted.model);
+  const refs = await h.publishPack();
+  const raw = (await h.vault.readRevision(refs.raw))!;
+  const members: ArtifactRef[] = [];
+  for (let i = 0; i < 50; i++) {
+    const data = { ...raw.data as RawItem, itemId: `material-${i}` };
+    const hash = await hashValue(data);
+    const ref = await h.vault.putArtifact({ ...raw, artifactId: `material-${i}`, revisionId: hash, contentHash: hash, data,
+      provenance: { state: "original", sourceLocator: "x".repeat(2_000) } });
+    await h.vault.commitHead(ref, null);
+    members.push(ref);
+  }
+  const result = await new StudyPageBuildStore({ vault: h.vault, model: scripted.model, now: () => NOW, release: "test" })
+    .build(input(members));
+  expectStatus(result, "failed");
+  assert.match(result.detail.integrity.violations.join(" "), /study-outline.*96000/);
+  assert.equal(scripted.requests.length, 0);
+});
+
+test("U146: a raw HTML span still uses the stored source offsets", async () => {
+  let refs!: Refs;
+  const body = `<div data-padding="${"x".repeat(600)}">${BODY}</div>`;
+  const start = body.indexOf(QUOTE);
+  const scripted = scriptedModel((task, inp) => {
+    const response = defaultResponse(task, inp, refs);
+    if (task === "study-unit" && inp.unitId === "unit-1")
+      (response as { blocks: { evidence: unknown }[] }).blocks[0]!.evidence = ev(refs.raw, { kind: "span", start, end: start + QUOTE.length });
+    return response;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  refs.raw = await replaceBody(h.vault, refs.raw, body);
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "span");
+  expectOk(result); expectStatus(result.value, "draft");
+  assert.deepEqual(result.value.detail.units[0]!.body[0]!.evidence.anchor, { kind: "span", start, end: start + QUOTE.length });
+});
+
+for (const extra of [0, 1]) test(`U146: exact serialized unit ceiling plus ${extra} byte`, async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const first = await h.run(input([refs.raw, refs.transcript, refs.list]), "measure");
+  expectOk(first); expectStatus(first.value, "draft");
+  const request = scripted.requests.find(r => r.task === "study-unit")!;
+  const padding = 96_000 - new TextEncoder().encode(request.input + request.instructions).byteLength;
+  refs.raw = await replaceBody(h.vault, refs.raw, BODY + "x".repeat(padding + extra));
+  const count = scripted.requests.length;
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "boundary");
+  expectOk(result);
+  if (extra === 0) {
+    expectStatus(result.value, "draft");
+    const dispatched = scripted.requests.slice(count).find(r => r.task === "study-unit")!;
+    assert.equal(new TextEncoder().encode(dispatched.input + dispatched.instructions).byteLength, 96_000);
+  } else {
+    expectStatus(result.value, "failed");
+    assert.match(result.value.detail.integrity.violations.join(" "), /study-unit.*96001/);
+    assert.deepEqual(scripted.requests.slice(count).map(r => r.task), ["study-outline"]);
+  }
+});
+
 test("a fixture pack yields a draft: unit order and IDs, verbatim quotes, reconciled counts, recorded generation", async () => {
   let refs!: Refs;
   const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
