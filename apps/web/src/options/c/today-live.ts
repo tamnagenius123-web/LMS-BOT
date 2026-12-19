@@ -89,6 +89,9 @@ export function initTodayLive(app: AppC): ViewMod {
     if (av.state === "empty") return "시간표가 비어 있어요";
     return headOf(av.reason) || "시간표를 읽지 못했어요";
   }
+  /** The hero's display face is for a count or a short status; a longer reason (core's 403 sentence) takes the reading
+   *  face (.long), so it is never a two-line display headline. */
+  const HERO_SHORT = 16;
   /** The summary under the hero, without repeating the hero's opening clause ('시간표 3과목', '아직 저장된 시간표가 없어요'). */
   function daySum(vm: ViewModel, hero: string): string {
     const s = vm.run.summary, first = headOf(s);
@@ -109,7 +112,7 @@ export function initTodayLive(app: AppC): ViewMod {
     const cell = (num: string, cap: string, attrs = "") => `<div class="cell" ${attrs}><span class="k"></span><span class="lcd-num${num.length > 3 ? " long" : ""}">${esc(num)}</span><span class="cap">${esc(cap)}</span></div>`;
     el.innerHTML = `<div class="id-l">
         <div class="kick t-mono ks"><span class="dot" style="background:${sess.tone === "ok" ? "var(--ok)" : sess.tone === "need" ? "var(--need)" : "var(--muted)"}"></span><span>${esc(vm.demoLabel)}</span><span>·</span><span>LMS 세션 ${esc(sess.word)}</span></div>
-        <h1 class="t-hero" id="c-hero">${esc(hero)}</h1>
+        <h1 class="t-hero${hero.length > HERO_SHORT ? " long" : ""}" id="c-hero">${esc(hero)}</h1>
         <p class="daysum" id="c-daysum">${esc(daySum(vm, hero))}</p>
       </div>
       <div class="lcd lcd-row" role="group" aria-label="숫자 요약">
@@ -161,7 +164,10 @@ export function initTodayLive(app: AppC): ViewMod {
       const tag = av.state === "loading" ? `<span class="tag run"><span class="busy"></span>확인 중</span>` : `<span class="tag line">${av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span>`;
       // the needs band above already carries the next step (the gate or 설정); the button stays only without a need
       const toSettings = av.state !== "loading" && !vm.needs.length;
-      wrap.innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">시간표</span>${tag}</div><h3>${esc(av.reason)}</h3></div>${toSettings ? '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>' : ""}</div>`;
+      // the hero already names the cause: the row keeps its tag and only what the hero leaves out (said once, not twice)
+      const hero = heroText(vm), rest = av.state === "loading" ? "" : av.state === "empty" || !av.reason.startsWith(hero) ? av.reason
+        : av.reason.slice(hero.length).replace(/^ · /, "");
+      wrap.innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">시간표</span>${tag}</div>${rest ? `<h3>${esc(rest)}</h3>` : ""}</div>${toSettings ? '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>' : ""}</div>`;
       return;
     }
     // each chip: core's word for this course (a stored round's 수집 완료 · 로그인 확인 필요 · 수집 실패, a retained round
@@ -219,7 +225,7 @@ export function initTodayLive(app: AppC): ViewMod {
       ? `<div class="meets">${meet.map(x => `<a href="#courses/${encodeURIComponent(x.course.id)}" class="meet c-${x.course.swatch}" title="${esc(x.course.name)}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
       : vm.classes.length ? "" : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
-      <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
+      <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(ok ? vm.availability.classes.reason : timetableWord(vm))}</p></div>
       <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">날짜 후보</h3><lms-course-dates></lms-course-dates></div>
       <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(study.text)}</p>${study.href ? `<a class="btn btn-ghost btn-sm rail-go" href="${study.href}">${esc(study.cta)}</a>` : ""}</div>`;
   }
