@@ -19,6 +19,13 @@ export function recordStudyRun(fixture, owner, runId, day = "2099-01-04") {
 /** TF02: rate the study draft before it is confirmed. One rate POST with reasons and purpose; no draft text, no cookie. */
 export async function rateStudyDraft({ s, page, must, reply, snap, owner, runtime, title, runId }) {
   const card = page.getByRole("region", { name: `${title} 결과 평가` });
+  await must("study rating: each thumb draws c's icon (one svg, no glyph text), never a colour emoji outside the design's faces", async () => {
+    for (const name of ["도움이 됐어요", "아쉬워요"]) {
+      const thumb = card.getByRole("button", { name });
+      assert.equal(await thumb.locator("svg").count(), 1, `${name} draws an svg`);
+      assert.equal((await thumb.textContent()).trim(), "", `${name} carries no glyph text`);
+    }
+  });
   await must("study rating (TF02): 아쉬워요 with reasons and a purpose sends one rating for this run", async () => {
     await card.getByRole("button", { name: "아쉬워요" }).click();
     const picker = card.getByRole("group", { name: "어떤 점이 아쉬웠나요?" });

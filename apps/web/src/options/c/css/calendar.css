@@ -196,6 +196,10 @@
 .lms-ac-excerpt, .lms-cd-excerpt { font-size: 13px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
 .lms-ac-excerpt:not(:empty), .lms-cd-excerpt:not(:empty) { margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--field); }
 .lms-ac-excerpt mark, .lms-cd-excerpt mark { background: var(--acc); color: var(--acc-ink); padding: 0 2px; border-radius: 2px; }
+/* DP04.34 · a 제안's decision row hangs under its own event (rule + inset): its note quiet, its keys side by side. Unstyled,
+   the note and a lone 빼기 floated between rows and read as the next event's */
+.lms-ac-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 2px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
+.lms-ac-note { flex: 1 1 100%; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .lms-cd-note { font-size: 13px; color: var(--muted); }
 :where(#v-calendar) .lms-lecture-candidate { border: 1px dashed var(--ink-soft); border-radius: 10px; padding: 10px 12px; margin-block: 6px; font-size: 13px; line-height: 1.55; color: var(--ink-soft); background: transparent; }
 :where(#v-calendar) .lms-lecture-candidate__line { margin: 0 0 2px; }

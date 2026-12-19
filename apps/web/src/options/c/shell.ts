@@ -44,7 +44,7 @@ export function shellHTML(live = false): string {
         <div class="side-tools">
           <button class="icon-btn" id="c-theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="c-theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
           <button class="icon-btn" id="c-reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="btn-link side-add" type="button" data-mat-add>＋ 자료 추가</button>
+          <button class="btn-link side-add" type="button" data-mat-add>+ 자료 추가</button>
         </div>
       </div>
     </aside>
@@ -103,7 +103,7 @@ const WAITS_ON: Partial<Record<NeedKey, string>> = { login: "로그인 이어받
 export function agentDetail(m: ViewModel): { text: string; t: string } {
   if (m.source === "live") {
     // live: what the student can do next (always in settings), else the collection word core states; no schedule
-    if (m.loading) return { text: "학생 계정 확인 중", t: "" };
+    if (m.loading) return { text: "학생 계정", t: "" }; // beside core's word 확인 중: '확인 중 · 학생 계정', never twice
     // beside core's status word, never the same word twice ('수집 완료 · 수집 완료'): then what is still unknown
     return { text: m.needs[0]?.primary ?? (m.run.label !== m.mascot.word ? m.run.label : "새 항목은 모름"), t: "" };
   }
@@ -289,7 +289,7 @@ export function initShell(app: AppC) {
     must("#c-side-sum").textContent = `${m.source === "live" ? courseCount(m) : `${m.courses.length}과목`} · 과목 보기`;
     must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}" title="${esc(c.name)}" aria-label="${esc(`${c.name} · ${courseWord(m, c)}`)}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(courseWord(m, c))}">${glyph(cState(c))}</span></a>`).join("")
       // live: no course list yet says why in one word (the 오늘 sidebar shows the count line instead)
-      || (m.source === "live" ? ((w: string) => `<a href="#settings" class="side-none" title="${esc(w)}"><span class="grow">${esc(w)}</span></a>`)(m.availability.courses.state === "unavailable" ? headOf(m.availability.courses.reason) : timetableWord(m)) : "");
+      || (m.source === "live" ? `<a href="#settings" class="side-none" title="${esc(m.availability.courses.reason)}"><span class="grow">${esc(timetableWord(m))}</span></a>` : "");
     // core's NeedsCount, never needs.length: 확인 중 while the queue is read, — for a live 0 (account actions only, the
     // rest is 모름), digits when counted; the pill turns green and the tab badge hides only when core says clear
     const nc = m.needsCount, word = !/^\d+$/.test(nc.badge);

@@ -1,0 +1,82 @@
+/* Option C 「크롬」 · the student's own account panel: student-live.ts and what mounts in it (student-connect.ts,
+   course-notes.ts, schedule-feedback.ts, memory/*, voice/recording-*.ts), inside c's 학생 계정 pane on 오늘 and 설정.
+   Their embedded sheets are a stand-alone page's (bluish hairlines, 15px, UA fields); here each part reads as a c section:
+   --line hairlines, 14px SUIT, c's 36px ghost keys with gaps, c's fields (with fields.css's chevron), and no UA chrome
+   (groove fieldsets, disclosure triangles, bullets, a monospace transcript). Markup and behaviour stay theirs: selectors
+   key on their ids, aria-labels and data-* hooks and sit one step more specific than their sheets. */
+.acct-slot .student-live { font-size: 14px; }
+.acct-slot .student-live p { margin: 6px 0; }
+.acct-slot .student-live > p:not(.live-mark) { color: var(--ink-soft); }
+.acct-slot .student-live h2 { margin: 0 0 10px; font-size: 16px; line-height: 1.35; font-weight: 750; letter-spacing: -.01em; }
+.acct-slot .student-live h3 { margin: 16px 0 6px; font-size: 14px; line-height: 1.4; font-weight: 700; }
+.acct-slot .student-live :is(#live-connection, #live-course-list, .live-memory) { margin-top: 18px; padding-top: 16px; border-top-color: var(--line); }
+.acct-slot .student-live .live-actions { gap: 8px; margin-top: 12px; }
+
+/* keys: c's ghost key (pane, hairline, bevel); a spent or unavailable key reads muted on the field, never faded */
+.acct-slot .student-live button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--pane); color: var(--ink); box-shadow: var(--bevel); font-size: 13px; font-weight: 650; line-height: 1.3; text-align: center; transition: background var(--m-micro) linear, transform var(--m-press) var(--ease-out); }
+:root[data-theme="dark"] .acct-slot .student-live button { background: var(--field); }
+.acct-slot .student-live button:hover:not(:disabled) { background: var(--field); }
+:root[data-theme="dark"] .acct-slot .student-live button:hover:not(:disabled) { background: var(--field-2); }
+.acct-slot .student-live button:active:not(:disabled) { transform: scale(.97); }
+.acct-slot .student-live button:disabled, :root[data-theme="dark"] .acct-slot .student-live button:disabled { background: var(--field); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+.acct-slot .student-live [data-live-recording] button { min-height: 44px; } /* the recorder keeps its own 44px targets */
+.acct-slot .student-live a { text-decoration: underline; text-underline-offset: 3px; }
+
+/* fields: c's field (fields.css adds the select chevron); the date field and the file key stay native underneath */
+.acct-slot .student-live :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), textarea, select) { box-sizing: border-box; min-height: 36px; padding: 6px 10px; border: 1px solid var(--field-edge); border-radius: var(--r-md); background-color: var(--field); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.4; }
+.acct-slot .student-live select:not([multiple], [size]) { padding-right: 30px; }
+.acct-slot .student-live input[type="date"] { appearance: none; min-width: 10em; }
+.acct-slot .student-live input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+.acct-slot .student-live textarea { min-height: 6rem; resize: vertical; }
+.acct-slot .student-live input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.acct-slot .student-live label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); cursor: pointer; }
+.acct-slot .student-live input[type="file"] { max-width: 100%; font-size: 13px; color: var(--ink-soft); }
+.acct-slot .student-live input[type="file"]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); font: inherit; font-weight: 650; cursor: pointer; }
+:root[data-theme="dark"] .acct-slot .student-live input[type="file"]::file-selector-button { background: var(--field); }
+.acct-slot .student-live :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
+:root[data-theme="dark"] .acct-slot .student-live :is(button, input, select, textarea, summary):focus-visible { outline-color: var(--acc); box-shadow: 0 0 0 5px rgba(212,255,63,.22); }
+
+/* 내 시간표: one field row per course (its 수집된 공지 key at the row's end, never glued to the words), the time below */
+.acct-slot .student-live #live-course-list > ul { display: grid; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+.acct-slot .student-live #live-course-list > ul > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; padding: 6px 6px 6px 12px; border-radius: var(--r-md); background: var(--field); font-weight: 600; }
+.acct-slot .student-live #live-course-list > p { font-size: 12px; color: var(--muted); }
+.acct-slot .student-live #live-course-list > section { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); }
+.acct-slot .student-live #live-course-list > section ul { display: grid; gap: 4px; margin: 8px 0; padding: 0; list-style: none; }
+.acct-slot .student-live #live-course-list > section li { margin: 0; }
+.acct-slot .student-live #live-course-list > section li > button { width: 100%; justify-content: flex-start; text-align: left; }
+
+/* 강의 노트: 과목 never breaks into 과/목 beside its select; saved notes are a key list; the unsaved-changes guard is a need */
+.acct-slot .student-live .course-notes > label { white-space: nowrap; overflow-wrap: normal; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+.acct-slot .student-live .course-notes > ul { display: grid; gap: 4px; margin: 10px 0; padding: 0; list-style: none; }
+.acct-slot .student-live .course-notes > ul:empty { display: none; }
+.acct-slot .student-live .course-notes > ul > li { margin: 0; }
+.acct-slot .student-live .course-notes > ul > li > button { width: 100%; justify-content: flex-start; text-align: left; font-size: 14px; }
+.acct-slot .student-live .course-notes > button { margin: 4px 8px 4px 0; } /* 더 보기 · 새 노트 side by side, apart */
+.acct-slot .student-live .course-notes form label { font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+.acct-slot .student-live [data-draft-guard]:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--pane); box-shadow: inset 3px 0 0 var(--need), inset 0 0 0 1px var(--line); }
+.acct-slot .student-live [data-draft-guard] > p { flex: 1 1 100%; margin: 0; }
+
+/* 내 기억 · 대화 기록 검색 · 노트북 자료 선택: rows with c's chevron (turned while closed), no UA triangle */
+.acct-slot .student-live .live-memory > details + details { border-top: 1px solid var(--line-soft); }
+.acct-slot .student-live summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; border-radius: var(--r-sm); cursor: pointer; font-weight: 650; } /* the chevron: fields.css */
+.acct-slot .student-live summary:hover { background: var(--field); }
+.acct-slot .student-live details details > summary { min-height: 32px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.acct-slot .student-live .live-memory article { border-block-start-color: var(--line); }
+
+/* 녹음 및 전사: keys in a row with gaps, the status lines quiet, transcripts as quotes in SUIT (never UA monospace), the
+   live timer in the LCD numerals, each group (과목·수업 지정, 녹음 전 동의) a c card instead of a UA groove */
+.acct-slot .student-live :is(section[aria-label="녹음 및 전사"], [data-live-recording]) > div:has(> button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.acct-slot .student-live :is(section[aria-label="녹음 및 전사"], [data-live-recording]) > div:empty { display: none; }
+.acct-slot .student-live :is([data-recording-status], [data-live-status], [data-live-note], [data-attribution-status], [data-attribution-days]) { font-size: 13px; color: var(--ink-soft); }
+.acct-slot .student-live :is([data-recording-status], [data-live-status], [data-attribution-status]):empty { position: absolute; margin: 0; } /* live regions stay in the tree */
+.acct-slot .student-live :is([data-live-note], [data-attribution-days]):empty { display: none; }
+.acct-slot .student-live pre[data-recording-transcript] { margin: 10px 0 0; padding: 10px 12px; border-left: 2px solid var(--ink); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--field); font-family: var(--f-ui); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.acct-slot .student-live pre[data-recording-transcript]:empty { display: none; }
+.acct-slot .student-live [data-live-timer] { margin: 8px 0; font-family: var(--f-num); font-size: 16px; line-height: 1.3; letter-spacing: .02em; color: var(--ink); }
+.acct-slot .student-live ol[data-live-transcript] { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+.acct-slot .student-live ol[data-live-transcript] > li { padding: 6px 10px; border-left: 2px solid var(--ink); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--field); font-size: 13px; line-height: 1.55; }
+.acct-slot .student-live fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 12px 0 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); }
+.acct-slot .student-live legend { float: left; flex: 1 1 100%; margin: 0; padding: 0; font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--muted); }
+.acct-slot .student-live fieldset > :is(p, div, label) { flex: 1 1 100%; min-width: 0; margin: 0; }
+.acct-slot .student-live fieldset > select { flex: 1 1 180px; min-width: 0; }
+.acct-slot .student-live fieldset > input[type="date"] { flex: 0 1 170px; }

@@ -382,6 +382,26 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       }
       assert.ok(listed.includes(QUOTE));
     });
+    // The bare section core mounts sat flush at the dialog's edge (0px) with frameless keys glued together; in C it
+    // keeps the original's 20px inset and every key has a face and a gap (css/live.css, tests/web-c-live-polish.test.ts).
+    await must("assignment draft: the section keeps the dialog's inset and its keys read as framed, spaced keys", async () => {
+      const facts = await dialog.evaluate(d => {
+        const section = d.querySelector('section[aria-label="과제 초안"]'), box = d.getBoundingClientRect(), r = section.getBoundingClientRect();
+        const keys = [...section.querySelectorAll("button")].filter(b => b.getClientRects().length);
+        const frameless = keys.filter(b => { const cs = getComputedStyle(b);
+          return cs.backgroundColor === "rgba(0, 0, 0, 0)" && cs.boxShadow === "none" && cs.borderTopStyle === "none"; }).map(b => b.textContent);
+        const glued = keys.flatMap(b => {
+          const n = b.nextElementSibling;
+          if (!n || n.tagName !== "BUTTON" || !n.getClientRects().length) return [];
+          const a = b.getBoundingClientRect(), c = n.getBoundingClientRect();
+          return Math.abs(a.top - c.top) < 4 && c.left - a.right < 6 ? [`${b.textContent} | ${n.textContent}`] : [];
+        });
+        return { left: Math.round(r.left - box.left), right: Math.round(box.right - r.right), frameless, glued };
+      });
+      assert.ok(facts.left >= 16 && facts.right >= 16, `inset ${facts.left}px / ${facts.right}px`);
+      assert.deepEqual(facts.frameless, [], "every key has a face or a ring");
+      assert.deepEqual(facts.glued, [], "keys on one row keep a gap");
+    });
     await snap(page, "draft");
     // #1037: the refinement (PD01, #1003) is its own paid click; the first draft stays and nothing is submitted.
     await must("assignment draft: a refinement can be requested beside the first draft (never submitted) (#1037)", async () => {

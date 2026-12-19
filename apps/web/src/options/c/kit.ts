@@ -187,6 +187,7 @@ export const I = {
   search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14" stroke-linecap="round"/></svg>',
   file: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/></svg>',
   plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>',
+  thumb: '<svg viewBox="0 0 16 16"><path d="M2 7.5h2.5V14H2zM4.5 7.5 7.1 2.7c.9-.3 1.9.4 1.7 1.4l-.5 2.6h4.1c.9 0 1.6.9 1.4 1.8l-1 4.4c-.2.7-.8 1.1-1.5 1.1H4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
 } as const;
 
 // ---------- course state in the trial's vocabulary (glyph + word, never colour alone) ----------

@@ -13,6 +13,8 @@
 @import "./css/more.css";
 @import "./css/live.css";
 @import "./css/rating.css";
+@import "./css/fields.css";
+@import "./css/account.css";
 @import "./css/study-slides.css";
 @import "./css/workspace.css";
 @import "./css/reflow.css";
@@ -251,7 +253,7 @@ a.verb { text-decoration: none; }
 .lms-btn--primary { background: var(--acc); color: var(--acc-ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 1px rgba(10,12,18,.14); }
 .lms-btn--ghost { background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
 :root[data-theme="dark"] .lms-btn:not(.lms-btn--primary):not(.lms-btn--ghost) { background: #f3f5fa; color: #0a0c12; }
-.lms-source__meta { font-family: var(--f-num); font-size: 12px; }
+.lms-source__meta { font-family: var(--f-ui); font-size: 12px; font-weight: 550; line-height: 1.5; } /* a long Korean title rides in it: SUIT, never mono-wide spaces */
 .lms-source__text { border-left: 2px solid var(--ink); border-radius: var(--r-md); background: var(--field); font-size: 15px; line-height: 1.7; }
 mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none; border-radius: 2px; }
 .lms-badge--review { background: var(--need); color: var(--need-ink); border-radius: var(--r-xs); font-family: var(--f-tag); }
@@ -283,7 +285,7 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 @media (max-width: 1100px) { .set-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* the student's real surfaces (student-live) sit in c's pane: their own card frame steps aside, type and colour follow
-   c, and light-dark() inside them follows c's theme; nothing inside is restyled beyond that */
+   c, and light-dark() inside them follows c's theme; css/account.css dresses what is inside */
 .acct-slot { min-width: 0; margin-top: 10px; }
 .acct-slot > .lms-account { color-scheme: light; }
 :root[data-theme="dark"] .acct-slot > .lms-account { color-scheme: dark; }
@@ -324,11 +326,7 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 @media (min-width: 761px) { .wb-live-empty { left: calc(50% + 146px); } } /* centred in the canvas beside the 수집함 tray */
 /* the mobile strip runs edge to edge; the reason row in its place keeps the page gutter */
 @media (max-width: 760px) { .tday-live .strip-wrap.gap { margin-left: 0; margin-right: 0; } }
-/* student-live's controls under c's reset (button { background: none; border: 0 }) get a plain visible frame back */
-.acct-slot .student-live button { border: 1px solid var(--line-strong); background: var(--pane); color: var(--ink); box-shadow: var(--bevel); border-radius: var(--r-md); padding: .45rem .8rem; font-weight: 600; }
-.acct-slot .student-live button:hover:not(:disabled) { background: var(--field); }
-.acct-slot .student-live button:disabled { opacity: .5; cursor: not-allowed; }
-.acct-slot .student-live a { text-decoration: underline; text-underline-offset: 3px; }
+/* student-live's controls under c's reset (button { background: none; border: 0 }): css/account.css */
 /* DP03.2 r2 · core's NeedsCount in the need pill and the tab badge: a word while the queue is read (확인 중, hollow
    ring), a grey — for a live 0 (account actions only; the rest is 모름), the green dot only when core says clear */
 .need-pill .count.word { font-family: var(--f-ui); font-size: 12px; font-weight: 700; padding: 0 7px; }
@@ -345,6 +343,13 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .tday-live .cchip .cc-why { color: var(--ink-soft); font-family: var(--f-ui); overflow-wrap: anywhere; }
 .tday-live .cchip .cc-n { font-family: var(--f-ui); }
 .tday-live .strip-sum .num { font-family: var(--f-num); font-size: 22px; line-height: 1; color: var(--lcd-ink); }
+/* ≤760px the summary is one row, and live's carries five parts (verdict, term, window, ratio, courses): they wrap part by
+   part into rows, never squeezed into columns of single syllables (the body's overflow-wrap: anywhere) */
+@media (max-width: 760px) {
+  .tday-live .strip-sum { flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 12px; }
+  .tday-live .strip-sum > * { overflow-wrap: normal; }
+  .tday-live .strip-sum > .sum-room { margin-left: auto; }
+}
 .ap-sec h3 .num { font-family: var(--f-num); }
 /* the LCD 수집 cell's corner key follows the stored round (green only for a fully collected round) */
 .tday-live .lcd-row .cell[data-run="complete"] .k { background: var(--ok); opacity: 1; }
