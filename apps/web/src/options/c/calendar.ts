@@ -9,7 +9,7 @@ import type { AppC, ViewMod } from "./app.js";
 import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { timeLanes, toMin } from "./shell.js";
-import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
+import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, sideNotes, stepCell, weekEmptyWords, type CalState, type MonthItem } from "./calendar-month.js";
 
 // The week's hours: 09–19, widened (U29.2) to fit a class whose published clock time falls outside them.
 let H0 = 9, H1 = 19;
@@ -83,12 +83,13 @@ export function initCalendar(app: AppC): ViewMod {
     // loading, empty and unavailable replace the grid: an empty week would read as a week without classes
     const blocked = live && mode !== "plan" && (st.kind === "loading" || st.kind === "empty" || st.kind === "unavailable");
     const body = mode === "plan" ? planHTML(vm) : blocked ? stateHTML(st) : mode === "month" ? monthHTML(vm) : weekHTML(vm, days, md);
+    const side = sideNotes(vm, st, mode === "plan");
     const sel = MODES.find(([k]) => k === mode)!;
     const html = `<div class="cal">
       <aside class="cal-side" aria-label="캘린더 도구 · 미니 달력, 과목 필터, 날짜 후보">
         ${miniHTML(vm, today, dl)}
-        <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div>${live && av.courses.state !== "ok" ? `<p class="t-cap muted cand-none">${esc(av.courses.reason)}</p>` : ""}</div>
-        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${live && open.length && !blocked ? open.map(c => candHTML(c, vm)).join("") + `<lms-course-dates calendar></lms-course-dates>` : open.length ? open.map(c => candHTML(c, vm)).join("") : live ? (blocked ? `<p class="t-cap muted cand-none">${esc(st.title)}</p>` : `<lms-course-dates calendar></lms-course-dates>`) : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
+        <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" title="${esc(c.name)}" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span><span class="chip-t">${esc(c.name)}</span></button>`).join("")}</div>${side.courses ? `<p class="t-cap muted cand-none">${esc(side.courses)}</p>` : ""}</div>
+        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${live && open.length && !blocked ? open.map(c => candHTML(c, vm)).join("") + `<lms-course-dates calendar></lms-course-dates>` : open.length ? open.map(c => candHTML(c, vm)).join("") : live ? (blocked ? `<p class="t-cap muted cand-none">${esc(side.candidates)}</p>` : `<lms-course-dates calendar></lms-course-dates>`) : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
           ${vm.candidates.filter(c => c.confirmed).map(c => `<div class="cand-done"><span class="tag ink">${I.ok}확정 · 내가</span><span>${esc(c.title)} · ${esc(c.confirmed?.label ?? "")}</span><button class="btn-link" type="button" data-unconfirm="${esc(c.id)}">되돌리기</button></div>`).join("")}</div></div>
         ${vm.materials.length ? `<div><h4>내 자료 일정 <span class="t-mono">${md.length}</span></h4><div class="mat-list">${farMats.length ? farMats.slice(0, 6).map(x => `<button type="button" class="mat-row" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="t-mono">${esc(x.d.date ?? "날짜 미정")}</span><span class="grow-1">${esc(x.m.material.title)}</span>${x.d.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("") : '<p class="t-cap muted">이번 주에 모두 올렸어요.</p>'}</div></div>` : ""}
         ${live ? '<div class="t-cap muted side-note" data-confirm-note>‘자동 확정’은 공지 원문의 날짜가 하나로 정해져 자동으로 반영된 일정이에요. ‘제안’ 일정은 목록에서 내가 확정하거나 뺄 수 있고, 저장돼서 다른 기기에서도 그대로 보여요.</div>'
@@ -233,7 +234,7 @@ export function initCalendar(app: AppC): ViewMod {
           <div class="time">${hours.map(hh => `<span style="top:${(hh - H0) * PX}px">${String(hh).padStart(2, "0")}</span>`).join("")}</div>
           ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${((evs: WeekEventView[]) => { const ln = timeLanes(evs); return evs.map((e, k) => evHTML(e, vm, ln[k])).join(""); })(vm.week.events.filter(e => e.day === i && filters.has(e.courseId)))}${lines(i)}
             ${vm.week.days[i]?.today ? `<div class="now-line" style="top:${Y(now)}px"><span></span><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`).join("")}
-          ${one ? "" : `<div class="col we"><span>${esc(weWord)}</span></div>`}
+          ${one ? "" : `<div class="col we"><span>${esc(weWord)}</span></div>`}${((w: string | null) => w ? `<p class="wk-empty t-cap">${esc(w)}</p>` : "")(weekEmptyWords(vm, days, id => filters.has(id)))}
         </div></div>`;
   }
 

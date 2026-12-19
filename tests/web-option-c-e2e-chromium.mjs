@@ -32,7 +32,7 @@ import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, capReachedStep, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
   classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, classCancelLaterRoundStep, kstDate, quizDiagnosisStep,
-  remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
+  remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep, skipStartGate } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
 import { domainSessionCurrent } from "../workers/gateway/src/durable/domain-session.ts";
@@ -130,6 +130,7 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   } };
   const context = await browser.newContext({ viewport: { width, height: width === 360 ? 740 : width < 500 ? 844 : 900 },
     deviceScaleFactor: 1, reducedMotion, serviceWorkers: "block" });
+  await skipStartGate(context); // #1732's gate would cover the app before "connect: the form submits once…"
   const counts = new Map(), blocked = [], errors = [];
   const count = key => counts.get(key) ?? 0;
   const net = { offline: false };

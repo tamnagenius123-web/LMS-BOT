@@ -216,16 +216,18 @@ export function initNotes(app: AppC): ViewMod {
     must("#v-notes").innerHTML = `<div class="nt">
       <nav class="ntree" aria-label="노트 목록">${treeHTML(vm)}</nav>
       <div class="npage-wrap"><div class="cover c-${sw}"><span class="big" aria-hidden="true">${esc(big)}</span></div>
-        ${gone ? `<p class="t-cap live-gone" tabindex="-1">${esc(gone)}</p>` : ""}<div class="c-next-study" id="c-next-study"></div>
+        ${gone ? `<p class="t-cap live-gone" tabindex="-1">${esc(gone)}</p>` : ""}
         <article class="npage" id="c-npage">
           <div class="pico c-${sw}">${esc(icon)}</div>
           <h1 class="t-page ptitle" ${p && !study ? 'contenteditable="true"' : ""} spellcheck="false" id="c-n-title">${esc(title)}</h1>
           <div class="props">${props}</div>${bar}
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
-        </article></div>
+        </article>
+        <div class="c-next-study" id="c-next-study"></div></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
     if (focusGone) { focusGone = false; $<HTMLElement>("#v-notes .live-gone")?.focus(); }
-    // SK06.1: what to study next (live only); re-mounted with every render of the notes view.
+    // SK06.1: what to study next (live only); re-mounted with every render of the notes view. It follows the page, in
+    // reading order too: above it, the page's icon tile rode up onto its last lines (the 1440 E2E's finding #5).
     nextStudyOff?.(); const nextStudy = ctx.ui.renderNextStudy?.(must("#c-next-study")); nextStudyOff = nextStudy || undefined;
     if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); mountRatings(must("#c-npage")); mountStudySlides(must("#c-npage")); dirty = false; return; }
     const hold = $("#c-hold"); if (hold) bindHold(hold);

@@ -162,7 +162,7 @@ test("오늘: live's longer words wrap at a space — LCD captions stay in their
   const cap = declared(".tday-live .lcd-row .cap");
   assert.equal(cap["white-space"], "normal", "a caption wraps inside its 150px cell instead of running into the next");
   assert.equal(cap["overflow-wrap"], "normal", "and only at a space, never mid-word");
-  assert.ok(readFileSync(`${dir}style.css`, "utf8").includes("@media (max-width: 760px) {\n  .tday-live .strip-sum {"), "the summary rule is a ≤760px rule");
+  assert.ok(readFileSync(`${dir}style.css`, "utf8").replace(/\r\n/g, "\n").includes("@media (max-width: 760px) {\n  .tday-live .strip-sum {"), "the summary rule is a ≤760px rule");
   assert.equal(declared(".tday-live .strip-sum")["flex-wrap"], "wrap", "its parts wrap into rows");
   assert.equal(declared(".tday-live .strip-sum > *")["overflow-wrap"], "normal", "never a column of single syllables");
 });

@@ -36,7 +36,7 @@ export function initSettings(app: AppC): ViewMod {
           ${live ? '<p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>' : ""}
           <div class="acct-slot" id="c-set-slot"></div>
         </section>
-        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-browser"></div><div id="c-set-runs"></div><div id="c-set-attend"></div><div id="c-set-side"></div></aside>
+        <aside class="set-side" aria-label="연결 · 화면 · AI"><div id="c-set-conn"></div><div id="c-set-prefs"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-attend"></div><div id="c-set-runs"></div><div id="c-set-browser"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
     // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
@@ -123,7 +123,10 @@ export function initSettings(app: AppC): ViewMod {
     const vm = m();
     must("#c-set-sub").textContent = vm.source === "live" ? vm.demoLabel : "세션 · 권한 · 화면";
     must("#c-set-conn").innerHTML = sessionHTML(vm);
-    must("#c-set-side").innerHTML = prefsHTML(vm) + agentHTML(vm);
+    // the settings the student changes come first (연결, then 화면); what only reports state stays below them: 실행 기록,
+    // 브라우저 상태, 에이전트 and 오늘 사용량 (the 1440 E2E's finding #7: the 화면 card sat under five panes of diagnostics)
+    must("#c-set-prefs").innerHTML = prefsHTML(vm);
+    must("#c-set-side").innerHTML = agentHTML(vm);
   }
   /** A preference change only moves the two controls (the select keeps its focus). */
   function syncPrefs() {

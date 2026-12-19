@@ -202,6 +202,9 @@ export function timetableWord(m: ViewModel): string {
 /** Live: a count only the timetable knows (모름 while it cannot be read; 0 only when it answered with none). */
 export const courseCount = (m: ViewModel): string =>
   m.availability.courses.state === "ok" || m.availability.courses.state === "empty" ? `${m.courses.length}과목` : "과목 모름";
+/** Live, no course list yet: the sidebar's one row says the short timetable word and keeps core's full reason for its
+ *  title (the 오늘 hero is the one place that names the cause). */
+export const sideNoneWords = (m: ViewModel): { text: string; title: string } => ({ text: timetableWord(m), title: m.availability.courses.reason });
 /** The first clause of core's Korean reason ("아직 저장된 시간표가 없어요 · 설정에서 …" → its cause), for a one-line slot. */
 export const headOf = (reason: string): string => reason.split(" · ")[0]?.trim() ?? "";
 /** Core's run.ratio when a measured round backs it (RunView.round: '1/3', '이전 3/3'); null for 모름 or — (no round, no courses). */
@@ -289,7 +292,7 @@ export function initShell(app: AppC) {
     must("#c-side-sum").textContent = `${m.source === "live" ? courseCount(m) : `${m.courses.length}과목`} · 과목 보기`;
     must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}" title="${esc(c.name)}" aria-label="${esc(`${c.name} · ${courseWord(m, c)}`)}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(courseWord(m, c))}">${glyph(cState(c))}</span></a>`).join("")
       // live: no course list yet says why in one word (the 오늘 sidebar shows the count line instead)
-      || (m.source === "live" ? `<a href="#settings" class="side-none" title="${esc(m.availability.courses.reason)}"><span class="grow">${esc(timetableWord(m))}</span></a>` : "");
+      || (m.source === "live" ? ((w: { text: string; title: string }) => `<a href="#settings" class="side-none" title="${esc(w.title)}"><span class="grow">${esc(w.text)}</span></a>`)(sideNoneWords(m)) : "");
     // core's NeedsCount, never needs.length: 확인 중 while the queue is read, — for a live 0 (account actions only, the
     // rest is 모름), digits when counted; the pill turns green and the tab badge hides only when core says clear
     const nc = m.needsCount, word = !/^\d+$/.test(nc.badge);

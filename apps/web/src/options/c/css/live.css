@@ -125,7 +125,7 @@ section[aria-label="저장된 강의 자료"] [role="status"]:not(:empty) { padd
 .lms-study-drafts > section > p { margin: 0; font-size: 14px; }
 /* the live notes column is the preview's: 복습 노트, its ratings and slides share .npage's 720px column (core's 68ch
    inset left the note cards narrower than the rating cards under them) */
-#c-npage > .lms-study-drafts { max-width: none; margin-inline: 0; padding: 8px 0 0; }
+#c-npage > .lms-study-drafts { max-width: none; margin-inline: 0; padding: 28px 0 0; } /* right under the cover: the preview's title gap */
 .lms-study-drafts [data-study-block] { margin-top: 12px; }
 /* the course · week · status line and each block's who-said-it label are Korean words: SUIT, never a mono face's wide
    spaces (core's base.css draws the label in the system monospace) */
@@ -148,8 +148,9 @@ section[aria-label="저장된 강의 자료"] [role="status"]:not(:empty) { padd
 .lms-study-drafts section [data-study-source] { margin: 6px 0 0; padding: 10px 12px; border: 0; border-left: 2px solid var(--ink); border-radius: 0 var(--r-md) var(--r-md) 0; background: var(--field); }
 .lms-study-drafts [data-study-source] h4 { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
 .lms-study-drafts [data-study-source] mark { padding: 0 2px; border-radius: 2px; background: var(--acc); color: var(--acc-ink); }
-/* 다음에 공부할 것 (live/next-study.ts) above the notes: the same column, its notices quiet, each candidate a numbered card */
-.c-next-study > .next-study { max-width: 720px; margin: 0 auto 8px; padding: 20px 0 8px; }
+/* 다음에 공부할 것 (live/next-study.ts) under the page: the same column, a hairline apart, its notices quiet, each candidate a
+   numbered card */
+.c-next-study > .next-study { max-width: 720px; margin: 36px auto 0; padding: 22px 0 0; border-top: 1px solid var(--line); }
 .c-next-study > .next-study h2 { margin: 0 0 6px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
 .c-next-study > .next-study > p { margin: 2px 0; font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
 .c-next-study > .next-study > p[data-next-study-order] { font-size: 12px; color: var(--muted); }

@@ -25,6 +25,10 @@
 .npage { max-width: 720px; margin: 0 auto; position: relative; }
 .pico { width: 64px; height: 64px; margin-top: -32px; border-radius: 14px; display: grid; place-items: center; background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow-card); font-family: var(--f-px); font-size: 30px; position: relative; z-index: 1; }
 .ptitle { margin: 16px 0 10px; outline: none; }
+/* live: a missing-note line between the cover and the page takes the cover's edge; the icon tile then sits below it
+   instead of riding up onto its words */
+.npage-wrap > .live-gone { max-width: 720px; margin: 16px auto 0; box-sizing: border-box; }
+.live-gone + .npage > .pico { margin-top: 14px; }
 .props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); font-weight: 550; }
 .props .pk { display: inline-flex; align-items: center; gap: 6px; }
 .props .pk b { color: var(--ink); font-weight: 650; }
