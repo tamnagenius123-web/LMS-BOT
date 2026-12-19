@@ -48,6 +48,45 @@
 :root[data-motion="reduced"] .tray-state .spin { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tray-state .spin { animation: none; } }
 
+/* ---------- 원문 보기 · 과제 초안 (live/assignment-draft.ts): core mounts a bare section under the original. It takes
+   the dialog's 20px inset; the paid key is C's ink key, each draft an agent-draft card (dashed like notes' .aib, since
+   nothing is saved or submitted yet), 과제 원문의 근거 the original's ink quote rule, the rating C's chips ---------- */
+#lms-source-dialog > section[aria-label="과제 초안"] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; margin: 0 20px 20px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; word-break: keep-all; }
+#lms-source-dialog > section[aria-label="과제 초안"] > :not(button) { flex: 1 1 100%; min-width: 0; margin: 0; }
+#lms-source-dialog > section[aria-label="과제 초안"] > p { font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+/* an empty status stays a live region (out of the flow, never display: none); an empty draft slot takes no row */
+#lms-source-dialog > section[aria-label="과제 초안"] p[role="status"]:empty { position: absolute; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:empty { display: none; }
+#lms-source-dialog > section[aria-label="과제 초안"] button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; line-height: 1.35; text-align: center; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); transition: background var(--m-micro) linear, transform var(--m-press) var(--ease-out); }
+#lms-source-dialog > section[aria-label="과제 초안"] button:not(:disabled):hover { background: var(--field); }
+#lms-source-dialog > section[aria-label="과제 초안"] button:not(:disabled):active { transform: scale(.97); }
+/* the strong keys: 초안 만들기 (first) and each 저장 (after its draft's rating); 다듬기 · 열기 stay ghost */
+#lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button) { background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
+#lms-source-dialog > section[aria-label="과제 초안"] > button:first-child { min-height: 40px; padding-inline: 16px; font-size: 14px; }
+#lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button):not(:disabled):hover { background: #1f2330; }
+:root[data-theme="dark"] #lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button) { background: #f3f5fa; color: #0a0c12; box-shadow: inset 0 -1px 0 rgba(0,0,0,.18); }
+:root[data-theme="dark"] #lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button):not(:disabled):hover { background: #ffffff; }
+/* a key that has done its work (초안 만들기 once the draft is shown, 저장 once saved) reads as spent, not as an ink slab */
+#lms-source-dialog > section[aria-label="과제 초안"] button:disabled, :root[data-theme="dark"] #lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button):disabled { background: var(--field); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
+/* a draft: title, body, then the spans of the original it cites */
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> h3) { padding: 14px 16px 16px; border: 1.5px dashed var(--ink-soft); border-radius: 12px; background: color-mix(in srgb, var(--acc) 7%, var(--pane)); }
+#lms-source-dialog > section[aria-label="과제 초안"] > div > h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.4; font-weight: 750; letter-spacing: -.012em; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> h3) > p { margin: 0; font-size: 14px; line-height: 1.7; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div > h4 { margin: 14px 0 6px; font-size: 12px; line-height: 1.4; font-weight: 700; letter-spacing: .01em; color: var(--muted); }
+#lms-source-dialog > section[aria-label="과제 초안"] > div > h4:first-child { display: inline-flex; align-items: center; min-height: 22px; margin: 0 0 10px; padding: 3px 8px; border-radius: var(--r-xs); background: var(--ink); color: var(--pane); } /* 다듬은 초안 · 검토 전 */
+#lms-source-dialog > section[aria-label="과제 초안"] > div > ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div > ul > li { padding: 6px 10px; border-left: 2px solid var(--ink); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--pane); font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+/* 이 초안 어땠나요?: the question, two chips; 아쉬워요 opens the reason chips (pressed = ink ring + ✓, as calendar's .chip) */
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--pane); }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) > p { flex: 1 1 auto; margin: 0; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) > :is(div, p[role="status"]) { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) button { min-height: 36px; padding: 4px 12px; border-radius: 999px; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); outline: 2px solid transparent; outline-offset: -2px; }
+#lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) button[aria-pressed="true"]::after { content: "✓"; font-size: 11px; }
+/* focus: the dialog's ink ring + lime halo, restated over every key face above (pressed and dark ones included) */
+#lms-source-dialog > section[aria-label="과제 초안"] button:focus-visible, #lms-source-dialog > section[aria-label="과제 초안"] > div:has(> button) button[aria-pressed="true"]:focus-visible,
+:root[data-theme="dark"] #lms-source-dialog > section[aria-label="과제 초안"] > :is(button:first-child, div + button):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
+
 /* ---------- 보드 · 퀴즈 (board-quiz.ts dialog) ---------- */
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] { width: min(34rem, calc(100vw - 32px)); max-width: min(34rem, calc(100vw - 32px)) !important; padding: 20px 22px 18px; border: 0; border-radius: var(--r-xl); background: var(--pane); color: var(--ink); box-shadow: var(--shadow-pop); font-family: var(--f-ui); font-size: 14px; line-height: 1.55; }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]::backdrop { background: rgba(10, 12, 18, .32); }

@@ -250,7 +250,7 @@ a.verb { text-decoration: none; }
 .lms-btn--primary { background: var(--acc); color: var(--acc-ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 1px rgba(10,12,18,.14); }
 .lms-btn--ghost { background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
 :root[data-theme="dark"] .lms-btn:not(.lms-btn--primary):not(.lms-btn--ghost) { background: #f3f5fa; color: #0a0c12; }
-.lms-source__meta { font-family: var(--f-num); font-size: 12px; }
+.lms-source__meta { font-family: var(--f-ui); font-size: 12px; font-weight: 550; line-height: 1.5; } /* a long Korean title rides in it: SUIT, never mono-wide spaces */
 .lms-source__text { border-left: 2px solid var(--ink); border-radius: var(--r-md); background: var(--field); font-size: 15px; line-height: 1.7; }
 mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none; border-radius: 2px; }
 .lms-badge--review { background: var(--need); color: var(--need-ink); border-radius: var(--r-xs); font-family: var(--f-tag); }
