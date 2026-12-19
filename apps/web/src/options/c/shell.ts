@@ -44,7 +44,7 @@ export function shellHTML(live = false): string {
         <div class="side-tools">
           <button class="icon-btn" id="c-theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="c-theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
           <button class="icon-btn" id="c-reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="btn-link side-add" type="button" data-mat-add>＋ 자료 추가</button>
+          <button class="btn-link side-add" type="button" data-mat-add>+ 자료 추가</button>
         </div>
       </div>
     </aside>

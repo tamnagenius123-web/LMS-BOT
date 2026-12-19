@@ -166,3 +166,8 @@ test("오늘: live's longer words wrap at a space — LCD captions stay in their
   assert.equal(declared(".tday-live .strip-sum")["flex-wrap"], "wrap", "its parts wrap into rows");
   assert.equal(declared(".tday-live .strip-sum > *")["overflow-wrap"], "normal", "never a column of single syllables");
 });
+
+test("the 자료 추가 keys draw a plus the design's faces carry (U+FF0B fell to a system CJK face beside SUIT)", () => {
+  for (const file of [`${dir}shell.ts`, "apps/web/src/core/dialogs.ts"])
+    assert.doesNotMatch(readFileSync(file, "utf8"), /\uFF0B/, `${file}: no fullwidth plus`);
+});

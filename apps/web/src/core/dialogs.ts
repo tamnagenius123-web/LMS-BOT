@@ -256,7 +256,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
     matTitle.textContent = "자료함";
     const head = el("div", "lms-mat__head");
     head.append(el("p", "lms-dialog__note", "이 브라우저에 저장한 공지와 강의노트예요. 데모 데이터와 섞이지 않아요."),
-      btn("＋ 자료 추가", () => { entries.get(material)?.close(openAdd); }, "lms-btn lms-btn--primary"));
+      btn("+ 자료 추가", () => { entries.get(material)?.close(openAdd); }, "lms-btn lms-btn--primary"));
     const list = el("div", "lms-mat__list");
     if (!items.length) list.append(el("p", "lms-empty", "저장한 자료가 없습니다. ‘자료 추가’에서 첫 공지나 강의노트를 붙여넣으세요."));
     for (const m of items.slice((page - 1) * PAGE, page * PAGE)) {
