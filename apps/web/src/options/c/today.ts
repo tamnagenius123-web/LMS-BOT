@@ -5,6 +5,7 @@
 // State changes only go through ctx.actions; animations replay the diff between two models.
 // DP03.3: the 오늘 regions carry core's data-lms-region names (inside the templates that repaint them), the course chips
 // data-lms-item, and the morning drop stays down while core's first-run stage is up (html[data-lms-onb]).
+import { kstDate } from "../../core/kst.js";
 import type { Change, CourseView, InboxItemView, MaterialView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import {
@@ -23,8 +24,8 @@ function shouldDrop(): boolean {
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;
   if (q.get("drop") === "0" || q.has("state")) return false;
-  try { // once per tab session, keyed by date; a blocked sessionStorage skips the drop
-    const today = new Date().toISOString().slice(0, 10);
+  try { // once per tab session, keyed by the Seoul day (U139: the UTC day turns at 09:00 KST); a blocked sessionStorage skips the drop
+    const today = kstDate(new Date().toISOString());
     if (sessionStorage.getItem(DROP_KEY) === today) return false;
     sessionStorage.setItem(DROP_KEY, today);
     return true;

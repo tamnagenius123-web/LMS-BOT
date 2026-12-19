@@ -375,18 +375,31 @@ export function bindLiveConnectivity(win: Window, source: Pick<LiveController, "
   if (win.navigator.onLine === false) source.offline();
 }
 
-const KST_OFFSET_MS = 9 * 3_600_000, DAY_MS = 86_400_000;
+const KST_OFFSET_MS = 9 * 3_600_000, DAY_MS = 86_400_000, DAY_RETRY_MS = 60_000, DAY_RETRIES = 15;
 /** U75: the usage counter's day is the Seoul day, so the card reads usage again just after each 00:00 KST. A hidden page
- *  skips it (refreshUsage does nothing while suspended) and reads everything again when shown (resume). */
-export function bindUsageDay(win: Pick<Window, "setTimeout" | "clearTimeout">, source: Pick<LiveController, "refreshUsage">,
+ *  skips it (refreshUsage does nothing while suspended) and reads everything again when shown (resume).
+ *  U139: midnight comes from the device clock, the counter's day from the server's. A fast device clock re-reads before
+ *  the server's day rolls over, so while the answer still names an earlier Seoul day than the device's, it reads again
+ *  every minute, at most 15 times (a skew of up to about a quarter of an hour), then waits for the next midnight. */
+export function bindUsageDay(win: Pick<Window, "setTimeout" | "clearTimeout">, source: Pick<LiveController, "refreshUsage" | "snapshot">,
   now: () => number = () => Date.now()): () => void {
-  let timer: number | undefined;
+  let timer: number | undefined, stopped = false;
+  const seoulDay = () => new Date(now() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  const reread = (left: number) => {
+    const want = seoulDay();
+    void source.refreshUsage().then(() => {
+      if (stopped) return;
+      const usage = source.snapshot().usage;
+      if (left > 0 && usage?.status === "ready" && usage.value.day < want) timer = win.setTimeout(() => reread(left - 1), DAY_RETRY_MS);
+      else schedule();
+    });
+  };
   const schedule = () => {
     const wait = DAY_MS - ((now() + KST_OFFSET_MS) % DAY_MS) + 1_000;
-    timer = win.setTimeout(() => { void source.refreshUsage(); schedule(); }, wait);
+    timer = win.setTimeout(() => reread(DAY_RETRIES), wait);
   };
   schedule();
-  return () => win.clearTimeout(timer);
+  return () => { stopped = true; win.clearTimeout(timer); };
 }
 
 /** A tab may return to a cookie changed by a different tab, including without a page navigation. */
