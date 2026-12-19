@@ -5,6 +5,7 @@
     "@fontsource-variable/pretendard": "5.2.2",
     "@types/node": "26.6.11",
     "ajv": "8.20.0",
+    "playwright": "1.63.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "wrangler": "4.169.0"

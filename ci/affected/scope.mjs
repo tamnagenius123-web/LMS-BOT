@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { importsFromDisk, selectChromium, unlisted } from './chromium.mjs';
 import { choose, enumerate } from './selector.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -83,7 +85,8 @@ function gitRev(rev) {
 }
 
 function writeOutput(flags) {
-  const line = `lean=${flags.lean}\nffmpeg=${flags.ffmpeg}\nbase=${flags.base}\n`;
+  const line = `lean=${flags.lean}\nffmpeg=${flags.ffmpeg}\nbase=${flags.base}\n`
+    + `chromium=${flags.chromium}\nplaywright=${flags.playwright}\n`;
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line);
   else process.stdout.write(line);
 }
@@ -98,10 +101,18 @@ function main() {
     try { selection = choose(enumerate(), files.map(file => ['M', file])); }
     catch { selection = null; }
   }
+  // DP04.40: the browser is installed only when the diff selects a Chromium script (a push selects them all)
+  // (or the diff adds or edits a script the manifest does not name, which that step then refuses)
+  const manifest = JSON.parse(readFileSync(resolve(root, 'ci/affected/chromium-manifest.json'), 'utf8'));
+  const chromium = selectChromium(manifest, files, importsFromDisk(root));
+  const scripts = readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('-chromium.mjs')).map(name => 'tests/' + name);
+  const newScript = unlisted(manifest, scripts).some(file => files?.includes(file));
   writeOutput({
     lean: needsLean(files, registry),
     ffmpeg: needsFfmpeg(files, selection),
     base: base ?? '',
+    chromium: chromium.scripts.length > 0 || newScript,
+    playwright: createRequire(resolve(root, 'package.json'))('playwright/package.json').version,
   });
 }
 
