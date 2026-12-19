@@ -14,6 +14,7 @@ import { initNotes } from "./notes.js";
 import { initOverlays } from "./overlays.js";
 import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
+import { runStartGate } from "./start-gate.js";
 import { initToday } from "./today.js";
 import { initTodayLive } from "./today-live.js";
 import { guardViews } from "./view-guard.js";
@@ -71,6 +72,8 @@ export const optionC: OptionUI = {
     shell.paint();
     shell.show(ctx.route.view, ctx.route.sub, true);
     requestAnimationFrame(shell.moveInd);
+    // Google account → own AI key → model plan; finished, the school account (4th step) opens in 설정's account panel
+    if (live) void runStartGate(document).then(how => { if (how === "done" && current?.app === app) afterOverlayPops(() => ctx.ui.openConnections()); });
     current = { app, off, unguard, unhistory, root };
   },
   unmount() {
@@ -80,6 +83,7 @@ export const optionC: OptionUI = {
     for (const v of Object.values(app.views)) { try { v.dispose?.(); } catch (err) { console.error(err); } }
     app.life.dispose(); // parks the account panel before the option's nodes go (core parked it already on a switch)
     root.getAnimations({ subtree: true }).forEach(a => { try { a.cancel(); } catch { /* gone */ } });
+    document.querySelector(".c-gate")?.remove();
     document.documentElement.classList.remove("full", "c-vt-theme");
     document.title = "LMS-BOT";
     root.replaceChildren();

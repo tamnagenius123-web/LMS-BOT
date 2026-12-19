@@ -18,6 +18,7 @@
 @import "./css/study-slides.css";
 @import "./css/workspace.css";
 @import "./css/reflow.css";
+@import "./css/start-gate.css";
 
 /* ---------- port: core motion tokens (ease-out exits, springs bounce ≤ .15) and core hooks in C's palette ---------- */
 :root {

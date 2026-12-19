@@ -4,7 +4,10 @@ import { isAppTenant } from "./authority-scope.js";
 import type { UserRuntimeStubLike } from "./user-runtime-do.js";
 
 type RuntimeFences = Pick<UserRuntimeStubLike, "setSessionFence" | "revokeSessionFences" | "revokeSessionFence">;
-type IdentityStub = Pick<UserIdentityAuthority, "bind" | "beginConnection" | "readSession" | "putSession" | "revokeOwnerSessions" | "revokeSession">;
+type IdentityStub = Pick<UserIdentityAuthority, "bind" | "beginConnection" | "readSession" | "putSession" | "revokeOwnerSessions" | "revokeSession"
+  | "signIn" | "readProfile">;
+/** Who the student signed in as (Google sign-in): shown back to them, never used as authority. */
+export interface IdentityProfile { provider: "google"; email: string; name: string }
 export interface UserIdentityNamespace {
   idFromName(name: string): { toString(): string };
   get(id: { toString(): string }): IdentityStub;
@@ -24,6 +27,8 @@ export class UserIdentityAuthority {
       epoch INTEGER NOT NULL DEFAULT 0, revoke_pending INTEGER NOT NULL DEFAULT 0) STRICT`);
     sql.run(`CREATE TABLE IF NOT EXISTS identity_sessions (
       digest TEXT PRIMARY KEY, session_json TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT`);
+    sql.run(`CREATE TABLE IF NOT EXISTS identity_profile (
+      singleton INTEGER PRIMARY KEY CHECK(singleton = 1), provider TEXT NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL) STRICT`);
   }
 
   bind(tenantId: string, userId: string): Promise<number> {
@@ -50,25 +55,48 @@ export class UserIdentityAuthority {
   }
 
   putSession(tenantId: string, digest: string, raw: unknown, expectedEpoch?: number): Promise<void> {
+    return this.serialize(() => this.writeSession(tenantId, digest, raw, expectedEpoch));
+  }
+
+  /** Google sign-in (DESIGN §6.1, #964): the tenant is derived from the Google account's own id, so the same account
+   *  reaches the same owner on every device and after a sign-out. Binds the owner on first use and adds this browser's
+   *  session at the current epoch; the owner's other sessions stay signed in. The profile is replaced each time. */
+  signIn(tenantId: string, digest: string, raw: unknown, profile: IdentityProfile): Promise<void> {
     return this.serialize(async () => {
-      this.validateDigest(digest);
-      const owner = await this.owner(tenantId);
-      if (!owner || owner.revoke_pending !== 0) throw new Error("identity unavailable");
-      if (expectedEpoch !== undefined && expectedEpoch !== owner.epoch) throw new Error("identity epoch changed");
-      const session = currentAppSession(raw);
-      if (!session || session.tenantId !== tenantId || session.userId !== owner.user_id
-          || Object.keys(raw as object).some(key => !Object.hasOwn(session, key))) {
-        throw new TypeError("invalid identity session");
-      }
-      const json = JSON.stringify(session);
-      const [existing] = this.sql.rows("SELECT session_json, revoked FROM identity_sessions WHERE digest = ?", digest);
-      if (existing) {
-        if (existing.revoked !== 0 || existing.session_json !== json) throw new Error("identity session conflict");
-        return;
-      }
-      await this.runtime.setSessionFence(digest, session);
-      this.sql.run("INSERT INTO identity_sessions (digest, session_json) VALUES (?, ?)", digest, json);
+      if (profile?.provider !== "google" || typeof profile.email !== "string" || profile.email.length > 254
+        || typeof profile.name !== "string" || profile.name.length > 200) throw new TypeError("invalid identity profile");
+      const epoch = await this.bindOwner(tenantId, tenantId);
+      await this.writeSession(tenantId, digest, raw, epoch);
+      this.sql.run(`INSERT INTO identity_profile (singleton, provider, email, name) VALUES (1, ?, ?, ?)
+        ON CONFLICT (singleton) DO UPDATE SET provider = excluded.provider, email = excluded.email, name = excluded.name`,
+      profile.provider, profile.email, profile.name);
     });
+  }
+
+  async readProfile(tenantId: string): Promise<IdentityProfile | null> {
+    if (!await this.owner(tenantId)) return null;
+    const [row] = this.sql.rows("SELECT provider, email, name FROM identity_profile WHERE singleton = 1");
+    return row?.provider === "google" ? { provider: "google", email: String(row.email), name: String(row.name) } : null;
+  }
+
+  private async writeSession(tenantId: string, digest: string, raw: unknown, expectedEpoch?: number): Promise<void> {
+    this.validateDigest(digest);
+    const owner = await this.owner(tenantId);
+    if (!owner || owner.revoke_pending !== 0) throw new Error("identity unavailable");
+    if (expectedEpoch !== undefined && expectedEpoch !== owner.epoch) throw new Error("identity epoch changed");
+    const session = currentAppSession(raw);
+    if (!session || session.tenantId !== tenantId || session.userId !== owner.user_id
+        || Object.keys(raw as object).some(key => !Object.hasOwn(session, key))) {
+      throw new TypeError("invalid identity session");
+    }
+    const json = JSON.stringify(session);
+    const [existing] = this.sql.rows("SELECT session_json, revoked FROM identity_sessions WHERE digest = ?", digest);
+    if (existing) {
+      if (existing.revoked !== 0 || existing.session_json !== json) throw new Error("identity session conflict");
+      return;
+    }
+    await this.runtime.setSessionFence(digest, session);
+    this.sql.run("INSERT INTO identity_sessions (digest, session_json) VALUES (?, ?)", digest, json);
   }
 
   revokeOwnerSessions(tenantId: string, userId: string, expectedEpoch?: number): Promise<number> {

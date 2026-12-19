@@ -23,7 +23,8 @@ test("a key entry is a password field without autocomplete, and a connected key 
   const on = aiKeyHTML({ status: "connected", models, credits: { remaining: 1200, quota: 5000, renews: "2026-10-01" } });
   assert.doesNotMatch(on, /type="password"/); // presence and status only
   assert.match(text(on), /값은 다시 표시하지 않아요/);
-  assert.match(text(on), /deepseek-v4\.1-flash \/ glm-5\.3-flash · 추론 높음/);
+  assert.match(text(on), /deepseek-v4\.1-flash \/ glm-5\.3-flash/);
+  assert.match(on, /data-ai="plan"/); // the student's own model and reasoning level are chosen, not pinned (owner 2026-12-19)
   assert.match(on, /role="meter"[^>]*aria-valuenow="24"/);
   assert.match(text(on), /1,200 \/ 5,000 크레딧/);
   assert.match(text(on), /마스킹 5크레딧 \+ 토큰/);

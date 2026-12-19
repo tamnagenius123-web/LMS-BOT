@@ -1,0 +1,79 @@
+/* Start gate (start-gate.ts): Google account → AI key in the vault → model and reasoning level per tier.
+   An LCD rail for the steps beside one silver pane; the one lime accent marks the step's action. */
+.c-gate { position: fixed; inset: 0; z-index: 2147482800; display: grid; place-items: center; padding: 24px; overflow-y: auto;
+  background: radial-gradient(1200px 600px at 20% 0%, color-mix(in srgb, var(--acc) 18%, transparent), transparent 60%),
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 24px 24px, var(--canvas);
+  font-family: var(--f-ui); color: var(--ink); animation: c-gate-in var(--m-panel, 260ms) var(--ease-out, ease-out) both; }
+.c-gate.out { animation: c-gate-out 200ms var(--ease-in, ease-in) both; }
+@keyframes c-gate-in { from { opacity: 0; } }
+@keyframes c-gate-out { to { opacity: 0; } }
+.c-gate__card { position: relative; display: grid; grid-template-columns: 210px minmax(0, 1fr); width: min(880px, 100%);
+  border-radius: var(--r-xl); background: var(--pane); box-shadow: var(--shadow-pop); overflow: hidden;
+  animation: c-gate-rise 420ms var(--spring-settle, ease-out) both; }
+@keyframes c-gate-rise { from { transform: translateY(14px) scale(.985); opacity: 0; } }
+
+.c-gate__rail { margin: 0; padding: 28px 18px; list-style: none; display: flex; flex-direction: column; gap: 6px;
+  background: linear-gradient(180deg, var(--lcd-2), var(--lcd)); color: var(--lcd-muted); font: 500 13px/1.4 var(--f-ui); }
+.c-gate__rail li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--r-sm); }
+.c-gate__rail .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--lcd-line);
+  font: 400 12px/1 var(--f-num); color: var(--lcd-ink); }
+.c-gate__rail .now { background: color-mix(in srgb, var(--acc) 12%, transparent); color: var(--lcd-ink); }
+.c-gate__rail .now .n { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
+.c-gate__rail .done { color: var(--lcd-ink); }
+.c-gate__rail .done .n { border-color: var(--acc-line); color: var(--acc); }
+
+.c-gate__body { padding: 32px 36px 30px; min-height: 420px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.c-gate__mascot { width: 96px; height: 96px; margin: -6px 0 -2px -8px; image-rendering: auto; }
+.c-gate__body h2 { margin: 0; font: 400 28px/1.15 var(--f-display); letter-spacing: -.01em; }
+.c-gate__lead { margin: 0; max-width: 56ch; color: var(--ink-soft); font-size: 15px; line-height: 1.6; }
+.c-gate__who { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font: 400 13px/1 var(--f-num); }
+.c-gate__who .tag { padding: 3px 6px; border-radius: var(--r-xs); background: var(--ink); color: var(--pane); font: 400 10px/1 var(--f-tag); letter-spacing: .04em; }
+.c-gate__note, .c-gate__fine { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.c-gate__err { margin: 4px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--fail-soft); color: var(--fail); font-size: 13.5px; }
+
+.c-gate__google { display: inline-flex; align-items: center; gap: 12px; margin-top: 10px; padding: 13px 22px 13px 14px; border-radius: 999px;
+  background: var(--ink); color: var(--pane); font: 600 15px/1 var(--f-ui); text-decoration: none; box-shadow: var(--bevel);
+  transition: transform var(--m-press) var(--ease-out), box-shadow var(--m-quick) var(--ease-out); }
+.c-gate__google .g { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #1a73e8; font: 700 16px/1 var(--f-ui); }
+.c-gate__google:hover { box-shadow: 0 0 0 4px var(--acc); }
+.c-gate__google:active { transform: scale(.98); }
+
+.c-gate__vault, .c-gate__plan { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 6px; }
+.c-gate__vault label { font: 600 12.5px/1 var(--f-ui); color: var(--muted); letter-spacing: .03em; }
+.c-gate__field { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--field-edge);
+  background: var(--lcd); color: var(--lcd-ink); box-shadow: inset 0 2px 6px rgba(0,0,0,.35); }
+.c-gate__field input { flex: 1; min-width: 0; height: 48px; border: 0; outline: 0; background: transparent; color: inherit; font: 400 16px/1 var(--f-num); letter-spacing: .12em; }
+.c-gate__field input:focus-visible { outline: none; }
+.c-gate__field:focus-within { box-shadow: inset 0 2px 6px rgba(0,0,0,.35), 0 0 0 3px var(--acc); }
+
+.c-gate__go { align-self: flex-start; margin-top: 4px; padding: 12px 20px; border: 1px solid var(--acc-line); border-radius: var(--r-md);
+  background: var(--acc); color: var(--acc-ink); font: 700 14.5px/1 var(--f-ui); cursor: pointer; box-shadow: var(--bevel);
+  transition: transform var(--m-press) var(--ease-out); }
+.c-gate__go:active { transform: scale(.98); }
+.c-gate__go:disabled { opacity: .6; cursor: progress; }
+
+.c-gate__tier { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--field); box-shadow: var(--bevel); }
+.c-gate__tierhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.c-gate__tierhead b { font: 700 14px/1 var(--f-ui); margin-right: 4px; }
+.c-gate__tasks { display: flex; flex-wrap: wrap; gap: 4px; }
+.c-gate__tasks .chip { padding: 3px 7px; border-radius: 999px; background: var(--pane); border: 1px solid var(--line); color: var(--ink-soft); font-size: 11.5px; line-height: 1.2; }
+.c-gate__pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.c-gate__pick select { flex: 1 1 260px; min-width: 0; height: 38px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--field-edge);
+  background: var(--pane); color: var(--ink); font: 400 13px/1 var(--f-num); }
+.c-gate__levels { display: inline-flex; padding: 3px; border-radius: var(--r-sm); background: var(--field-2); border: 1px solid var(--line); }
+.c-gate__levels button { min-width: 52px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font: 600 12.5px/1 var(--f-ui); cursor: pointer; }
+.c-gate__levels button[aria-checked="true"] { background: var(--ink); color: var(--pane); }
+.c-gate__levels button:disabled { opacity: .4; cursor: not-allowed; }
+
+.c-gate__later { position: absolute; top: 14px; right: 16px; padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: 400 12px/1 var(--f-tag); cursor: pointer; }
+.c-gate__later:hover { background: var(--field); color: var(--ink); }
+.c-gate :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .c-gate { padding: 0; place-items: stretch; }
+  .c-gate__card { grid-template-columns: 1fr; border-radius: 0; min-height: 100dvh; }
+  .c-gate__rail { flex-direction: row; overflow-x: auto; padding: 12px; }
+  .c-gate__rail li { white-space: nowrap; }
+  .c-gate__body { padding: 22px 20px; }
+}
+@media (prefers-reduced-motion: reduce) { .c-gate, .c-gate__card { animation-duration: 1ms; } }

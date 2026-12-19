@@ -169,6 +169,9 @@ export async function loadStudentConnection(fetcher: typeof fetch = fetch): Prom
   } catch { return { kind: "unavailable" }; }
 }
 
+// The verification may wait for the student to finish the school login in a browser window (the local agent's takeover,
+// scripts/local/ssu.ts, up to 180 s), so the browser waits past it.
+export const CONNECT_WAIT_MS = 240_000;
 export async function submitStudentConnection(
   fetcher: typeof fetch = fetch, loginId: string, password: string,
 ): Promise<ConnectionSubmit> {
@@ -176,7 +179,7 @@ export async function submitStudentConnection(
     const response = await fetcher("/api/student/connect", {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ loginId, password }), signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({ loginId, password }), signal: AbortSignal.timeout(CONNECT_WAIT_MS),
     });
     if (response.status === 400) return { kind: "invalid_input" };
     return readConnectionResponse(response);

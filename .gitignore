@@ -27,3 +27,4 @@ student-data/
 private-exports/
 __pycache__/
 *.py[cod]
+.local/

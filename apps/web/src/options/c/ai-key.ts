@@ -54,11 +54,11 @@ export async function settleSend(sent: AiKeyState, reread: () => Promise<AiKeySt
 /** The pane's HTML for one state. `preview`: the synthetic story (tag dashed, nothing sent). `note`: what the last
  *  sent key did (U112). `rotating`: a connected key with the new-key field and 취소 under it. */
 export function aiKeyHTML(s: AiKeyState, preview = false, note: AiKeyNote | null = null, rotating = false): string {
-  const models = (m: string[]) => `<div class="ai-models"><span class="ai-lbl">사용 모델</span><span class="t-mono ai-m">${m.map(esc).join(" / ")} · 추론 높음</span></div>`;
+  const models = (m: string[]) => `<div class="ai-models"><span class="ai-lbl">사용 모델</span><span class="t-mono ai-m">${m.map(esc).join(" / ")}</span></div>`;
   const row = (tag: string) => `<div class="sess-row"><span class="grow">내 게이트웨이 키</span>${tag}</div>`;
   const why = (t: string) => `<p class="t-cap muted set-why" id="c-ai-why" role="status">${esc(note ? noteText(note, s) : rotating ? "새 키를 확인하기 전까지 지금 키를 그대로 써요" : t)}</p>`;
   const manage = rotating ? form("새 키 확인", null, "새 게이트웨이 API 키") + '<div class="ai-acts"><button class="btn btn-ghost btn-xs" type="button" data-ai="cancel">취소</button></div>'
-    : `<div class="ai-acts"><button class="btn btn-ghost btn-xs" type="button" data-ai="rotate">키 바꾸기</button><button class="btn btn-ghost btn-xs" type="button" data-ai="disconnect">연결 끊기</button></div>`;
+    : `<div class="ai-acts"><button class="btn btn-ghost btn-xs" type="button" data-ai="plan">모델·사고 수준</button><button class="btn btn-ghost btn-xs" type="button" data-ai="rotate">키 바꾸기</button><button class="btn btn-ghost btn-xs" type="button" data-ai="disconnect">연결 끊기</button></div>`;
   const recheck = '<div class="ai-acts"><button class="btn btn-ghost btn-xs" type="button" data-ai="recheck">다시 확인</button></div>';
   let body: string;
   switch (s.status) {
@@ -107,6 +107,11 @@ export function mountAiKey(host: HTMLElement, o: { preview: boolean; send?: (key
   host.addEventListener("click", e => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-ai]") : null; if (!b) return;
     if (b.dataset.ai === "rotate") { rotating = true; note = null; render(); host.querySelector<HTMLInputElement>("#c-ai-key")?.focus(); }
+    // The model and reasoning level per task tier are chosen in the start gate's plan step (start-gate.ts, ?setup=1).
+    else if (b.dataset.ai === "plan") {
+      if (o.preview) { const w = host.querySelector("#c-ai-why"); if (w) w.textContent = "미리보기에서는 모델을 바꾸지 않아요"; }
+      else { const u = new URL(location.href); u.searchParams.set("setup", "1"); location.assign(u); }
+    }
     else if (b.dataset.ai === "cancel") { rotating = false; render(); host.querySelector<HTMLElement>('[data-ai="rotate"]')?.focus(); }
     else if (o.preview || !o.act) { const w = host.querySelector("#c-ai-why"); if (w) w.textContent = "미리보기에서는 연결을 끊지 않아요"; }
     else o.act(b.dataset.ai === "signin" ? "signin" : b.dataset.ai === "recheck" ? "recheck" : "disconnect", b);

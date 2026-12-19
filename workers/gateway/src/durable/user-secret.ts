@@ -19,6 +19,7 @@ import { isAppTenant } from "./authority-scope.js";
 import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
 import { StudentAiKeyStore } from "./student-ai-key.js";
 import type { StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
+import type { StudentModelPlanView } from "../../../../packages/contracts/src/student-model-plan.js";
 import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { WorkspaceAuthority } from "./workspace-authority.js";
@@ -214,6 +215,15 @@ export class UserSecretAuthority {
     await this.authorize(tenantId, userId);
     return this.aiKeys().disconnect(tenantId, userId);
   }
+  // The student's own model and reasoning level per task tier on that key.
+  async studentModelPlanView(tenantId: string, userId: string): Promise<StudentModelPlanView> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().planView(tenantId, userId);
+  }
+  async studentModelPlanSet(tenantId: string, userId: string, plan: unknown): Promise<StudentModelPlanView | null> {
+    await this.authorize(tenantId, userId);
+    return this.aiKeys().setPlan(tenantId, userId, plan, new Date(this.domainPorts?.now?.() ?? Date.now()));
+  }
   private aiKeys(): StudentAiKeyStore {
     return new StudentAiKeyStore(this.sql, this.vaultEnv, this.proposalTransport ?? fetch);
   }
@@ -253,7 +263,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "paidRequestStates" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
   | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
-  | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
+  | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect" | "studentModelPlanView" | "studentModelPlanSet"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
   | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick" | "workspaceExportSlides" | "workspaceAttempt">;
 
