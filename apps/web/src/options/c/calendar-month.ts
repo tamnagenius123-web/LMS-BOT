@@ -106,6 +106,25 @@ export function calendarState(vm: ViewModel): CalState {
   return ok;
 }
 
+/** The side column's two notes (과목 · 날짜 후보). While the calendar cannot show (loading · empty · unavailable) its state card
+ *  in the body is the one place that gives the reason; the side column only says what each section will hold, so the
+ *  reason is not printed three times. In 플랜 (no state card) the 과목 note keeps core's reason. */
+export function sideNotes(vm: ViewModel, st: CalState, plan: boolean): { courses: string; candidates: string } {
+  const blocked = !plan && (st.kind === "loading" || st.kind === "empty" || st.kind === "unavailable");
+  const courses = vm.source !== "live" || vm.availability.courses.state === "ok" ? ""
+    : blocked ? "시간표의 과목이 여기 필터로 놓여요" : vm.availability.courses.reason;
+  return { courses, candidates: blocked ? "공지 본문에서 찾은 날짜 후보가 여기 모여요" : "" };
+}
+
+/** The live week's empty time grid says why it is empty and what fills it; null when a class sits in the shown days. */
+export function weekEmptyWords(vm: ViewModel, days: number[], shown: (courseId: string) => boolean): string | null {
+  if (vm.source !== "live") return null;
+  const here = vm.week.events.filter(e => days.includes(e.day));
+  if (here.some(e => shown(e.courseId))) return null;
+  if (here.length) return "고른 과목의 수업이 시간 칸에 없어요 · 왼쪽 과목 필터에서 다른 과목을 골라 보세요";
+  if (vm.week.allDay.some(a => a.kind === "class" && days.includes(a.day))) return "수업 시각을 아직 몰라 시간 칸이 비어 있어요 · 수업은 위 종일 줄에 요일·교시로 놓였어요";
+  return "시간 칸에 놓을 수업이 없어요 · 시간표에 요일·교시가 있는 수업이 여기 놓여요";
+}
 /** The plan's proposal-count line: zero, one and many read naturally; unknown never prints a number. */
 export function proposalWord(n: number, known: boolean): string {
   if (!known) return "제안 작업은 아직 모름";
