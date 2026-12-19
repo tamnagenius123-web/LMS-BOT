@@ -22,7 +22,7 @@ const session = (owner: string) => ({ tenantId: owner, userId: owner, enabledCap
 
 // The owner's real secret authority on SQLite, reached through a fake
 // USER_SECRET namespace, and a fake Google token/revoke endpoint.
-export async function setup(opts: { configured?: boolean; granted?: (requested: string) => string;
+export async function setup(opts: { configured?: boolean; redirect?: string; granted?: (requested: string) => string;
   api?: (url: URL, init: RequestInit) => Response | Promise<Response>; objects?: ObjectStorePort;
   calendar?: () => { page(owner: { tenantId: string; userId: string }, cursor: string | undefined, authorize: () => Promise<void>):
     Promise<{ events: readonly CalendarEventData[]; cursor: string | null }> } | undefined } = {}) {
@@ -58,7 +58,8 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
   };
   const byDigest = new Map([[await sessionDigest(tokenA), session(ownerOf(tokenA))], [await sessionDigest(tokenB), session(ownerOf(tokenB))]]);
   const env = { APP_SESSIONS: { async readSession(digest: string) { return byDigest.get(digest) ?? null; } }, USER_SECRET,
-    ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: secretEnv.GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
+    ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: secretEnv.GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}),
+    ...(opts.redirect ? { GOOGLE_WORKSPACE_REDIRECT_URI: opts.redirect } : {}) };
   const call = (path: string, token = tokenA, init: RequestInit = {}) => {
     const request = new Request(origin + path,
       { ...init, headers: { cookie: "__Host-lms-session=" + token, ...(init.headers as Record<string, string> ?? {}) } });
