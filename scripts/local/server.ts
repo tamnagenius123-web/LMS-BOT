@@ -10,6 +10,7 @@ import gateway, { type GatewayEnv } from "../../workers/gateway/src/index.js";
 import { withStudentWeb } from "../../workers/gateway/src/web-serving.js";
 import { collectorService, type CollectorEnv } from "../../workers/collector/src/index.js";
 import { studentCollectionAuthority } from "../../workers/gateway/src/student-collection-authority.js";
+import { WORKSPACE_CALLBACK_PATH } from "../../workers/gateway/src/student-workspace.js";
 import { domainPaidGateway } from "../../workers/gateway/src/domain-paid.js";
 import { digestService } from "../../workers/digest/src/index.js";
 import { studyService } from "../../workers/study/src/index.js";
@@ -44,15 +45,19 @@ const STAGES: Record<Stage, string> = { browser: "Chrome 창을 열어요", rest
   failed: "실패" };
 const masterKey = localMasterKey(root);
 const bucket = sqliteBucket(join(root, "vault.sqlite")), objects = r2ObjectStore(bucket);
-const secretEnv: Record<string, string> = { LMS_BOT_MASTER_KEY: masterKey };
 const clientId = setting("GOOGLE_OAUTH_CLIENT_ID", "365941633491-4rdqbtvt1d99kefa9d8it4t6jaf8gf7n.apps.googleusercontent.com")!;
 const clientSecret = setting("GOOGLE_OAUTH_CLIENT_SECRET");
+// The owner's secret authority builds the Google Workspace OAuth client from its own env, as a Durable Object does from
+// the Worker's vars and secrets; without these it answers 'unavailable' and the Workspace connect never leaves the app.
+const secretEnv: Record<string, string> = { LMS_BOT_MASTER_KEY: masterKey,
+  ...(clientSecret ? { GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
 const school = localSchool({ root, masterKey, term, chromePath: setting("LMS_LOCAL_CHROME"), headless: setting("LMS_LOCAL_HEADLESS") === "1",
   log: (stage, detail) => console.log(`[${stamp()}] 학교 · ${STAGES[stage]}${detail ? " · " + detail : ""}`) });
 const audit = nodeSqlitePort(join(root, "audit.sqlite"));
 
 const env = { ...localAuthorities(root, secretEnv, bucket), ...secretEnv, VAULT: bucket, AUDIT: new SqliteAudit(audit.sql),
   GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret, GOOGLE_SIGN_IN_REDIRECT_URI: httpOrigin + "/api/auth/google/callback",
+  GOOGLE_WORKSPACE_REDIRECT_URI: httpOrigin + WORKSPACE_CALLBACK_PATH,
   DIGEST: { fetch: (request: Request) => digestService.fetch(request, { OBJECTS: objects, AUDIT: new ObjectAudit(objects) }) },
   LMS_VERIFY: school.verify } as GatewayEnv;
 env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: objects, AUDIT: new ObjectAudit(objects), DOMAIN_MODEL: domainPaidGateway(env) }) };
@@ -101,5 +106,6 @@ const server = createServer(async (req, res) => {
 server.listen(port, "127.0.0.1", () => {
   console.log(`LMS-BOT 로컬 서버: ${httpOrigin}`);
   console.log(`  Google 로그인: ${clientSecret ? "켜짐" : "꺼짐 (.dev.vars에 GOOGLE_OAUTH_CLIENT_SECRET이 없어요)"} · 리디렉트 URI ${httpOrigin}/api/auth/google/callback`);
+  console.log(`  Google Workspace 연결: ${clientSecret ? "켜짐" : "꺼짐"} · 리디렉트 URI ${httpOrigin}${WORKSPACE_CALLBACK_PATH}`);
   console.log(`  학기 ${term} · 상태 폴더 ${root}`);
 });

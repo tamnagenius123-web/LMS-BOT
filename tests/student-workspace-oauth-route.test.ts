@@ -45,6 +45,18 @@ test("connect redirects to Google with PKCE; the callback exchanges once and the
   } finally { s.close(); }
 });
 
+test("a fixed redirect URI (the local http server) is the one sent to Google at consent and at the exchange", async () => {
+  // Loopback serves plain http while the gateway sees https, so origin + path names a URL nothing listens on.
+  const local = "http://localhost:8787/api/student/workspace/oauth/callback";
+  const s = await setup({ redirect: local });
+  try {
+    const google = await s.connect();
+    assert.equal(google.searchParams.get("redirect_uri"), local);
+    await s.call(`/api/student/workspace/oauth/callback?state=${google.searchParams.get("state")}&code=synthetic-code`);
+    assert.equal(s.google[0]!.form.redirect_uri, local);
+  } finally { s.close(); }
+});
+
 test("a forged state, a denied consent and another owner's state never reach Google", async () => {
   const s = await setup();
   try {

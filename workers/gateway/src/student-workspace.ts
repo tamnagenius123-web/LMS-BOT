@@ -37,9 +37,12 @@ export interface StudentWorkspaceEnv extends AuthorityBindings {
   // authority reads the values.
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  /** A fixed callback URI (local development: the registered http://localhost one); else origin + the callback path. */
+  GOOGLE_WORKSPACE_REDIRECT_URI?: string;
 }
 
 export const WORKSPACE_CALLBACK_PATH = "/api/student/workspace/oauth/callback";
+const callbackUri = (env: StudentWorkspaceEnv, url: URL) => env.GOOGLE_WORKSPACE_REDIRECT_URI ?? url.origin + WORKSPACE_CALLBACK_PATH;
 const configured = (env: StudentWorkspaceEnv) => !!env.GOOGLE_OAUTH_CLIENT_ID && !!env.GOOGLE_OAUTH_CLIENT_SECRET;
 
 async function ownerAuthority(env: StudentWorkspaceEnv, tenantId: string) {
@@ -162,7 +165,7 @@ async function handleConnect(request: Request, env: StudentWorkspaceEnv, url: UR
     if (!who) return back(url, "sign_in_required");
     const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return back(url, "unavailable");
-    const begun = await authority.workspaceBegin(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH);
+    const begun = await authority.workspaceBegin(who.tenantId, who.userId, callbackUri(env, url));
     return begun.status === "redirect" ? navigate(url, begun.authorizationUrl) : back(url, "unavailable");
   } catch { return back(url, "unavailable"); }
 }
@@ -178,7 +181,7 @@ async function handleCallback(request: Request, env: StudentWorkspaceEnv, url: U
     if (!state || !code) return back(url, "refused");
     const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return back(url, "unavailable");
-    const done = await authority.workspaceComplete(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH, state, code);
+    const done = await authority.workspaceComplete(who.tenantId, who.userId, callbackUri(env, url), state, code);
     return back(url, done.status);
   } catch { return back(url, "unavailable"); }
 }
@@ -192,7 +195,7 @@ async function handleDisconnect(request: Request, env: StudentWorkspaceEnv, url:
     // Revocation never depends on the OAuth client: without one it is local only.
     const authority = await ownerAuthority(env, who.tenantId);
     if (!authority) return reply(request, { status: "unavailable" }, 503);
-    return reply(request, await authority.workspaceRevoke(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH));
+    return reply(request, await authority.workspaceRevoke(who.tenantId, who.userId, callbackUri(env, url)));
   } catch { return reply(request, { status: "unavailable" }, 503); }
 }
 
@@ -300,7 +303,7 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
     if (!who) return reply(request, { status: "sign_in_required" }, 401);
     const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
-    const redirectUri = url.origin + WORKSPACE_CALLBACK_PATH;
+    const redirectUri = callbackUri(env, url);
     let result;
     if (thread) result = await authority.workspaceReadThread(who.tenantId, who.userId, redirectUri, thread);
     else if (draft) result = await authority.workspaceCreateDraft(who.tenantId, who.userId, redirectUri, draft);
@@ -355,7 +358,7 @@ async function handleSlidesExport(request: Request, env: StudentWorkspaceEnv, ur
     if (!who) return reply(request, { status: "sign_in_required" }, 401);
     const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
-    const result = await authority.workspaceExportSlides(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH, parsed.plan,
+    const result = await authority.workspaceExportSlides(who.tenantId, who.userId, callbackUri(env, url), parsed.plan,
       { key: parsed.attemptKey, hash: await hashValue(["slides-export", parsed.plan]) });
     switch (result.status) {
       case "ok": return reply(request, { status: "ok", ...result.value });
@@ -381,7 +384,7 @@ async function handlePick(request: Request, env: StudentWorkspaceEnv, url: URL, 
     if (!who) return reply(request, { status: "sign_in_required" }, 401);
     const authority = kind === "recordings" || configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
-    const result = await authority.workspacePick(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH,
+    const result = await authority.workspacePick(who.tenantId, who.userId, callbackUri(env, url),
       { kind: create ? "create-folder" : kind });
     switch (result.status) {
       case "ok": { const { kind: _kind, ...value } = result.value; return reply(request, { status: "ok", ...value }); }
