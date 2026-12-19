@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { GoogleApiError } from "../packages/providers/src/google-http.js";
 import { WORKSPACE_SCOPE_URIS, type GoogleOAuthPort, type GoogleTokenGrant, type WorkspaceScope } from "../packages/contracts/src/workspace-connection.js";
 import type { WorkspaceProofReceipt, WorkspaceProofRecordPort } from "../packages/contracts/src/workspace-proof-status.js";
 import { WorkspaceConnectionService } from "../packages/providers/src/workspace-connection.js";
@@ -106,7 +107,7 @@ test("each status comes only from the recorded connection and receipts", async (
     ]);
     // An expired token with a failing refresh drops to reauth: the old receipt no longer verifies.
     s.tick(3600_000 + 1);
-    s.oauth.refresh = async () => { throw new Error("synthetic invalid_grant"); };
+    s.oauth.refresh = async () => { throw new GoogleApiError(400, "invalid_grant"); }; // U130: a definite rejection
     await assert.rejects(s.service(A).leaseAccessToken("drive"));
     assert.equal((await statuses(await gateway.fetch(request(), env))).driveUpload, "missing/reauth_required");
     await s.service(A).revoke();

@@ -57,7 +57,7 @@ export async function disconnectWorkspace(fetcher: typeof fetch = fetch): Promis
 const REFUSALS: Record<string, string> = {
   no_connection: "Google 계정이 연결되지 않았어요.", connection_not_active: "Google 연결이 철회됐어요.",
   scope_not_granted: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.",
-  reauth_required: "Google 연결을 다시 해야 해요.", credential_missing: "Google 연결을 다시 해야 해요.",
+  reauth_required: "Google 연결을 다시 해야 해요.", token_refresh_failed: "Google 연결을 잠시 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.", credential_missing: "Google 연결을 다시 해야 해요.",
   citation_not_read: "먼저 이 앱에서 읽은 메일만 근거로 쓸 수 있어요.", empty_recipients: "받는 사람을 입력해 주세요.",
   recording_missing: "그 녹음을 찾지 못했어요.", recording_mismatch: "저장된 녹음이 원본과 달라 올리지 않았어요.",
   upload_unverified: "Drive에 올라간 파일의 확인 값이 맞지 않아요.", folder_not_selected: "Drive 폴더를 입력해 주세요.",

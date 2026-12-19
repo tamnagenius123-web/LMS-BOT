@@ -8,6 +8,7 @@ import type { ProviderCredentialPayload } from "../../contracts/src/provider-cre
 import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import type { SqlPort } from "../../vault/src/sql.js";
+import { GoogleApiError } from "./google-http.js";
 
 export type WorkspaceRefusalCode =
   | "no_connection" // no workspace connection for this tenant/user
@@ -17,7 +18,8 @@ export type WorkspaceRefusalCode =
   | "scope_not_granted" // the lease names a scope outside the granted consent
   | "connection_not_active" // the connection is disabled (revoked)
   | "credential_missing" // the envelope is absent or rotated past the pinned version
-  | "reauth_required"; // the credential can no longer produce a token; reconnect
+  | "reauth_required" // the credential can no longer produce a token; reconnect
+  | "token_refresh_failed"; // U130: the refresh call failed in passing (Google 5xx/429, malformed answer, network); retry
 
 export class WorkspaceConnectionRefusal extends Error {
   constructor(public readonly code: WorkspaceRefusalCode, message: string) {
@@ -187,7 +189,11 @@ export class WorkspaceConnectionService {
     let grant: Awaited<ReturnType<GoogleOAuthPort["refresh"]>>;
     try {
       grant = await this.deps.oauth.refresh(payload.refreshToken);
-    } catch {
+    } catch (fault) {
+      // U130: only Google's definite rejection of the refresh token (invalid_grant) needs a new consent; any other
+      // failure of the refresh call passes, so the connection stays active and the student is told to retry.
+      if (!(fault instanceof GoogleApiError && (fault.status === 400 || fault.status === 401) && fault.code === "invalid_grant"))
+        throw new WorkspaceConnectionRefusal("token_refresh_failed", "the token refresh failed in passing; try again shortly");
       this.sql.transaction(() => {
         this.assertAuthority(epoch, record.credentialVersion);
         this.saveRecord({ ...record, status: "reauth_required", updatedAt: this.now() });
