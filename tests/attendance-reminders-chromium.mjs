@@ -9,6 +9,8 @@
 // U116: two devices on one stateful route that checks each save's base. Device 2's save from the old setting is refused
 // (409 changed): its pane shows the stored windows with a sentence and keeps its unsent draft; 저장된 시간으로 바꾸기
 // adopts them, and a save on the new base applies. Device 1, untouched since its own save, follows the next read.
+// U138: a device clock 7 minutes fast (America/Los_Angeles at 1440) or slow (UTC at 390): the pane waits for the next
+// opening by the server's asOf, so it neither re-lists every second nor shows the new reminder 7 minutes late.
 //   node apps/web/build.mjs && node --import tsx tests/attendance-reminders-chromium.mjs
 // Synthetic data only; nothing leaves the page's origin.
 import assert from "node:assert/strict";
@@ -209,6 +211,65 @@ async function twoDevices(browser, width) {
   console.log(`ok ${width} two-devices`);
 }
 
+/** U138: a device clock 7 minutes fast or slow, in a zone that is not Korea's. The route stands for the server on the
+ *  real clock (the page's clock minus the skew): its list answers asOf, and the reminder opens at 10:10 KST real time. */
+async function skewedClock(browser, width, timezoneId, skewMinutes) {
+  const SKEW = skewMinutes * 60_000, OPENS = Date.parse("2026-09-15T10:10:00+09:00"), REAL_START = OPENS - 5 * 60_000;
+  const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, serviceWorkers: "block", timezoneId });
+  await mountLiveApp(context, { html, origin });
+  const page = await context.newPage(), errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const later = reminder("deadline:quiz:1440", "deadline", null, "2026-09-16T10:10:00+09:00", "2026-09-15T10:10:00+09:00");
+  let lists = 0;
+  await context.route("**/api/student/attendance-reminders", async route => {
+    const command = JSON.parse(route.request().postData() ?? "{}");
+    if (command.action !== "list") return route.fulfill({ json: { reminder: later, emittedAt: "x", shownAt: "t", acknowledgedAt: null } });
+    lists++;
+    const server = (await page.evaluate(() => Date.now())) - SKEW, open = server >= OPENS;
+    return route.fulfill({ json: { setting: { windows: [{ kind: "deadline", leadMinutes: 1440 }], updatedAt: "v1" },
+      receipts: open ? [{ reminder: later, emittedAt: "x", shownAt: null, acknowledgedAt: null }] : [],
+      nextOpensAt: open ? null : later.opensAt, asOf: new Date(server).toISOString() } });
+  });
+  await page.clock.install({ time: REAL_START + SKEW });
+  await page.goto(origin + "/?onboarding=0#today");
+  const pane = page.getByRole("region", { name: "출석·마감 알림" }), label = `${width} ${timezoneId} clock ${skewMinutes > 0 ? "+" : ""}${skewMinutes} min`;
+  await pane.getByText("지금 알릴 것이 없어요").waitFor();
+  // Ten seconds pass: no re-list (a clock ahead of the server used to re-list every second).
+  for (let i = 0; i < 10; i++) { await page.clock.runFor(1_000); await page.waitForTimeout(30); }
+  assert.equal(lists, 1, `${label}: no re-list before the opening (${lists})`);
+  // The real opening passes: exactly one list, and the row is there (a clock behind used to show it only 7 minutes late).
+  await page.clock.runFor(5 * 60_000 - 10_000 + 1_500);
+  await pane.getByText(/9\/16\(수\) 10:10 마감/).waitFor({ timeout: 5000 });
+  assert.equal(lists, 2, `${label}: one list at the real opening (${lists})`);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log(`ok ${label}`);
+}
+
+/** U138: the server keeps naming an opening that is already due (its schedule lags): the pane backs off (30 s, doubling)
+ *  instead of re-listing every second. */
+async function serverLag(browser, width) {
+  const OPENS = "2026-09-15T10:10:00+09:00", START = Date.parse(OPENS) + 5_000;
+  const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, serviceWorkers: "block" });
+  await mountLiveApp(context, { html, origin });
+  const page = await context.newPage();
+  let lists = 0;
+  await context.route("**/api/student/attendance-reminders", async route => {
+    lists++;
+    const server = await page.evaluate(() => Date.now());
+    return route.fulfill({ json: { setting: { windows: [{ kind: "deadline", leadMinutes: 1440 }], updatedAt: "v1" }, receipts: [],
+      nextOpensAt: OPENS, asOf: new Date(server).toISOString() } });
+  });
+  await page.clock.install({ time: START });
+  await page.goto(origin + "/?onboarding=0#today");
+  await page.getByRole("region", { name: "출석·마감 알림" }).getByText("지금 알릴 것이 없어요").waitFor();
+  for (let i = 0; i < 30; i++) { await page.clock.runFor(10_000); await page.waitForTimeout(20); }
+  // Five minutes: the first list, one at the floor, then 30 s, 60 s and 120 s later; never one a second (300).
+  assert.ok(lists <= 6, `${width}: a lagging server is re-listed with a backoff, not every second (${lists} lists in 5 min)`);
+  await context.close();
+  console.log(`ok ${width} server-lag (${lists} lists in 5 min)`);
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   for (const width of [1440, 390]) {
@@ -284,6 +345,8 @@ try {
     console.log(`ok ${width}`);
     await stayOpen(browser, width);
     await twoDevices(browser, width);
+    for (const skew of [7, -7]) await skewedClock(browser, width, width > 500 ? "America/Los_Angeles" : "UTC", skew);
+    await serverLag(browser, width);
   }
-  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, a reminder due while 오늘 stays open, focus after 확인했어요, two devices editing 알림 시간, at 1440 and 390.");
+  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, a reminder due while 오늘 stays open, focus after 확인했어요, two devices editing 알림 시간, a device clock 7 minutes fast or slow, at 1440 and 390.");
 } finally { await browser.close(); }
