@@ -9,7 +9,8 @@
 .idband h1 { margin: 0; white-space: normal; text-wrap: balance; }
 .idband h1 .w { display: inline-block; white-space: nowrap; } /* receive() groups glyphs per word: wraps between words only */
 .idband h1 .g { display: inline-block; white-space: pre; }
-/* a status sentence too long for the display face (today-live.ts HERO_SHORT) reads in the reading face, on one line */
+/* a status that would not fit the hero's column on one line in the display face (today-words.ts heroFits: core's 403
+   sentence) reads in the reading face instead; a short status ('시간표 14과목 · 새 항목 모름') keeps the display face */
 .idband h1.long { font-family: var(--f-ui); font-size: 26px; line-height: 1.3; font-weight: 800; letter-spacing: -.02em; font-variation-settings: normal; }
 .daysum { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-soft); max-width: 64ch; }
 .daysum b { font-weight: 650; color: var(--ink); }
@@ -344,6 +345,8 @@
    never under 12px), the needs band keeps its full weight. Without one the hero leads as before. */
 .tday-live.has-need .idband { min-height: 0; }
 .tday-live.has-need .idband h1 { font-size: 28px; line-height: 1.22; }
+/* the reading face steps back with the display one (desktop; the ≤760px rules below keep their own sizes) */
+@media (min-width: 761px) { .tday-live.has-need .idband h1.long { font-size: 22px; line-height: 1.35; } }
 .tday-live.has-need .lcd-row { min-height: 96px; }
 .tday-live.has-need .lcd-row .lcd-num { font-size: 48px; }
 .tday-live.has-need .needs { margin-top: 20px; }

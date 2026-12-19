@@ -5,6 +5,49 @@
 // date is a deadline. Unknown stays unknown (??), loading looks like loading (--), and only a fully read source may
 // print an empty answer.
 import type { CourseView, ViewId, ViewModel } from "../../core/types.js";
+import { studentInboxLabel } from "../../live/inbox.js";
+import { headOf, timetableWord } from "./shell.js";
+
+// ---------- 오늘's status, said once (the hero names the cause; the strip, the rail and the sidebar keep short words) ----------
+/** The hero names the cause in the timetable's own words: '아직 저장된 시간표가 없어요' (awaiting_collection),
+ *  'LMS가 아직 연결되지 않았어요', '시간표를 읽지 못했어요' (no or unreadable answer) …; never '읽지 못했어요' for a timetable that
+ *  simply is not stored yet. */
+export function heroText(vm: ViewModel): string {
+  const av = vm.availability.courses;
+  if (vm.loading) return "학생 계정 확인 중";
+  if (av.state === "ok") return `시간표 ${vm.courses.length}과목 · ${studentInboxLabel(vm)}`;
+  if (av.state === "empty") return "시간표가 비어 있어요";
+  return headOf(av.reason) || "시간표를 읽지 못했어요";
+}
+
+/** Advance widths of the display face in em (ClimateCrisis KR at its YEAR 1979 instance, measured in Chromium at 28px):
+ *  a Hangul syllable 1.25, a digit 1.0, a Latin capital 1.04, lower case .78, a space .2, the middle dot .31, other marks .41. */
+export function displayEm(text: string): number {
+  let em = 0;
+  for (const ch of text) em += /[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 1.25 : /\d/.test(ch) ? 1
+    : /[A-Z]/.test(ch) ? 1.04 : /[a-z]/.test(ch) ? .78 : ch === " " ? .2 : ch === "·" ? .31 : .41;
+  return em;
+}
+/** The hero keeps the display face while its status fits the hero's column on one line (the preview's '오늘 새로 온 5건 ·
+ *  휴강 1', live's '시간표 14과목 · 새 항목 모름'); a longer one (core's 403 sentence) takes the reading face (.long) instead of
+ *  becoming a two-line display headline. A character count cannot tell these apart: both run 18 characters and more. */
+export const heroFits = (text: string, columnPx: number, fontPx: number): boolean => displayEm(text) * fontPx <= columnPx;
+
+/** The course strip's row while the timetable cannot be shown: its state, and only what the hero leaves unsaid (the
+ *  hero already names the cause). The 설정 열기 key stays only when no need band above carries the next step. */
+export function stripGap(vm: ViewModel): { state: "loading" | "empty" | "unavailable"; rest: string; toSettings: boolean } | null {
+  const av = vm.availability.courses;
+  if (av.state === "ok") return null;
+  const hero = heroText(vm);
+  const rest = av.state === "loading" ? "" : av.state === "empty" || !av.reason.startsWith(hero) ? av.reason
+    : av.reason.slice(hero.length).replace(/^ · /, "");
+  return { state: av.state, rest, toSettings: av.state !== "loading" && !vm.needs.length };
+}
+
+/** The 오늘 수업 pane's quiet line: core's reason about today's classes over a readable timetable; otherwise the short
+ *  timetable word, since the hero already says why the timetable cannot be shown. */
+export const classesWhy = (vm: ViewModel): string =>
+  vm.availability.courses.state === "ok" ? vm.availability.classes.reason : timetableWord(vm);
 
 export type DateKind = "confirmed" | "candidates" | "loading" | "none" | "unknown";
 /** num: the LCD figure · cap: the LCD caption · line: one phrase for a card or a rail row. */
