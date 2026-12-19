@@ -6,6 +6,7 @@
 // Every edit is a ctx.actions.notes / study / materials / agent call.
 import { mountStudySlides } from "./study-slides.js";
 import { mountRatings } from "./rating.js";
+import { studyCourseName } from "../../live/study-words.js";
 import { openAlignmentReview } from "./alignment-review.js";
 import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
@@ -458,7 +459,9 @@ export function initNotes(app: AppC): ViewMod {
     if (closest(e, "[data-cmdk]")) { app.overlays.cmdk.open({ from: closest(e, "[data-cmdk]") }); return; }
     // U48: span-by-span review of the offline mapping (read only).
     const review = closest(e, "[data-align-review]");
-    if (review) { openAlignmentReview(review, { courseName: key => vm.courses.find(c => c.id === key)?.name ?? null }); return; }
+    // U123: vm.courses is the ready overview's list ('ok' or 'empty'); otherwise the course names are unknown.
+    if (review) { const listed = vm.availability.courses.state === "ok" || vm.availability.courses.state === "empty" ? vm.courses : null;
+      openAlignmentReview(review, { courseName: key => studyCourseName(key, listed) }); return; }
     const fold = closest(e, "[data-fold]");
     if (fold) { const s = fold.nextElementSibling as HTMLElement | null, o = fold.getAttribute("aria-expanded") === "true"; fold.setAttribute("aria-expanded", String(!o)); if (s) { s.hidden = o; if (!o) anim(s, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 }); } return; }
     const jump = closest(e, "[data-jump], [data-jump-b]");

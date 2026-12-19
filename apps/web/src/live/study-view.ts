@@ -3,7 +3,7 @@ import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.
 import { sectionWords } from "./alignment-review.js";
 import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
-import { studyRowWords } from "./study-words.js";
+import { studyCourseName, studyRowWords } from "./study-words.js";
 import { readStudySource, studyBlockLabel, studyExcerpt, studyMarkerLabel, type DraftPin, type StudyEvidence, type StudyMarkerKind } from "./study-drafts.js";
 import { HIGHLIGHTER_KINDS, placeMarkers, type MarkerPlacement } from "../../../../packages/contracts/src/study-markers.js";
 
@@ -23,6 +23,7 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
   box.append(el("h1", "복습 노트"));
   host.replaceChildren(box);
   box.append(offlineMappingBlock(doc, source));
+  keepMappingFocus(doc, source);
   if (!page) {
     box.append(el("p", "지금은 복습 노트 초안을 확인할 수 없어요."));
   } else if (!page.drafts.length) {
@@ -201,7 +202,11 @@ function traceTo(doc: Document, card: HTMLElement, draft: DraftPin, announce: (v
 const REFRESH_MS = 30_000;
 interface MappingBlock {
   block: HTMLElement; status: HTMLElement; list: HTMLElement; rows: Map<string, HTMLLIElement>;
-  fetchedAt: number; last: MappingSummaryLoad | null; names: ReadonlyMap<string, string>;
+  fetchedAt: number; last: MappingSummaryLoad | null;
+  /** U123: the ready overview's courses, or null when it cannot be read (studyCourseName names a course from it). */
+  courses: readonly { id: string; name: string }[] | null;
+  /** The control focused inside the block, until the student puts focus or a pointer elsewhere on the page. */
+  focused: HTMLElement | null;
 }
 const blocks = new WeakMap<LiveSource, MappingBlock>();
 const loadWords: Record<Exclude<MappingSummaryLoad["state"], "ready">, string> = {
@@ -230,7 +235,8 @@ function show(b: MappingBlock, result: MappingSummaryLoad): void {
       row.append(doc.createElement("b"), doc.createElement("div"));
       b.rows.set(r.recording, row);
     }
-    row.querySelector("b")!.textContent = `${b.names.get(r.courseKey) ?? r.courseKey} · ${r.date}`;
+    // U123: the course's name, 지금 시간표에 없는 과목 once dropped, or 과목 이름 모름; never its key
+    row.querySelector("b")!.textContent = `${studyCourseName(r.courseKey, b.courses)} · ${r.date}`;
     row.querySelector("div")!.textContent = r.state === "mapped"
       ? [r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page, sectionWords(r.section), `미해결 ${r.unresolved}`]
         .filter(Boolean).join(" · ") : stateWords[r.state];
@@ -245,6 +251,14 @@ function show(b: MappingBlock, result: MappingSummaryLoad): void {
   }
 }
 
+/** U123: a re-render moves the kept block into a new host, and moving an element drops its focus to <body>. When that
+ *  happened to a control inside the block (the 매핑 검토 opener focus returned to), it gets its focus back. */
+function keepMappingFocus(doc: Document, source: LiveSource): void {
+  const b = blocks.get(source), target = b?.focused;
+  if (target?.isConnected && b!.block.contains(target) && (doc.activeElement === null || doc.activeElement === doc.body))
+    target.focus({ preventScroll: true });
+}
+
 function offlineMappingBlock(doc: Document, source: LiveSource): HTMLElement {
   let b = blocks.get(source);
   if (!b || b.block.ownerDocument !== doc) {
@@ -253,11 +267,14 @@ function offlineMappingBlock(doc: Document, source: LiveSource): HTMLElement {
     block.setAttribute("aria-labelledby", title.id);
     status.setAttribute("role", "status"); status.textContent = "교재 위치를 불러오고 있어요.";
     block.append(title, status, list);
-    b = { block, status, list, rows: new Map(), fetchedAt: 0, last: null, names: new Map() };
+    const kept: MappingBlock = b = { block, status, list, rows: new Map(), fetchedAt: 0, last: null, courses: null, focused: null };
     blocks.set(source, b);
+    block.addEventListener("focusin", e => { kept.focused = e.target as HTMLElement; });
+    const away = (e: Event) => { if (!block.contains(e.target as Node)) kept.focused = null; };
+    doc.addEventListener("focusin", away); doc.addEventListener("pointerdown", away);
   }
   const overview = source.snapshot().overview;
-  b.names = new Map(overview?.status === "ready" ? overview.courses.map(c => [c.id, c.name]) : []);
+  b.courses = overview?.status === "ready" ? overview.courses : null;
   if (b.last) show(b, b.last);
   if (Date.now() - b.fetchedAt >= REFRESH_MS) {
     const current = b;

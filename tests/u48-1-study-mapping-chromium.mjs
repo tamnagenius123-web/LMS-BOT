@@ -2,6 +2,9 @@
 // through the real gateway alignment route over seeded vault data: empty, awaiting transcript, pending, no-material,
 // failed, and mapped with its page and unresolved count; 매핑 검토 opens the existing review dialog and Esc returns
 // focus. 1440 and 390. Synthetic data only; every request stays inside the fixture origin.
+// U123: rows and the review name each course from the student's overview, never by its key. A course the loaded overview
+// no longer lists (dropped at 수강정정) reads 지금 시간표에 없는 과목, and its row and review are kept; an overview that
+// cannot be read gives 과목 이름 모름.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -46,7 +49,7 @@ async function seed(digit, courseKey, state) {
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 try {
-  let seeded = false, hold = null;
+  let seeded = false, hold = null, overviewDown = false;
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     const external = [];
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, serviceWorkers: "block" });
@@ -59,7 +62,10 @@ try {
         credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null } });
       if (url.pathname === "/api/student/overview") {
         if (hold) await hold.promise; // lets a step land a live re-render while the review is open
-        return route.fulfill({ json: { status: "ready", courses: [], updatedAt: null } });
+        if (overviewDown) return route.fulfill({ status: 503, json: { status: "unavailable" } });
+        // 2026-2/CSE101/01 is not listed: the student dropped it after attributing its recording
+        return route.fulfill({ json: { status: "ready", updatedAt: null, courses: ["A101", "B101", "C101", "D101"].map(code =>
+          ({ id: `2026-2/${code}/01`, name: "합성 과목 " + code, schedule: null, room: null })) } });
       }
       const r = await gateway.fetch(new Request(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
       return route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() });
@@ -78,11 +84,12 @@ try {
       await page.reload();
     }
     const item = course => block.getByRole("listitem").filter({ hasText: course });
-    await item("2026-2/A101/01").getByText("전사가 끝나면 교재 위치를 찾아요.").waitFor();
-    await item("2026-2/B101/01").getByText("교재 위치를 찾고 있어요.").waitFor();
-    await item("2026-2/C101/01").getByText("이 과목에서 수집한 교재 자료가 아직 없어 위치를 찾지 못했어요.").waitFor();
-    await item("2026-2/D101/01").getByText("교재 위치를 찾지 못했어요. 녹음의 과목·수업 지정을 확인해 주세요.").waitFor();
-    const mapped = item("2026-2/CSE101/01");
+    await item("합성 과목 A101 · 2026-12-14").getByText("전사가 끝나면 교재 위치를 찾아요.").waitFor();
+    await item("합성 과목 B101 · 2026-12-14").getByText("교재 위치를 찾고 있어요.").waitFor();
+    await item("합성 과목 C101 · 2026-12-14").getByText("이 과목에서 수집한 교재 자료가 아직 없어 위치를 찾지 못했어요.").waitFor();
+    await item("합성 과목 D101 · 2026-12-14").getByText("교재 위치를 찾지 못했어요. 녹음의 과목·수업 지정을 확인해 주세요.").waitFor();
+    const mapped = item("지금 시간표에 없는 과목 · 2026-12-14");
+    assert.doesNotMatch(await block.innerText(), /2026-2\//, "no row shows a course key");
     await mapped.getByText("교재 p.141 · 미해결 2").waitFor();
     assert.equal(await block.getByRole("button", { name: "매핑 검토" }).count(), 1, "only a mapped recording offers the review");
     assert.ok(!(await block.innerText()).includes("fixture refusal"), "the refusal text stays server-side");
@@ -93,6 +100,8 @@ try {
     await open.click();
     const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
     await dialog.getByText(/녹음 1개 · 구간 5개/).waitFor();
+    await dialog.getByRole("heading", { name: /^지금 시간표에 없는 과목 · 2026-12-14/ }).waitFor();
+    assert.doesNotMatch(await dialog.innerText(), /2026-2\//, "the review names no course key");
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "매핑 검토");
@@ -110,6 +119,13 @@ try {
     await dialog.waitFor({ state: "detached" });
     assert.deepEqual(await pressed.evaluate(el => [el.isConnected, el === document.activeElement]), [true, true],
       "a re-render during the review keeps the opener and focus returns to it");
+    // U123: an overview that cannot be read names no course, and still shows no key.
+    overviewDown = true;
+    await page.reload();
+    const unknown = page.getByRole("region", { name: "교재 위치 · 오프라인 매핑" });
+    await unknown.getByRole("listitem").filter({ hasText: "과목 이름 모름 · 2026-12-14" }).first().waitFor();
+    assert.doesNotMatch(await unknown.innerText(), /2026-2\//, "no key when the overview is unreadable");
+    overviewDown = false;
     assert.deepEqual(external.filter(o => !/fonts|jsdelivr/.test(o)), [], "no request left the fixture origin");
     await ctx.close();
   }
