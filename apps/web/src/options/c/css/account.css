@@ -58,10 +58,7 @@
 
 /* 내 기억 · 대화 기록 검색 · 노트북 자료 선택: rows with c's chevron (turned while closed), no UA triangle */
 .acct-slot .student-live .live-memory > details + details { border-top: 1px solid var(--line-soft); }
-.acct-slot .student-live summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; border-radius: var(--r-sm); list-style: none; cursor: pointer; font-weight: 650; }
-.acct-slot .student-live summary::-webkit-details-marker { display: none; }
-.acct-slot .student-live summary::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--chev) center / 12px 12px no-repeat; transform: rotate(-90deg); }
-.acct-slot .student-live details[open] > summary::before { transform: none; }
+.acct-slot .student-live summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; border-radius: var(--r-sm); cursor: pointer; font-weight: 650; } /* the chevron: fields.css */
 .acct-slot .student-live summary:hover { background: var(--field); }
 .acct-slot .student-live details details > summary { min-height: 32px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .acct-slot .student-live .live-memory article { border-block-start-color: var(--line); }

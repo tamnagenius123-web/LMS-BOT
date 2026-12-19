@@ -113,3 +113,47 @@ test("account panel: course rows keep their key apart from the words, 과목 nev
   const focus = declared(`${P} :is(button, input, select, textarea, summary):focus-visible`);
   assert.match(focus["box-shadow"] ?? "", /var\(--acc\)/, "the bevel never hides the lime focus halo");
 });
+
+const STUDY = ".lms-study-drafts";
+const TRACE = `${STUDY} :is([data-study-block], [data-study-check], [data-study-quiz], [data-study-marker-item]) > button`;
+
+test("복습 노트: its Korean labels read in SUIT (never a mono face), 원문 보기 is a provenance line, not a key per paragraph", () => {
+  const mono = rules.filter(r => r.selector.includes(STUDY) && /font-family:\s*(var\(--f-num\)|var\(--f-tag\)|monospace)/.test(r.body)).map(r => r.selector);
+  assert.deepEqual(mono, [], "no study-draft text in the mono or pixel face");
+  assert.equal(declared(`${STUDY} small`)["font-family"], "var(--f-ui)", "who said it: SUIT over core's system monospace");
+  assert.equal(declared(`${STUDY} > section > p:first-of-type`)["font-family"], "var(--f-ui)", "course · week · status: SUIT");
+  assert.equal(declared(`${STUDY} button`).border, "0", "core's 1px currentColor frame gives way to c's ring");
+  const trace = declared(TRACE);
+  assert.equal(trace["border-left"], "2px solid var(--ink)", "the ink rule of c's provenance line");
+  assert.equal(trace["box-shadow"], "none");
+  assert.match(trace["text-decoration"] ?? "", /underline/);
+  assert.match(declared(`${STUDY} button:focus-visible`)["box-shadow"] ?? "", /var\(--acc\)/, "the ring never hides the lime focus halo");
+});
+
+test("복습 노트: a disclosure carries c's chevron, an empty 교재 위치 list leaves no blank band", () => {
+  assert.equal(declared(`${STUDY} summary::-webkit-details-marker`).display, "none");
+  assert.match(declared(`${STUDY} summary::before`).background ?? "", /var\(--chev\)/);
+  assert.equal(declared(`${STUDY} details[open] > summary::before`).transform, "none");
+  assert.equal(declared(`${STUDY} .lms-offline-map > ul:empty`).display, "none");
+  assert.equal(declared(`${STUDY} .lms-offline-map > ul`)["list-style"], "none");
+});
+
+test("결과 평가: the thumbs are c's drawn icon (kit I.thumb), never colour emoji outside the design's faces", () => {
+  const source = readFileSync(`${dir}rating.ts`, "utf8");
+  assert.doesNotMatch(source, /\p{Extended_Pictographic}/u, "no emoji glyph in the rating keys");
+  assert.match(source, /thumb\("up", "도움이 됐어요", I\.thumb\)/);
+  assert.match(source, /thumb\("down", "아쉬워요", I\.thumb\)/);
+  assert.match(declared('.c-rate-thumb[data-rate-thumb="down"] svg').transform ?? "", /rotate\(180deg\)/, "아쉬워요 is the same thumb turned over");
+  assert.equal(declared('.c-rate-thumb[aria-pressed="true"] path').fill, "var(--acc)", "pressed fills lime inside the ink line");
+  assert.match(declared('.c-rate-thumb[aria-pressed="true"]').outline ?? "", /transparent/, "forced colours still see the pressed key");
+});
+
+test("복습 노트: the note cards, ratings and slides share one column; 다음에 공부할 것 lists numbered candidate cards", () => {
+  const column = declared("#c-npage > .lms-study-drafts");
+  assert.equal(column["max-width"], "none", "core's 68ch inset no longer narrows the cards against the ratings under them");
+  assert.equal(declared(".c-next-study > .next-study")["max-width"], "720px", "next-study lines up with .npage's 720px column");
+  const list = declared(".c-next-study .next-study-list");
+  assert.equal(list["list-style"], "none");
+  assert.equal(declared(".c-next-study .next-study-list > li::before").content, "counter(next-study)", "the order stays visible as a numeral");
+  assert.match(declared(".c-next-study .next-study-list > li").border ?? "", /var\(--line\)/, "each candidate is a card");
+});

@@ -123,15 +123,52 @@ section[aria-label="저장된 강의 자료"] [role="status"]:not(:empty) { padd
 .lms-study-drafts > section { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); box-shadow: var(--bevel); }
 .lms-study-drafts > section h2 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
 .lms-study-drafts > section > p { margin: 0; font-size: 14px; }
-.lms-study-drafts > section > p:first-of-type { font-family: var(--f-num); font-size: 12px; color: var(--muted); }
-.lms-study-drafts > section > small { font-family: var(--f-num); font-size: 12px; color: var(--muted); }
+/* the live notes column is the preview's: 복습 노트, its ratings and slides share .npage's 720px column (core's 68ch
+   inset left the note cards narrower than the rating cards under them) */
+#c-npage > .lms-study-drafts { max-width: none; margin-inline: 0; padding: 8px 0 0; }
+.lms-study-drafts [data-study-block] { margin-top: 12px; }
+/* the course · week · status line and each block's who-said-it label are Korean words: SUIT, never a mono face's wide
+   spaces (core's base.css draws the label in the system monospace) */
+.lms-study-drafts > section > p:first-of-type { font-family: var(--f-ui); font-size: 12px; font-weight: 550; line-height: 1.5; color: var(--muted); }
+.lms-study-drafts small { display: block; margin: 0 0 2px; font-family: var(--f-ui); font-size: 12px; font-weight: 650; line-height: 1.4; color: var(--muted); }
+.lms-study-drafts blockquote { margin: 2px 0 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--field); font-size: 14px; line-height: 1.65; }
 .lms-study-drafts section section { margin-top: 6px; padding: 10px 0 0; border-top: 1px solid var(--line); }
 .lms-study-drafts section section h3 { margin: 0 0 4px; font-size: 15px; font-weight: 750; }
 .lms-study-drafts section section p { margin: 4px 0; font-size: 14px; }
 .lms-study-drafts details { margin: 6px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--field); }
-.lms-study-drafts summary { cursor: pointer; font-weight: 650; }
-.lms-study-drafts button { align-self: flex-start; min-height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
+.lms-study-drafts summary { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; font-weight: 650; } /* the chevron: fields.css */
+/* c's ghost key; core's base.css frames these in a 1px currentColor border, which hid the ring */
+.lms-study-drafts button { align-self: flex-start; min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--r-md); font-size: 13px; font-weight: 650; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
 .lms-study-drafts button:not(:disabled):hover { background: var(--field); }
+/* 원문 보기 under a block, a checkpoint, a quiz or a marker: c's provenance line (ink rule, underlined words, the preview's
+   .src), not a full key under every paragraph */
+.lms-study-drafts :is([data-study-block], [data-study-check], [data-study-quiz], [data-study-marker-item]) > button { display: inline-flex; align-items: center; min-height: 24px; margin: 4px 0 0; padding: 0 10px; border-left: 2px solid var(--ink); border-radius: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 650; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.lms-study-drafts :is([data-study-block], [data-study-check], [data-study-quiz], [data-study-marker-item]) > button:not(:disabled):hover { background: var(--field-2); text-decoration-color: var(--ink); }
+/* the 원문 a 원문 보기 opens: a quote card under its block */
+.lms-study-drafts section [data-study-source] { margin: 6px 0 0; padding: 10px 12px; border: 0; border-left: 2px solid var(--ink); border-radius: 0 var(--r-md) var(--r-md) 0; background: var(--field); }
+.lms-study-drafts [data-study-source] h4 { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.lms-study-drafts [data-study-source] mark { padding: 0 2px; border-radius: 2px; background: var(--acc); color: var(--acc-ink); }
+/* 다음에 공부할 것 (live/next-study.ts) above the notes: the same column, its notices quiet, each candidate a numbered card */
+.c-next-study > .next-study { max-width: 720px; margin: 0 auto 8px; padding: 20px 0 8px; }
+.c-next-study > .next-study h2 { margin: 0 0 6px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.c-next-study > .next-study > p { margin: 2px 0; font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
+.c-next-study > .next-study > p[data-next-study-order] { font-size: 12px; color: var(--muted); }
+.c-next-study .next-study-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; counter-reset: next-study; }
+.c-next-study .next-study-list > li { position: relative; display: grid; gap: 2px; margin: 0; padding: 12px 16px 14px 46px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--pane); box-shadow: var(--bevel); font-size: 13px; color: var(--ink-soft); counter-increment: next-study; }
+.c-next-study .next-study-list > li::before { content: counter(next-study); position: absolute; left: 14px; top: 14px; display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 6px; background: var(--ink); color: var(--pane); font-family: var(--f-num); font-size: 11px; line-height: 1; }
+.c-next-study .next-study-list > li > .next-study-title { font-size: 15px; color: var(--ink); }
+.c-next-study .next-study-list > li > button { justify-self: start; margin-top: 8px; }
+.c-next-study .next-study-choice:not([hidden]) { margin-top: 10px; padding: 10px 14px; border-radius: var(--r-md); background: var(--field); font-size: 13px; }
+/* 교재 위치 · 오프라인 매핑: one field row per recording (course · date, its 매핑 검토 key beside it, the state under them);
+   an empty list leaves no blank band in the card */
+.lms-study-drafts .lms-offline-map > ul { display: grid; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+.lms-study-drafts .lms-offline-map > ul:empty { display: none; }
+.lms-study-drafts .lms-offline-map > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--field); font-size: 13px; }
+.lms-study-drafts .lms-offline-map > ul > li > b { flex: 1 1 auto; font-weight: 700; }
+.lms-study-drafts .lms-offline-map > ul > li > button { order: 1; margin: 0; }
+.lms-study-drafts .lms-offline-map > ul > li > div { order: 2; flex: 1 1 100%; color: var(--ink-soft); }
+.lms-study-drafts button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
+:root[data-theme="dark"] .lms-study-drafts button:focus-visible { outline-color: var(--acc); box-shadow: 0 0 0 5px rgba(212,255,63,.22); }
 /* the hold-to-confirm key: the student's decision, so it reads as the one strong key and shows its fill while held */
 .lms-study-drafts [data-c-hold] { position: relative; overflow: hidden; isolation: isolate; min-height: 44px; padding: 0 18px; font-size: 14px; font-weight: 750; background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
 .lms-study-drafts [data-c-hold]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--acc); transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--ease-out); }

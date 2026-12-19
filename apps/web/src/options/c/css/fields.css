@@ -11,3 +11,10 @@
 /* 오늘 · 출석·마감 알림: the window form's 종류 and 몇 시간 전 (its own sheet in attendance-reminders.ts keeps 44px) */
 .rm-pane .rm-win :is(select, input) { padding: 0 10px; border: 1px solid var(--field-edge); border-radius: var(--r-md); background-color: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
 .rm-pane .rm-win label { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+
+/* a disclosure (the account panel's 기억 and 녹음, 복습 노트's 표시 원문 and 자기 점검): the UA triangle gives way to c's
+   chevron, turned to point right while closed */
+.acct-slot .student-live summary, .lms-study-drafts summary { list-style: none; }
+.acct-slot .student-live summary::-webkit-details-marker, .lms-study-drafts summary::-webkit-details-marker { display: none; }
+.acct-slot .student-live summary::before, .lms-study-drafts summary::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--chev) center / 12px 12px no-repeat; transform: rotate(-90deg); }
+.acct-slot .student-live details[open] > summary::before, .lms-study-drafts details[open] > summary::before { transform: none; }

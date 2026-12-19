@@ -2,7 +2,7 @@
 // an optional purpose and a one-line note, sent once with a request id that a retry reuses (idempotent).
 // Pane-local state; the run context is attached by the gateway, never sent from here.
 import { loadRatableDrafts, sendRating, type RatableDraft, type RatingPurpose, type RatingReason, type SendResult } from "../../live/feedback.js";
-import { esc } from "./kit.js";
+import { esc, I } from "./kit.js";
 import { ACCOUNT_CHANGED_EVENT } from "../../live/account-signal.js";
 import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
 
@@ -39,7 +39,7 @@ function card(d: RatableDraft, i: number): string {
     <label class="c-rate-field" for="${id}-t">한 줄 의견 (선택)<input id="${id}-t" data-rate-text maxlength="500" value="${esc(s.text)}"${done ? " disabled" : ""}></label>
     ${done ? "" : `<button type="button" class="btn btn-sm" data-rate-send${s.status === "sending" ? " disabled" : ""}>보내기</button>`}` : "";
   return `<section class="c-rate" data-rate-run="${esc(d.runId)}" aria-label="${esc(d.title)} 결과 평가">
-    <div class="c-rate-head"><span class="c-rate-title">이 결과 어땠나요? <b>${esc(d.title)}</b></span>${thumb("up", "도움이 됐어요", "👍")}${thumb("down", "아쉬워요", "👎")}</div>
+    <div class="c-rate-head"><span class="c-rate-title">이 결과 어땠나요? <b>${esc(d.title)}</b></span>${thumb("up", "도움이 됐어요", I.thumb)}${thumb("down", "아쉬워요", I.thumb)}</div>
     ${details}${s.expired ? EXPIRED_HTML : `<p class="c-rate-msg" role="status" tabindex="-1">${esc(s.message)}</p>`}</section>`;
 }
 
