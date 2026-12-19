@@ -164,7 +164,7 @@
 .set-conn .set-act { margin: 2px 0 10px; }
 .set-conn[data-tone="need"] { box-shadow: var(--bevel), inset 3px 0 0 var(--need); }
 /* 설정 side column: the 연결, AI-key and rest hosts pass their panes straight to .set-side's column (its gap applies) */
-#c-set-conn, #c-set-ai, #c-set-side { display: contents; }
+#c-set-conn, #c-set-prefs, #c-set-ai, #c-set-side { display: contents; }
 /* 설정 · AI 모델 연결: the key goes in once (password field) and is never shown again */
 .ai-form { display: grid; gap: 6px; margin: 4px 0 10px; }
 .ai-lbl { font-size: 12px; font-weight: 650; color: var(--ink-soft); }

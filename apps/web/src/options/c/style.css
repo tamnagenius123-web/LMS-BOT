@@ -291,7 +291,7 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 :root[data-theme="dark"] .acct-slot > .lms-account { color-scheme: dark; }
 .acct-slot .student-live { border: 0; border-radius: 0; background: transparent; padding: 0; font-family: var(--f-ui); color: var(--ink); line-height: 1.55; }
 .acct-slot .student-live h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.01em; }
-.acct-slot .student-live .live-mark { margin: 0; font-family: var(--f-tag); font-size: 12px; color: var(--muted); }
+.acct-slot .student-live .live-mark { margin: 0; font-family: var(--f-ui); font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--muted); } /* a Hangul label: SUIT, never the pixel face */
 .acct-slot .lms-account[data-source="preview"] { padding: 4px 0 0; }
 .acct-slot .lms-account__title { display: none; } /* the pane's own 학생 계정 heading already names it */
 

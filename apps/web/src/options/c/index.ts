@@ -12,6 +12,7 @@ import { guardComposition } from "./ime.js";
 import { closest, must, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
 import { initOverlays } from "./overlays.js";
+import { mountAccountRows } from "./account-rows.js";
 import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { runStartGate } from "./start-gate.js";
@@ -70,6 +71,7 @@ export const optionC: OptionUI = {
       for (const v of Object.values(app.views)) { try { v.onChange(m, c); } catch (err) { console.error(err); } }
     });
     shell.paint();
+    if (live) mountAccountRows(app); // the account panel's 내 시간표 rows wear c's state tags (account-rows.ts)
     shell.show(ctx.route.view, ctx.route.sub, true);
     requestAnimationFrame(shell.moveInd);
     // Google account → own AI key → model plan; finished, the school account (4th step) opens in 설정's account panel
