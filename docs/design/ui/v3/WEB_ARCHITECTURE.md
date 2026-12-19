@@ -34,7 +34,7 @@ open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보
 
 - 진입점 (DP03.2): 게이트웨이가 서빙하는 일반 주소는 이 워크스페이스를 **live 모드**로 연다. 실제 출처는 `GET /api/student/overview`와 `GET /api/student/connection`뿐이고, 출처가 없는 영역은 합성 값 대신 정직한 빈·미연결 상태다. 합성 이야기는 `?mode=preview` 또는 `file:`에서만 뜬다 (LIVE-01B, 결정 행 270). 예전 학생 화면(`src/student-live.ts`)은 그대로 계정 패널 안에 있다. 자세한 것은 [`LIVE.md`](LIVE.md)에 있다.
 
-- 서체는 jsDelivr에서 받는다. 오프라인에서는 시스템 서체로 대체되고, 기능은 그대로다. 일반 주소(live)는 원격 서체를 빼고 대체 서체로 그린다 (아래 '서체').
+- 서체: c는 자기 서체를 문서에 넣어 둔다. a·b·d는 jsDelivr에서 받고, 오프라인에서는 시스템 서체로 대체되며 기능은 그대로다. 일반 주소(live)는 원격 서체를 빼므로 a·b·d는 대체 서체로 그린다 (아래 '서체').
 - 빌드 결과는 약 2.29 MB다 (2026-11-30 DP03.2 작업 트리에서 2,294,063 B. 04:10 KST에는 1,601,250 B였다). 마스코트 6장(256px WebP, data URL 약 80 KB)이 들어 있다.
 
 **옵션.** 오른쪽 아래 옵션 칩에서 새로고침 없이 바꾼다. C는 데스크톱에서 칩을 사이드바 아래에 둔다.
@@ -270,8 +270,9 @@ main의 BK05.2 연결 대화상자(`src/connections-shell.ts`)는 옵션 호스�
 
 ## 서체
 
-눈누 웹폰트 코드(jsDelivr)로만 받는다. 오프라인에서는 시스템 서체로 대체된다.
-- **일반 주소(live)는 받지 않는다 (DP03.2).** 학생 페이지는 자기 출처 밖으로 요청하지 않는다. core가 live에서 옵션 CSS의 원격 `@font-face`·`@import`를 빼고 넣으므로(`withoutRemoteFonts`), 글자는 각 옵션의 대체 서체 스택으로 그린다. 노트북 E2E(요청 출처가 앱 하나뿐)와 check.mjs `origin` 검사가 지킨다. 셀프 호스팅이 들어오면 live에도 디자인 서체가 돌아온다.
+a·b·d는 눈누 웹폰트 코드(jsDelivr)로 받는다. 오프라인에서는 시스템 서체로 대체된다.
+- **c는 자기 서체를 싣는다 (2026-12-19).** 기후위기 KR VF·SUIT Variable·Departure Mono·갈무리11 Bold 원본(모두 OFL 1.1)이 `options/c/fonts/`에 있고, 빌드가 data: URL로 문서에 넣는다. live 필터는 원격 서체만 빼므로 기본값 c는 live에서도 디자인 서체로 그려지고, 다른 출처에는 요청하지 않는다. 출처·sha256·라이선스는 `options/c/fonts/README.md`에 있다. 비용은 문서 gzip 약 +1.19 MB다.
+- **일반 주소(live)는 받지 않는다 (DP03.2).** 학생 페이지는 자기 출처 밖으로 요청하지 않는다. core가 live에서 옵션 CSS의 원격 `@font-face`·`@import`를 빼고 넣으므로(`withoutRemoteFonts`), 글자는 각 옵션의 대체 서체 스택으로 그린다. 노트북 E2E(요청 출처가 앱 하나뿐)와 check.mjs `origin` 검사가 지킨다. c는 위처럼 셀프 호스팅으로 돌아왔다. a·b·d는 아직 대체 서체로 그린다.
 - a는 시안의 LevelUp 태그 셀프 호스팅 서브셋(8 KB)을 뺐고, jsDelivr 원본(845 KB)을 쓴다.
 - c는 Moneygraphy-Pixel(라이선스에 '저작권자 확인' 단서)을 갈무리11 Bold(OFL)로 바꿨다. 갈무리11은 위에 적었듯 숫자·라틴·기호만 그린다.
 - 서브셋과 셀프 호스팅은 후속 단위로 남긴다. 대상은 Nelna 2.9 MB, Wanted Sans 1.26 MB, D의 Pretendard·Dance VF다.
