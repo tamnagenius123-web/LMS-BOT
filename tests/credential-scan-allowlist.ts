@@ -35,6 +35,7 @@ export const CREDENTIAL_SCAN_ALLOWLIST: readonly AllowedFinding[] = [
   { path: "tests/explicit-feedback.test.ts", rule: "provider-api-key", reason: "synthetic key-shaped string asserting it never reaches output" },
   { path: "tests/gateway-authorities.test.ts", rule: "password-assignment", reason: "synthetic LMS login material in a test fixture" },
   { path: "tests/gateway-web-serving.test.ts", rule: "password-assignment", reason: "synthetic LMS login material in a test fixture" },
+  { path: "tests/google-sign-in.test.ts", rule: "password-assignment", reason: "synthetic LMS login material in a test fixture" },
   { path: "tests/learner-episodes.test.ts", rule: "authorization-header", reason: "synthetic bearer value asserting header forwarding or redaction" },
   { path: "tests/learner-episodes.test.ts", rule: "password-assignment", reason: "synthetic LMS login material in a test fixture" },
   { path: "tests/lecture-pipeline-wiring.test.ts", rule: "password-assignment", reason: "synthetic LMS login material in a test fixture" },
