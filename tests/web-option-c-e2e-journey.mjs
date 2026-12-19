@@ -566,6 +566,11 @@ export async function noteExpiryStep({ s, page, must, target, reply, origin, own
   await afterEndedSession({ s, must, target, owner, stale });
 }
 
+/** #1732's start gate (option C, start-gate.ts) opens over the app while a signed-in student's AI key or model plan is
+ *  unset. These journeys drive the app under it, so every page of a harness context starts as a student who chose
+ *  나중에 in that tab: the gate's own sessionStorage flag (start-gate.ts LATER), set before any page script runs. */
+export const START_GATE_LATER = "lms.c.start-gate.later";
+export const skipStartGate = context => context.addInitScript(key => sessionStorage.setItem(key, "1"), START_GATE_LATER);
 /** Another browser context holding the same session (as another tab or a restored browser would): the same overview,
  *  and a racing save of the same note shows DP04.33's conflict with both texts kept. A second sign-in on another device
  *  is the identity target. */
@@ -576,6 +581,7 @@ export async function secondDeviceStep({ s, page, browser, must, target, reply, 
   });
   const other = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
   try {
+    await skipStartGate(other);
     await other.route("**/*", route => s.forward(route));
     await other.addCookies([{ name: SESSION_COOKIE, value: cookie.slice(cookie.indexOf("=") + 1), url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
     const b = await other.newPage(); b.setDefaultTimeout(10_000);
