@@ -54,6 +54,7 @@ export interface TenantProviderFactoryDeps {
     settlement?: BazeUnbilledSettlementRule;
     uncappedOutputTokens?: Readonly<Record<string, number>>;
     reasoningHeadroomTokens?: number;
+    reasoning?: Readonly<Record<ReasoningEffort, ReasoningEffort | null>>;
     // A limiter the caller keeps across factory instances (one per
     // member account); without it the factory keeps its own per instance.
     rateLimiter?: BazeRateLimiter;
@@ -109,6 +110,7 @@ export class TenantProviderFactory {
           models: this.deps.baze.models, profiles: this.deps.baze.profiles,
           settlement: this.deps.baze.settlement, uncappedOutputTokens: this.deps.baze.uncappedOutputTokens,
           reasoningHeadroomTokens: this.deps.baze.reasoningHeadroomTokens,
+          ...(this.deps.baze.reasoning ? { reasoning: this.deps.baze.reasoning } : {}),
           rateLimiter: limiter, connectionId: connection.connectionId, userId: this.userId,
           credentialVersion: connection.credentialVersion,
           onBillingDrift: this.deps.baze.onBillingDrift,

@@ -25,6 +25,7 @@ import type { BrowserAuthEnv } from "./browser-auth.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv, authoritySignOutPorts,
   type AuthorityBindings } from "./durable/authority-env.js";
 import { handleStudentSignOut } from "./student-sign-out.js";
+import { handleGoogleSignIn, type GoogleSignInEnv } from "./google-sign-in.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleMemoryReview } from "./memory-review.js";
 import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
@@ -92,7 +93,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, LoginHandoffEnv, LecturePipelineBindings, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
+export interface GatewayEnv extends GoogleSignInEnv, StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, LoginHandoffEnv, LecturePipelineBindings, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
@@ -381,7 +382,9 @@ export default {
       return handleLoginHandoffResume(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/login-handoff/cancel")
       return handleLoginHandoffCancel(request, resolveConnectionEnv(env));
-    if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
+    if (url.pathname.startsWith("/api/student/ai-key") || url.pathname === "/api/student/model-plan") return handleStudentAiKey(request, env);
+    if (url.pathname === "/api/auth/me" || url.pathname.startsWith("/api/auth/google/"))
+      return handleGoogleSignIn(request, { ...env, APP_SESSIONS: resolveBrowserEnv(env).APP_SESSIONS });
     if (request.method === "GET" && url.pathname === "/api/student/usage")
       return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/runs")

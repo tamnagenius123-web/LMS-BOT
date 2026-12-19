@@ -1,4 +1,6 @@
-/* Type system C · 크롬 (Y2K digital). @font-face rules copied verbatim from noonnu.
+/* Type system C · 크롬 (Y2K digital). @font-face rules from noonnu, with each src pointing at the unmodified file in
+   ../fonts/ (sources, sha256 and the OFL in fonts/README.md). The web build inlines them as data: URLs, so the normal
+   URL, which drops every remote font (core/switcher.ts withoutRemoteFonts), keeps these faces and asks no other origin.
    Display  #1066 기후위기-한글 VF (YEAR axis)  https://noonnu.cc/font_page/1066
    UI       #845  수트 Variable                 https://noonnu.cc/font_page/845
    Numeric  #1487 DEPARTURE_MONO               https://noonnu.cc/font_page/1487
@@ -9,25 +11,25 @@
    face in each stack (JUDGING.md: C is the default only if pixel faces stay on numerals and the LCD panel). */
 @font-face {
     font-family: 'ClimateCrisisKRVF';
-    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2212@1.0/ClimateCrisisKRVF.woff2') format('woff2');
+    src: url('../fonts/ClimateCrisisKRVF.woff2') format('woff2');
     font-weight: normal;
     font-display: swap;
 }
 @font-face {
     font-family: 'SuitVariable';
-    src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030106@font-variable-845/variable-845/SUIT-Variable.woff2') format('woff2');
+    src: url('../fonts/SUIT-Variable.woff2') format('woff2');
     font-weight: 100 900;
     font-display: swap;
 }
 @font-face {
     font-family: 'DepartureMono';
-    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2409-1@1.0/DepartureMono-Regular.woff2') format('woff2');
+    src: url('../fonts/DepartureMono-Regular.woff2') format('woff2');
     font-weight: normal;
     font-display: swap;
 }
 @font-face {
     font-family: 'Galmuri11';
-    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2506-1@1.0/Galmuri11-Bold.woff2') format('woff2');
+    src: url('../fonts/Galmuri11-Bold.woff2') format('woff2');
     font-weight: 700;
     unicode-range: U+0000-00FF, U+2000-206F, U+2190-21FF, U+2460-24FF, U+25A0-25FF;
     font-display: swap;

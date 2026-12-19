@@ -36,6 +36,7 @@ export const ENV_PORTS: Record<Worker, Record<string, EnvPort>> = {
     MEMORY_AUDIT: derived("falls back to AUDIT, then the USER_RUNTIME browser audit port"),
     AUDIT: derived("optional direct audit port; falls back to the USER_RUNTIME browser audit port"),
     AFTER_COLLECTION: derived("hook composed in index.ts for the collect route (notice classification after a round)"),
+    GOOGLE_SIGN_IN_REDIRECT_URI: derived("Google sign-in callback; defaults to the request origin + /api/auth/google/callback (google-sign-in.ts), set only by the local http server (scripts/local/server.ts)"),
     WORKSPACE_PROOF: derived("workspace proof record from USER_SECRET once the Google OAuth app is configured"),
     LMS_VERIFY: injected("school-login verification port; with none bound, connect answers the blockedLmsVerification "
       + "refusal. No production composition has landed (reported by DEP01; the browser login lane BA07/BA08 owns it)"),
