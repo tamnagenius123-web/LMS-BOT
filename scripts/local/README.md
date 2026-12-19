@@ -31,7 +31,11 @@ pnpm --filter @lms-bot/web build
 
    ```
    http://localhost:8787/api/auth/google/callback
+   http://localhost:8787/api/student/workspace/oauth/callback
    ```
+
+   - 두 번째 URI는 설정의 'Google 계정 연결'(Drive·Gmail·Calendar)이 씁니다.
+   - 그 연결은 Drive·Gmail·Calendar 범위를 요청하므로, OAuth 동의 화면의 범위 목록에도 이 범위들이 있어야 합니다.
 
 2. **테스트 사용자 추가**: 앱이 '테스트' 상태라면 로그인할 Google 계정을 테스트 사용자에 넣습니다.
 3. **클라이언트 보안 비밀 저장**: 저장소 루트의 `.dev.vars`에 한 줄로 적습니다.
