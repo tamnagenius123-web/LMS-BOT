@@ -171,3 +171,13 @@ test("the 자료 추가 keys draw a plus the design's faces carry (U+FF0B fell t
   for (const file of [`${dir}shell.ts`, "apps/web/src/core/dialogs.ts"])
     assert.doesNotMatch(readFileSync(file, "utf8"), /\uFF0B/, `${file}: no fullwidth plus`);
 });
+
+test("캘린더: a 제안's note and keys hang under their own event; 저장된 강의's 과목 label never breaks into 과/목", () => {
+  const decide = declared(".lms-ac-decide");
+  assert.equal(decide.display, "flex", "the keys sit side by side");
+  assert.match(decide["border-left"] ?? "", /^2px solid var\(--line-strong\)$/, "a rule ties the row to the event above it");
+  assert.equal(declared(".lms-ac-note").margin, "0", "the note is a quiet line, not a paragraph floating between rows");
+  const label = declared('section[aria-label="저장된 강의 자료"] label');
+  assert.equal(label["white-space"], "nowrap");
+  assert.equal(label["overflow-wrap"], "normal");
+});
