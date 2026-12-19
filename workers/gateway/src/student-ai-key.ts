@@ -38,7 +38,8 @@ export async function handleStudentAiKey(request: Request, env: AuthorityBinding
     if (!sessions || !env.USER_SECRET) return json({ status: "unavailable" }, 503);
     const session = await readAppSession(token, sessions);
     if (!session) return json({ status: "sign_in_required" }, 401);
-    if (!isAppTenant(session.tenantId) || !session.studentMemoryVerified || !session.enabledCapabilities.includes("read-source"))
+    // An app account holds its own key: a Google sign-in (DESIGN §6.1) may store it before the school is connected.
+    if (!isAppTenant(session.tenantId) || !session.enabledCapabilities.includes("read-source"))
       return json({ status: "forbidden" }, 403);
     const stub: UserSecretStub = env.USER_SECRET.get(env.USER_SECRET.idFromName(await authorityName("secret", session.tenantId)));
     const view: StudentAiKeyView = action === "connect" ? await stub.studentAiKeyConnect(session.tenantId, session.userId, key!)
