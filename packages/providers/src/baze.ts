@@ -41,6 +41,10 @@ export interface BazeAdapterOptions {
   // Tokens added to the caller's max_tokens for reasoning (BK11 owner
   // pin); counted in the admission bound. Absent: zero.
   reasoningHeadroomTokens?: number;
+  // The reasoning_effort sent per request effort (the student's model
+  // plan); null omits the field for a model without reasoning control.
+  // Absent: the owner pin's level on every request.
+  reasoning?: Readonly<Record<ReasoningEffort, ReasoningEffort | null>>;
   rateLimiter: BazeRateLimiter;
   connectionId: string;
   credentialVersion: number;
@@ -127,6 +131,7 @@ export class BazeGatewayAdapter implements ModelPort {
       throw new ModelFault("invalid_input", "invalid scope, route or request bound");
     const { profiles, settlement } = this.options;
     const modelId = this.options.models[r.effort];
+    const reasoning = this.options.reasoning ? this.options.reasoning[r.effort] : BAZE_OWNER_PIN.reasoningEffort;
     const profile = profiles.profileFor(modelId);
     if (!profile || profile.modelId !== modelId)
       throw new ModelFault("invalid_input",
@@ -153,7 +158,7 @@ export class BazeGatewayAdapter implements ModelPort {
       + (settlement ? 1 : 0)) / 1_000_000; // one micro-dollar covers the rule's 4-place credit rounding
     const [memberRequest, requestDigest] = await Promise.all([
       hashValue([this.options.userId, r.requestId]),
-      hashValue([modelId, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
+      hashValue([modelId, reasoning, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
     ]);
     const key = await this.vault.resolve(this.tenantId, this.keyRef, "ssu-baze");
     // The member window (BAZE_MEASURED_RULE) is full: nothing dispatched; the student waits as on the gateway's 429.
@@ -174,7 +179,7 @@ export class BazeGatewayAdapter implements ModelPort {
               { role: "user", content: r.input },
             ],
             max_tokens: requestCap,
-            reasoning_effort: BAZE_OWNER_PIN.reasoningEffort,
+            ...(reasoning ? { reasoning_effort: reasoning } : {}),
           }),
           signal: AbortSignal.timeout(120_000),
         });

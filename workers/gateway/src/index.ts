@@ -382,7 +382,7 @@ export default {
       return handleLoginHandoffResume(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/login-handoff/cancel")
       return handleLoginHandoffCancel(request, resolveConnectionEnv(env));
-    if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
+    if (url.pathname.startsWith("/api/student/ai-key") || url.pathname === "/api/student/model-plan") return handleStudentAiKey(request, env);
     if (url.pathname === "/api/auth/me" || url.pathname.startsWith("/api/auth/google/"))
       return handleGoogleSignIn(request, { ...env, APP_SESSIONS: resolveBrowserEnv(env).APP_SESSIONS });
     if (request.method === "GET" && url.pathname === "/api/student/usage")

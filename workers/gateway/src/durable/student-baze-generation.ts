@@ -2,7 +2,7 @@ import { BAZE_CATALOG_REVISION } from "../../../../packages/contracts/src/model-
 import { ModelFault, type ModelRequest, type ModelResult, type PaidMeter } from "../../../../packages/contracts/src/model.js";
 import { STUDENT_AI_KEY_CONNECTION_ID } from "../../../../packages/contracts/src/student-ai-key.js";
 import { BazeRateLimiter, type BazeRoutedMeter } from "../../../../packages/providers/src/baze.js";
-import { bazeOwnerPinBinding } from "../../../../packages/providers/src/baze-owner-pin.js";
+import { bazePlanBinding } from "../../../../packages/providers/src/baze-owner-pin.js";
 import { ConnectionService } from "../../../../packages/providers/src/connection-service.js";
 import { DEPLOYMENT_MASTER_KEY_ENV, DEPLOYMENT_MASTER_KEY_VERSION } from "../../../../packages/providers/src/env-provider.js";
 import { TenantProviderFactory } from "../../../../packages/providers/src/provider-factory.js";
@@ -10,6 +10,7 @@ import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js"
 import { SqlitePaidCounter } from "../../../../packages/vault/src/paid-counter.js";
 import { ProviderCredentialVault } from "../../../../packages/vault/src/provider-credentials.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
+import { effectiveStudentModelPlan } from "./student-model-plan.js";
 import { billingDay, studentPayerBinding } from "./student-payer-binding.js";
 
 // One limiter per student key per isolate: the gateway's 120 req / 60 s
@@ -52,7 +53,8 @@ export function studentBazeGeneration(sql: SqlPort, env: Readonly<Record<string,
       if (!limiter) limiters.set(owner, limiter = new BazeRateLimiter());
       const port = new TenantProviderFactory(owner, owner, { credentials: payer.credentials, meter, http,
         audio: { async readChunkAudio() { throw new ModelFault("budget_wait", "speech is not on the student's gateway key"); } },
-        baze: bazeOwnerPinBinding("student-own-key", limiter) }).modelPort(payer.connection);
+        // The student's own model and reasoning level per tier (owner pin until they choose).
+        baze: bazePlanBinding("student-own-key", limiter, effectiveStudentModelPlan(sql, owner, owner)) }).modelPort(payer.connection);
       return port.generate(request);
     },
   };
