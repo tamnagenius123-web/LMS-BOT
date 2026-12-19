@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "anchor_date": "2026-12-03",
+  "timezone": "Asia/Seoul",
+  "courses": [
+    {
+      "id": "SYN-LANG-101",
+      "title": "문장 구조 분석 입문",
+      "instructor": "가상 교수 A",
+      "room": "가상 강의실 101",
+      "credits": 3
+    },
+    {
+      "id": "SYN-CLASSIC-201",
+      "title": "이상사회 고전 읽기",
+      "instructor": "가상 교수 B",
+      "room": "가상 강의실 202",
+      "credits": 3
+    },
+    {
+      "id": "SYN-DATA-110",
+      "title": "데이터 기초 실습",
+      "instructor": "가상 교수 C",
+      "room": "가상 실습실 1",
+      "credits": 2
+    },
+    {
+      "id": "SYN-WRITE-120",
+      "title": "대학 글쓰기",
+      "instructor": "가상 교수 D",
+      "room": "가상 강의실 303",
+      "credits": 2
+    }
+  ],
+  "meetings": [
+    {
+      "course_id": "SYN-LANG-101",
+      "weekday": "Mon",
+      "start": "10:30",
+      "end": "11:45"
+    },
+    {
+      "course_id": "SYN-LANG-101",
+      "weekday": "Wed",
+      "start": "10:30",
+      "end": "11:45"
+    },
+    {
+      "course_id": "SYN-CLASSIC-201",
+      "weekday": "Tue",
+      "start": "13:00",
+      "end": "14:15"
+    },
+    {
+      "course_id": "SYN-CLASSIC-201",
+      "weekday": "Thu",
+      "start": "13:00",
+      "end": "14:15"
+    },
+    {
+      "course_id": "SYN-DATA-110",
+      "weekday": "Fri",
+      "start": "09:00",
+      "end": "10:50"
+    },
+    {
+      "course_id": "SYN-WRITE-120",
+      "weekday": "Thu",
+      "start": "15:00",
+      "end": "16:50"
+    }
+  ]
+}

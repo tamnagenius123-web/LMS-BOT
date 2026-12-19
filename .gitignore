@@ -25,3 +25,6 @@ storage-state.json
 cookies.json
 student-data/
 private-exports/
+
+# Local-only demo data (real scrubbed excerpts)
+.local/

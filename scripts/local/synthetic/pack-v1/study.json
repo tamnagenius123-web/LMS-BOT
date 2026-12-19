@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "provenance": "fully-synthetic",
+  "sessions": [
+    {
+      "id": "study-001",
+      "course_id": "SYN-LANG-101",
+      "question": "보충어가 없을 때도 중간 층위를 유지하는 이유는?",
+      "learner_answer": "범주마다 같은 도식을 쓰기 위해서요.",
+      "evidence_label": "P1",
+      "feedback": "핵심을 스스로 꺼냈습니다. 동사구 예로 확장해 보세요."
+    },
+    {
+      "id": "study-002",
+      "course_id": "SYN-CLASSIC-201",
+      "question": "제도와 덕목은 어떻게 연결되나요?",
+      "learner_answer": "제도가 가치를 가르치고 습관으로 굳히니까요.",
+      "evidence_label": "P2",
+      "feedback": "설명 뒤 재생산으로 기록합니다. 다음 단락은 힌트 없이 읽어 보세요."
+    }
+  ]
+}

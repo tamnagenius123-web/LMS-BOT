@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "pack": "pack-v1",
+  "anchor_date": "2026-12-03",
+  "provenance": "fully-synthetic",
+  "real_excerpts_included": false,
+  "recordings_included": false,
+  "owner_made_materials_included": false,
+  "files": [
+    "timetable.json",
+    "lms-items.json",
+    "transcripts.json",
+    "attendance.json",
+    "materials.json",
+    "calendar.json",
+    "study.json",
+    "scenario.json"
+  ]
+}

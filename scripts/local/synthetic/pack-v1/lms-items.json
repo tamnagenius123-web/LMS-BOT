@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "anchor_date": "2026-12-03",
+  "items": [
+    {
+      "id": "item-001",
+      "course_id": "SYN-LANG-101",
+      "type": "announcement",
+      "title": "다음 주 수업 시작 10분 퀴즈",
+      "body": "다음 주 수업 시작 후 10분 동안 짧은 퀴즈를 봅니다. 범위는 최근 두 강의의 핵심 개념입니다.",
+      "published_at": "2026-12-03T09:00:00+09:00",
+      "due_at": null
+    },
+    {
+      "id": "item-002",
+      "course_id": "SYN-LANG-101",
+      "type": "assignment",
+      "title": "구 구조 연습 문제",
+      "body": "제시된 문장 세 개의 구 구조를 분석해 제출하세요.",
+      "published_at": "2026-12-03T11:50:00+09:00",
+      "due_at": "2026-12-10T23:59:00+09:00"
+    },
+    {
+      "id": "item-003",
+      "course_id": "SYN-CLASSIC-201",
+      "type": "announcement",
+      "title": "읽기 범위 안내",
+      "body": "다음 강의 전까지 지정된 장의 후반부를 읽어 오세요.",
+      "published_at": "2026-12-03T14:20:00+09:00",
+      "due_at": null
+    },
+    {
+      "id": "item-004",
+      "course_id": "SYN-CLASSIC-201",
+      "type": "assignment",
+      "title": "제도와 덕목 짧은 글",
+      "body": "가상 사회의 제도가 구성원의 덕목과 어떻게 연결되는지 600자 이내로 쓰세요.",
+      "published_at": "2026-12-03T14:25:00+09:00",
+      "due_at": "2026-12-11T23:59:00+09:00"
+    },
+    {
+      "id": "item-005",
+      "course_id": "SYN-DATA-110",
+      "type": "quiz",
+      "title": "표 정리 실습 확인",
+      "body": "실습 시간에 만든 표를 제출하세요.",
+      "published_at": "2026-12-04T10:55:00+09:00",
+      "due_at": "2026-12-04T23:59:00+09:00"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "anchor_date": "2026-12-03",
+  "name": "demo-week",
+  "steps": [
+    {
+      "at": "2026-12-03T09:00:00+09:00",
+      "action": "read_announcements"
+    },
+    {
+      "at": "2026-12-03T15:00:00+09:00",
+      "action": "summarize_today_courses"
+    },
+    {
+      "at": "2026-12-06T20:00:00+09:00",
+      "action": "remind_quiz_and_deadlines"
+    },
+    {
+      "at": "2026-12-10T09:00:00+09:00",
+      "action": "check_assignment_due_today"
+    }
+  ],
+  "notes": [
+    "All people, courses, rooms, and dates in this pack are fictional.",
+    "The quiz announcement sentence is a deliberate demo insertion."
+  ]
+}

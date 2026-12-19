@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "anchor_date": "2026-12-03",
+  "records": [
+    {
+      "course_id": "SYN-LANG-101",
+      "date": "2026-12-02",
+      "status": "present",
+      "method": "synthetic-checkin"
+    },
+    {
+      "course_id": "SYN-CLASSIC-201",
+      "date": "2026-12-01",
+      "status": "present",
+      "method": "synthetic-checkin"
+    },
+    {
+      "course_id": "SYN-CLASSIC-201",
+      "date": "2026-12-03",
+      "status": "late",
+      "method": "synthetic-checkin",
+      "minutes_late": 6
+    },
+    {
+      "course_id": "SYN-DATA-110",
+      "date": "2026-12-04",
+      "status": "absent",
+      "method": "synthetic-checkin"
+    }
+  ]
+}

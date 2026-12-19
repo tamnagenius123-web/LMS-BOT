@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "materials": [
+    {
+      "id": "mat-001",
+      "course_id": "SYN-LANG-101",
+      "title": "구 구조 도식 핸드아웃",
+      "kind": "handout",
+      "url": "synthetic://materials/mat-001"
+    },
+    {
+      "id": "mat-002",
+      "course_id": "SYN-CLASSIC-201",
+      "title": "가상 사회 제도 요약표",
+      "kind": "summary",
+      "url": "synthetic://materials/mat-002"
+    },
+    {
+      "id": "mat-003",
+      "course_id": "SYN-DATA-110",
+      "title": "표 정리 예시 파일",
+      "kind": "example",
+      "url": "synthetic://materials/mat-003"
+    }
+  ]
+}
