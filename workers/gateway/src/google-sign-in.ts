@@ -1,6 +1,7 @@
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { IdentityProfile, UserIdentityNamespace } from "./durable/user-identity.js";
+import type { UserSecretNamespace } from "./durable/user-secret.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 
 // Google sign-in is the application identity (DESIGN §6.1, #964): "Google 계정으로 계속하기".
@@ -17,6 +18,7 @@ export interface GoogleSignInEnv {
   /** A fixed redirect URI (local development: the registered http://localhost one); else origin + the callback path. */
   GOOGLE_SIGN_IN_REDIRECT_URI?: string;
   USER_IDENTITY?: UserIdentityNamespace;
+  USER_SECRET?: UserSecretNamespace;
 }
 export type GoogleTokenFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -38,6 +40,19 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const sha256 = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 const redirectUri = (env: GoogleSignInEnv, url: URL) => env.GOOGLE_SIGN_IN_REDIRECT_URI ?? url.origin + CALLBACK;
+
+/** Whether this owner's school login is verified and its credential sealed. The Google account is the owner the school
+ *  login was verified for, so its new session reads as school-verified. Without this every new device, and every
+ *  sign-in again, had to type the school login once more, and that connect revokes all the owner's other sessions
+ *  (beginConnection): two devices signed each other out. Any doubt reads as not verified, the earlier behavior. */
+async function schoolVerified(env: GoogleSignInEnv, tenantId: string): Promise<boolean> {
+  if (!env.USER_SECRET) return false;
+  try {
+    const state = await env.USER_SECRET.get(env.USER_SECRET.idFromName(await authorityName("secret", tenantId)))
+      .studentConnectionStatus(tenantId, tenantId);
+    return state.sealed && state.record?.verificationStatus === "verified";
+  } catch { return false; }
+}
 
 /** The app tenant of one Google account: a hash of its stable subject id, in the app-tenant shape. */
 export async function googleTenant(sub: string): Promise<string> {
@@ -111,7 +126,8 @@ export async function handleGoogleSignIn(request: Request, env: GoogleSignInEnv 
     const tenantId = await googleTenant(claims.sub);
     const token = tenantId.slice(4) + "_" + hex(random(32));
     const session = { tenantId, userId: tenantId, enabledCapabilities: ["read-source"],
-      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null };
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null,
+      ...(await schoolVerified(env, tenantId) ? { studentMemoryVerified: true as const } : {}) };
     const profile: IdentityProfile = { provider: "google", email: claims.email, name: claims.name };
     const identity = env.USER_IDENTITY.get(env.USER_IDENTITY.idFromName(await authorityName("identity", tenantId)));
     await identity.signIn(tenantId, hex(await sha256(token)), session, profile);

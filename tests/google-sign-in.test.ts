@@ -59,6 +59,31 @@ test("a Google account signs in as its own app tenant, the same one on a second 
   s.fixture.close();
 });
 
+test("a Google sign-in on an owner whose school login is verified can read without typing the school login again", async () => {
+  const s = setup();
+  const post = (path: string, cookie: string, body: unknown = {}) => gateway.fetch(new Request(origin + path, { method: "POST",
+    headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body) }),
+  { ...s.env, LMS_VERIFY: { verify: async () => ({ status: "verified" as const }) } });
+  const owner = (cookie: string) => readAppSession(cookie.split("=")[1]!, authorityBrowserEnv(s.env).APP_SESSIONS!);
+  const first = await s.signIn();
+  const connected = await post("/api/student/connect", first.cookie!, { loginId: "synthetic-student", password: "fixture-only-password" });
+  assert.equal(connected.status, 200);
+  const deviceA = connected.headers.getSetCookie().find(c => c.startsWith("__Host-lms-session="))!.split(";")[0]!;
+  // A second device, and the same browser signing in again, reach the verified owner without a second school login,
+  // so no school login has to run again and the other device is never signed out by one.
+  const second = await s.signIn();
+  assert.equal((await owner(second.cookie!))?.studentMemoryVerified, true, "the second device reads as school-verified");
+  assert.equal((await owner(deviceA))?.studentMemoryVerified, true, "the first device stays signed in and verified");
+  assert.equal((await (await s.call("/api/auth/me", second.cookie)).json()).schoolVerified, true);
+  const overview = await gateway.fetch(new Request(origin + "/api/student/overview", { headers: { cookie: second.cookie! } }), s.env);
+  assert.notEqual(overview.status, 403, "the overview gate admits the second device");
+  // Once the school connection is gone, a new Google sign-in is no school verification.
+  assert.equal((await post("/api/student/disconnect", second.cookie!)).status, 200);
+  const third = await s.signIn();
+  assert.equal((await owner(third.cookie!))?.studentMemoryVerified, undefined, "no verified connection, no verified session");
+  s.fixture.close();
+});
+
 test("a forged state, a wrong audience or a stale token never signs in", async () => {
   const s = setup();
   const start = await s.call("/api/auth/google/start"), state = start.headers.get("set-cookie")!.split(";")[0]!;
