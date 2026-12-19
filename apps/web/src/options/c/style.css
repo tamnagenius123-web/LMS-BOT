@@ -298,6 +298,9 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 /* live 오늘 */
 .tday-live .strip { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
 .tday-live .strip-wrap.gap { grid-template-columns: minmax(0, 1fr); }
+/* the state every course shares, said once over the chips and the summary (today-live.ts renderStrip) */
+.tday-live .strip-wrap > .strip-cap { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+@media (max-width: 760px) { .tday-live .strip-wrap > .strip-cap { padding: 0 16px; } } /* the phone strip runs edge to edge */
 .tday-live .cc-meet { color: var(--muted); font-family: var(--f-ui); }
 .tday-live .cc-n { color: var(--muted); }
 .tday-live .today-body { margin-top: 28px; }

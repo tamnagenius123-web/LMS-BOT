@@ -6,6 +6,7 @@
 // print an empty answer.
 import type { CourseView, ViewId, ViewModel } from "../../core/types.js";
 import { studentInboxLabel } from "../../live/inbox.js";
+import { courseRowPlan, type RowWord } from "./account-rows.js";
 import { headOf, timetableWord } from "./shell.js";
 
 // ---------- 오늘's status, said once (the hero names the cause; the strip, the rail and the sidebar keep short words) ----------
@@ -109,6 +110,11 @@ export function studyWords(vm: ViewModel): { text: string; href: string | null; 
 export function cardNote(c: CourseView): string {
   const said = new Set([c.statusWord, "첫 수집", "새 항목 모름", ...(c.newCount === null ? [] : [`새 항목 ${c.newCount}개`])]);
   return c.caption.split(" · ").filter(part => part && !said.has(part)).join(" · ");
+}
+/** The 오늘 strip's said-once parts: a state every course shares is one line over the chips (as on the account card,
+ *  account-rows.ts), and a timetable that gives no course a weekday is one line in the summary, not one on each chip. */
+export function stripOnce(vm: ViewModel): { shared: RowWord | null; noMeet: boolean } {
+  return { shared: courseRowPlan(vm, vm.courses.map(c => c.id)).shared, noMeet: vm.courses.length > 1 && vm.courses.every(c => !c.next) };
 }
 export type CourseTone = "ok" | "need" | "fail" | "wait";
 /** One course's collection state for its page: core's own words, the tone, and the one next step it has (if any). */

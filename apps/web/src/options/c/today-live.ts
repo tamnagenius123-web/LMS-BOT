@@ -20,7 +20,7 @@ import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRou
 import { matsHTML } from "./today.js";
 import { ACCOUNT_CHANGED_EVENT } from "../../live/account-signal.js";
 import { mountAttendanceReminders } from "./attendance-reminders.js";
-import { classesWhy, dateWords, heroFits, heroText, inboxCell, stripGap, studyWords } from "./today-words.js";
+import { classesWhy, dateWords, heroFits, heroText, inboxCell, stripGap, stripOnce, studyWords } from "./today-words.js";
 
 /** Server reasons arrive verbatim and may already end a sentence. */
 const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
@@ -160,13 +160,14 @@ export function initTodayLive(app: AppC): ViewMod {
     // each chip: core's word for this course (a stored round's 수집 완료 · 로그인 확인 필요 · 수집 실패, a retained round
     // marked 이전), then the first inventory, measured count or unknown count; the caption includes any fault.
     const ratio = measuredRatio(vm);
+    const { shared, noMeet } = stripOnce(vm); // said once: a shared state over the chips, no weekday in the summary
     // plain buttons in a labelled group: role="listitem" on a <button> would hide that it is a button (and the account
     // panel's own timetable list is the page's one list of these courses)
-    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(`${c.name} · ${c.caption}`)}">
+    wrap.innerHTML = `${shared ? `<p class="strip-cap"><span>${vm.courses.length}과목 모두</span>${statusTag(shared.state, shared.word)}</p>` : ""}<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(`${c.name} · ${c.caption}`)}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
-        <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.firstCollection ? "첫 수집" : c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
-        <span class="cc-meet t-cap">${esc(meetWord(c))}</span></button>`).join("")}</div>
-      <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${vm.term ? `<span class="t-cap">${esc(vm.term.label)}</span>` : ""}${vm.run.duration !== "—" ? `<span class="t-cap">${retainedRound(vm) ? "이전 수집" : "수집"} ${esc(vm.run.window)} · ${esc(vm.run.duration)}</span>` : ""}${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
+        <span class="cc-bot">${shared ? "" : statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.firstCollection ? "첫 수집" : c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
+        ${noMeet ? "" : `<span class="cc-meet t-cap">${esc(meetWord(c))}</span>`}</button>`).join("")}</div>
+      <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${vm.term ? `<span class="t-cap">${esc(vm.term.label)}</span>` : ""}${vm.run.duration !== "—" ? `<span class="t-cap">${retainedRound(vm) ? "이전 수집" : "수집"} ${esc(vm.run.window)} · ${esc(vm.run.duration)}</span>` : ""}${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}${noMeet ? '<span class="t-cap">모든 과목 시간표에 요일 없음</span>' : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
   }
 
   // ---------- main column: new items are unknown; the student's own materials are real ----------
