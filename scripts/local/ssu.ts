@@ -194,6 +194,12 @@ export async function ssuLoginOperation(tenantId: string, material: CredentialMa
 }
 
 const normal = (s: string) => s.replace(/\s+/g, "").replace(/[()（）\[\]]/g, "").toLowerCase();
+// LearningX names end in the course number, '이름 (2150101506)'; the u-Saint cell's first line is the bare name. Only a
+// long number is dropped, so a short one that is part of a name ('영어(1)') still tells two courses apart.
+const COURSE_NUMBER = /\s*[(（]\s*\d{6,}(?:-\d+)?\s*[)）]\s*$/;
+/** Whether a LearningX course and a u-Saint timetable row name the same course. */
+export const sameCourse = (canvasName: string, saintTitle: string) =>
+  normal(canvasName.replace(COURSE_NUMBER, "")) === normal(saintTitle);
 
 /** The gateway's LMS_VERIFY and the collector's school source for a local run. */
 export function localSchool(options: SsuOptions): { verify: LmsVerificationPort; sources: AuthenticatedCollectionSources;
@@ -222,7 +228,7 @@ export function localSchool(options: SsuOptions): { verify: LmsVerificationPort;
       return { ...opened, async timetable() {
         // The Canvas course list is the binding source (ORIGINALS_FIELDS §6); a u-Saint row joins it by its exact name.
         const records = state.courses.map(course => ({ courseCode: "SSU-" + course.canvasCourseId, title: course.name, section: "01",
-          meetings: state.timetable.find(t => normal(t.title) === normal(course.name))?.meetings ?? [] }));
+          meetings: state.timetable.find(t => sameCourse(course.name, t.title))?.meetings ?? [] }));
         return { term: options.term, capture: { sourceLocator: "usaint:timetable:ZCMW2102", records },
           mappings: state.courses.map(course => ({ term: options.term, courseCode: "SSU-" + course.canvasCourseId, section: "01",
             service: "canvas" as const, sourceId: course.canvasCourseId })) };
