@@ -75,3 +75,41 @@ test("원문 보기 · 과제 초안: an empty status stays a live region (never
   assert.match(focus.outline ?? "", /2px solid var\(--ink\)/);
   assert.match(focus["box-shadow"] ?? "", /var\(--acc\)/);
 });
+
+// The audit found 62 controls still in browser dress on the live journey (native select arrows, the date widget, groove
+// fieldsets) where the preview has none; they stay native controls and only take c's dress.
+test("native selects on the live surfaces draw c's chevron (--chev, light and dark) instead of the UA arrow", () => {
+  const app = readFileSync(`${dir}css/app.css`, "utf8");
+  assert.equal((app.match(/--chev:\s*url\("data:image\/svg\+xml,/g) ?? []).length, 2, "a chevron token for each theme");
+  const chevron = rules.filter(r => /select:not\(\[multiple\], \[size\]\)/.test(r.selector) && /appearance:\s*none/.test(r.body) && /background-image:\s*var\(--chev\)/.test(r.body));
+  assert.equal(chevron.length, 1, "one rule dresses every live select");
+  for (const host of [".acct-slot .student-live", ".rm-pane", ".c-rate-field", ".set-pane", 'section[aria-label="저장된 강의 자료"]'])
+    assert.ok(chevron[0]!.selector.includes(host), `${host}'s select takes the chevron`);
+  assert.match(declared(".rm-pane .rm-win :is(select, input)").border ?? "", /var\(--field-edge\)/, "오늘's 알림 시간 fields have c's rim");
+});
+
+test("account panel: no UA chrome — groups are c cards, the date field and the file key take c's dress, details lose the triangle", () => {
+  const P = ".acct-slot .student-live";
+  const group = declared(`${P} fieldset`);
+  assert.match(group.border ?? "", /solid var\(--line\)/, "a fieldset is a hairline card, not a UA groove");
+  assert.equal(declared(`${P} legend`).float, "left", "the legend sits inside the card as its label");
+  assert.equal(declared(`${P} input[type="date"]`).appearance, "none");
+  assert.match(declared(`${P} input[type="file"]::file-selector-button`)["box-shadow"] ?? "", /inset 0 0 0 1px var\(--line\)/, "the file key is c's ghost key");
+  assert.equal(declared(`${P} summary::-webkit-details-marker`).display, "none");
+  assert.match(declared(`${P} summary::before`).background ?? "", /var\(--chev\)/, "a summary carries c's chevron");
+  assert.equal(declared(`${P} pre[data-recording-transcript]`)["font-family"], "var(--f-ui)", "a transcript reads in SUIT, not UA monospace");
+});
+
+test("account panel: course rows keep their key apart from the words, 과목 never breaks into 과/목, keys are c's 36px keys", () => {
+  const P = ".acct-slot .student-live";
+  assert.equal(declared(`${P} #live-course-list > ul`)["list-style"], "none");
+  const row = declared(`${P} #live-course-list > ul > li`);
+  assert.equal(row.display, "flex");
+  assert.ok(px(row.gap).every(g => g >= 6), `row gap: ${row.gap}`);
+  assert.equal(declared(`${P} .course-notes > label`)["white-space"], "nowrap");
+  const key = declared(`${P} button`);
+  assert.equal(key["min-height"], "36px");
+  assert.equal(key["font-size"], "13px");
+  const focus = declared(`${P} :is(button, input, select, textarea, summary):focus-visible`);
+  assert.match(focus["box-shadow"] ?? "", /var\(--acc\)/, "the bevel never hides the lime focus halo");
+});
