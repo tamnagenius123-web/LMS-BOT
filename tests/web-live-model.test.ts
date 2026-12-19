@@ -320,7 +320,8 @@ test("the normal URL contacts only its own origin: remote web fonts and imports 
   assert.doesNotMatch(out, remote, "no remote url() is left");
   assert.match(out, /@font-face\{font-family:L;src:url\(data:font\/woff2;base64,AAAA\)\}/, "an inlined font stays");
   assert.match(out, /\.x\{font-family:A,L,sans-serif;color:red\}/, "ordinary rules stay; the stack falls back");
-  for (const file of ["a/css/fonts.css", "b/css/tokens.css", "c/css/fonts.css", "d/css/fonts.css"]) {
+  // Option C ships its own faces (tests/web-c-fonts.test.ts); the other options still load theirs from jsDelivr in preview.
+  for (const file of ["a/css/fonts.css", "b/css/tokens.css", "d/css/fonts.css"]) {
     const css = readFileSync(new URL(`../apps/web/src/options/${file}`, import.meta.url), "utf8");
     assert.match(css, remote, `${file} loads remote fonts in preview`);
     assert.doesNotMatch(withoutRemoteFonts(css), remote, `${file}: nothing remote is left for live`);

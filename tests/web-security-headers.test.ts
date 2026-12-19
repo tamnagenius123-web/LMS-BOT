@@ -28,7 +28,7 @@ function assertProductionHeaders(response: Response, app = APP) {
   assert.ok(!csp.get("script-src")!.some(source => /unsafe|strict-dynamic|blob:|data:|\*/.test(source)));
   assert.deepEqual(csp.get("default-src"), ["'none'"]);
   assert.deepEqual(csp.get("connect-src"), ["'self'"]);
-  assert.deepEqual(csp.get("font-src"), ["https://cdn.jsdelivr.net"]);
+  assert.deepEqual(csp.get("font-src"), ["data:", "https://cdn.jsdelivr.net"]);
   assert.deepEqual(csp.get("frame-ancestors"), ["'none'"]);
   assert.deepEqual(csp.get("object-src"), ["'none'"]);
   assert.deepEqual(csp.get("base-uri"), ["'none'"]);

@@ -38,7 +38,8 @@ export async function appDocumentHeaders(html: string): Promise<Record<string, s
     "default-src 'none'",
     `script-src ${hashes.join(" ") || "'none'"}`,
     "style-src 'self' 'unsafe-inline'",
-    "font-src https://cdn.jsdelivr.net",
+    // data: carries option C's own faces, inlined by the web build; jsDelivr serves the other options' preview fonts.
+    "font-src data: https://cdn.jsdelivr.net",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "connect-src 'self'",
