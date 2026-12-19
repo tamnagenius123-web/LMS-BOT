@@ -103,6 +103,13 @@ export function studyWords(vm: ViewModel): { text: string; href: string | null; 
   return { text: av.reason || "복습 노트 초안 목록을 볼 수 있어요.", href: "#notes/study", cta: "복습 노트 보기" };
 }
 
+/** A 과목 card's quiet line: only what its tag (core's word) and its big numeral (첫 수집 · 새 항목 n · 모름) leave out —
+ *  '이전 수집 결과', a fault, '변경 n개', a queued course's detail. Core's caption repeats both ('공지 수집 전 · 새 항목 모름'),
+ *  so a card that has nothing more to say ends at its rows. */
+export function cardNote(c: CourseView): string {
+  const said = new Set([c.statusWord, "첫 수집", "새 항목 모름", ...(c.newCount === null ? [] : [`새 항목 ${c.newCount}개`])]);
+  return c.caption.split(" · ").filter(part => part && !said.has(part)).join(" · ");
+}
 export type CourseTone = "ok" | "need" | "fail" | "wait";
 /** One course's collection state for its page: core's own words, the tone, and the one next step it has (if any). */
 export function courseStateWords(vm: ViewModel, c: CourseView): { tone: CourseTone; title: string; body: string; action: { view: ViewId; label: string } | null } {

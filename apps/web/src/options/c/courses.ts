@@ -13,7 +13,7 @@ import { mountCourseAttendance } from "./attendance.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $$, anim, cState, closest, E, esc, I, keepFocus, must, PIPE, replaceAddress, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
-import { courseStateWords, dateWords } from "./today-words.js";
+import { cardNote, courseStateWords, dateWords } from "./today-words.js";
 
 const HUB = "ec";
 const toSec = (t: string) => { const [a, b] = t.split(":").map(Number); return (a ?? 0) * 60 + (b ?? 0); };
@@ -47,7 +47,7 @@ export function initCourses(app: AppC): ViewMod {
         <h3>${esc(c.name)}</h3>
         ${newsRow(c)}
         <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>날짜</span><span>${esc(dateWords(vm, c.id).line)}</span><span>수업</span><span>${esc(where)}</span></div>
-        <p class="t-cap muted cc-cap">${esc(c.caption)}</p>${timesOf(c, vm)}</button>`;
+        ${((note: string) => note ? `<p class="t-cap muted cc-cap">${esc(note)}</p>` : "")(cardNote(c))}${timesOf(c, vm)}</button>`;
   }
   /** U29.2: a course with clock times says where they came from; one without says it knows weekdays and periods only. */
   function timesOf(c: CourseView, vm: ViewModel): string {
@@ -101,6 +101,7 @@ export function initCourses(app: AppC): ViewMod {
     must("#v-courses").innerHTML = `<div class="view-inner">
       <div class="sec-h"><h2 class="t-section" id="c-courses-h" tabindex="-1">과목</h2><span class="t-cap muted">${esc([vm.term?.label, courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
       ${gone ? `<p class="t-cap live-gone">${esc(gone)}</p>` : ""}${body}
+      ${av.state === "ok" ? "" : `<p class="t-cap muted live-why c-courses-empty">${av.state === "empty" ? "학교가 과목을 올리면 과목마다 카드가 생겨요" : "시간표를 읽으면 과목마다 카드가 생겨요"} · 카드에서 수집 상태, 새 항목, 다음 수업과 본문의 날짜 후보를 봐요</p>`}
       ${av.state === "ok" ? `<p class="t-cap muted live-why">${esc(vm.availability.run.reason)}</p>` : ""}
       ${matSection(vm)}
     </div>`;

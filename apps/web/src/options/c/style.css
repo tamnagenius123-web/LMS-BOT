@@ -312,6 +312,9 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .meet b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meet .t-cap { grid-column: 2 / -1; }
 .live-gap { margin-bottom: 12px; }
+/* the reason row's keys (다시 확인, 설정 열기) each take their own width beside the words, never a full row of their own */
+.row.unknown.live-gap { grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; }
+.c-courses-empty { margin: 0 0 8px; }
 
 /* live 캘린더 · 과목 · 노트 · 보드 */
 .cal-why { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--field); color: var(--ink-soft); }
