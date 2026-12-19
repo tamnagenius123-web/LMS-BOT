@@ -12,6 +12,7 @@ import type { WorkspaceConnectionService } from "./workspace-connection.js";
 export type DriveRefusalCode =
   | "cross_tenant" // the recording belongs to another tenant
   | "folder_not_selected" // no destination folder was chosen
+  | "folder_not_found" // the chosen folder is deleted, trashed or not a folder in Drive
   | "recording_missing" // the revision's bytes are not in the object store
   | "recording_mismatch" // stored bytes differ from the revision's hash or size
   | "upload_unverified" // Drive's checksum of the uploaded file disagrees
@@ -32,6 +33,7 @@ export interface WorkspaceDriveDeps {
   now?: () => number;
 }
 
+const FOLDER_MIME = "application/vnd.google-apps.folder";
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 export class WorkspaceDriveService {
@@ -56,18 +58,34 @@ export class WorkspaceDriveService {
     if (!folderId) throw new DriveRefusal("folder_not_selected", "choose a destination folder before uploading");
     const recordingKey = `lmsbot-rec-${sha256(new TextEncoder().encode(
       JSON.stringify([refKey(recording.recording), recording.sha256, folderId])))}`;
+    // U131: a stored link is a hint, not the answer. Drive is asked whether the linked file is still in the folder
+    // (the lookup excludes trashed files); a gone file drops the link and is uploaded again, and a file Drive now
+    // holds under another id refreshes the link.
     const existing = this.loadLink(recordingKey);
-    if (existing) return { status: "already-uploaded", link: existing };
-    const stored = await this.deps.objects.get(recording.objectKey);
-    if (!stored) throw new DriveRefusal("recording_missing", "the recording revision's bytes are not stored");
-    if (stored.body.length !== recording.byteSize || sha256(stored.body) !== recording.sha256)
-      throw new DriveRefusal("recording_mismatch", "stored bytes differ from the recording revision");
+    const readBytes = async () => {
+      const stored = await this.deps.objects.get(recording.objectKey);
+      if (!stored) throw new DriveRefusal("recording_missing", "the recording revision's bytes are not stored");
+      if (stored.body.length !== recording.byteSize || sha256(stored.body) !== recording.sha256)
+        throw new DriveRefusal("recording_mismatch", "stored bytes differ from the recording revision");
+      return stored.body;
+    };
+    let body = existing ? null : await readBytes();
     const { accessToken } = await this.deps.workspace.leaseAccessToken("drive");
     const found = await this.deps.drive.findByRecordingKey(accessToken, folderId, recordingKey);
-    const file = found ?? await this.deps.drive.create(accessToken, {
-      name: request.fileName, mimeType: recording.mimeType, parents: [folderId],
-      appProperties: { lmsBotRecordingKey: recordingKey, lmsBotSha256: recording.sha256 },
-    }, stored.body);
+    if (existing && found?.id === existing.driveFileId) return { status: "already-uploaded", link: existing };
+    if (existing) this.deleteLink(recordingKey);
+    let file = found;
+    if (!file) {
+      body ??= await readBytes();
+      // U131: a deleted, trashed or non-folder destination is refused before any upload, never sent as a bare 404.
+      const folder = await this.deps.drive.get(accessToken, folderId);
+      if (!folder || folder.trashed === true || folder.mimeType !== FOLDER_MIME)
+        throw new DriveRefusal("folder_not_found", "the chosen Drive folder is gone; choose a folder again");
+      file = await this.deps.drive.create(accessToken, {
+        name: request.fileName, mimeType: recording.mimeType, parents: [folderId],
+        appProperties: { lmsBotRecordingKey: recordingKey, lmsBotSha256: recording.sha256 },
+      }, body);
+    }
     if (file.sha256Checksum !== recording.sha256)
       throw new DriveRefusal("upload_unverified", "Drive's checksum of the uploaded file does not match the recording");
     const link: DriveRecordingLink = {
@@ -116,6 +134,11 @@ export class WorkspaceDriveService {
       if (commit.status !== "conflict") return artifact;
     }
     throw new Error("could not commit the imported recording: the head kept moving");
+  }
+
+  private deleteLink(recordingKey: string): void {
+    this.sql.run("DELETE FROM workspace_drive_links WHERE tenant_id = ? AND user_id = ? AND recording_key = ?",
+      this.tenantId, this.userId, recordingKey);
   }
 
   private loadLink(recordingKey: string): DriveRecordingLink | null {

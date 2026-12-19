@@ -17,11 +17,15 @@ const RATE = { error: { code: 403, message: "User rate limit exceeded.", errors:
 const SCOPE = { error: { code: 403, message: "Request had insufficient authentication scopes.", status: "PERMISSION_DENIED",
   details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }] } };
 
+const FOLDERS = new Set(["f1"]);
 test("U95: storage full and rate limit carry googleReason; a missing scope marks only that scope not granted", async () => {
   const objects = new MemoryObjectStore(), bytes = new Uint8Array([82, 73, 70, 70, 1, 2]), revisionId = sha(bytes);
   await objects.put(`student-recording-audio/${await hashValue(["student-recording-owner", A, A])}/${revisionId}`, bytes);
   let upload: unknown = STORAGE, drafts: unknown = SCOPE;
   const s = await setup({ objects, api: url => {
+    // U131: the destination folder is read before any upload.
+    const folder = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (folder && FOLDERS.has(folder)) return Response.json({ id: folder, name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder", parents: ["root"] });
     if (url.pathname === "/drive/v3/files") return Response.json({ files: [] });
     if (url.pathname === "/upload/drive/v3/files") return Response.json(upload, { status: 403 });
     if (url.pathname === "/gmail/v1/users/me/threads/t1") return Response.json({ id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1765584000000",

@@ -15,6 +15,7 @@ const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64url");
 const KEY = "00000000-0000-4000-8000-000000000001";
 const ATTEMPT = "/api/student/workspace/attempt";
 
+const FOLDERS = new Set(["folder-1", "folder-2"]);
 function googleApi(calls: string[]) {
   const events = new Map<string, Record<string, unknown>>();
   return (url: URL, init: RequestInit) => {
@@ -23,6 +24,9 @@ function googleApi(calls: string[]) {
       internalDate: "1765584000000", payload: { mimeType: "text/plain", headers: [{ name: "From", value: "Prof. Kim <kim@example.edu>" },
         { name: "Subject", value: "안내" }], body: { data: b64("본문") } } }] });
     if (url.pathname === "/gmail/v1/users/me/drafts" && init.method === "POST") return Response.json({ id: "r-draft-1", message: { id: "m9", threadId: "t1" } });
+    // U131: the destination folder is read before any upload.
+    const folder = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (folder && FOLDERS.has(folder)) return Response.json({ id: folder, name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder", parents: ["root"] });
     if (url.pathname === "/drive/v3/files") return Response.json({ files: [] });
     if (url.pathname === "/upload/drive/v3/files") {
       const boundary = /boundary=(.+)$/.exec(new Headers(init.headers).get("content-type")!)![1]!;

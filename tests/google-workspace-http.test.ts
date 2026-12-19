@@ -56,6 +56,19 @@ test("Drive uploads the exact bytes with their metadata in one multipart request
     .get(token, "x"), (e: unknown) => e instanceof GoogleApiError && e.status === 403 && e.code === "PERMISSION_DENIED");
 });
 
+test("U131: Drive get asks for the trashed flag and reads a folder, which Drive answers without a size", async () => {
+  const google = fake(call => call.url.pathname.endsWith("/folder-1")
+    ? Response.json({ id: "folder-1", name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder", parents: ["root"], trashed: true })
+    : Response.json({ id: "folder-2", name: "shared", mimeType: "application/vnd.google-apps.folder", trashed: false }));
+  const drive = new GoogleDriveHttp(google.fetch);
+  assert.deepEqual(await drive.get(token, "folder-1"), { id: "folder-1", name: "LMS-BOT", mimeType: "application/vnd.google-apps.folder",
+    parents: ["root"], size: 0, sha256Checksum: null, appProperties: {}, trashed: true });
+  assert.deepEqual((await drive.get(token, "folder-2"))?.parents, [], "a folder whose parent is not visible still reads");
+  assert.match(google.calls[0]!.url.searchParams.get("fields")!, /(^|,)trashed(,|$)/);
+  await assert.rejects(new GoogleDriveHttp(fake(() => Response.json({ id: "f", name: "a", mimeType: "audio/mp4", parents: ["p"] })).fetch)
+    .get(token, "f"), (e: unknown) => e instanceof GoogleApiError && e.code === "malformed_drive_file", "a file still needs its size");
+});
+
 test("Gmail reads exactly the selected thread with sender, subject, plain body and send time", async () => {
   const google = fake(() => Response.json({ id: "t-1", messages: [{ id: "m-1", threadId: "t-1", internalDate: "1765584000000",
     payload: { mimeType: "multipart/alternative", headers: [{ name: "From", value: "\"Prof. Kim\" <kim@example.edu>" },
