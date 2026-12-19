@@ -342,6 +342,13 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .tday-live .cchip .cc-why { color: var(--ink-soft); font-family: var(--f-ui); overflow-wrap: anywhere; }
 .tday-live .cchip .cc-n { font-family: var(--f-ui); }
 .tday-live .strip-sum .num { font-family: var(--f-num); font-size: 22px; line-height: 1; color: var(--lcd-ink); }
+/* ≤760px the summary is one row, and live's carries five parts (verdict, term, window, ratio, courses): they wrap part by
+   part into rows, never squeezed into columns of single syllables (the body's overflow-wrap: anywhere) */
+@media (max-width: 760px) {
+  .tday-live .strip-sum { flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 12px; }
+  .tday-live .strip-sum > * { overflow-wrap: normal; }
+  .tday-live .strip-sum > .sum-room { margin-left: auto; }
+}
 .ap-sec h3 .num { font-family: var(--f-num); }
 /* the LCD 수집 cell's corner key follows the stored round (green only for a fully collected round) */
 .tday-live .lcd-row .cell[data-run="complete"] .k { background: var(--ok); opacity: 1; }

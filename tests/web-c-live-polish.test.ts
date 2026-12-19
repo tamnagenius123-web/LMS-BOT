@@ -157,3 +157,12 @@ test("복습 노트: the note cards, ratings and slides share one column; 다음
   assert.equal(declared(".c-next-study .next-study-list > li::before").content, "counter(next-study)", "the order stays visible as a numeral");
   assert.match(declared(".c-next-study .next-study-list > li").border ?? "", /var\(--line\)/, "each candidate is a card");
 });
+
+test("오늘: live's longer words wrap at a space — LCD captions stay in their cell, the ≤760px summary wraps part by part", () => {
+  const cap = declared(".tday-live .lcd-row .cap");
+  assert.equal(cap["white-space"], "normal", "a caption wraps inside its 150px cell instead of running into the next");
+  assert.equal(cap["overflow-wrap"], "normal", "and only at a space, never mid-word");
+  assert.ok(readFileSync(`${dir}style.css`, "utf8").includes("@media (max-width: 760px) {\n  .tday-live .strip-sum {"), "the summary rule is a ≤760px rule");
+  assert.equal(declared(".tday-live .strip-sum")["flex-wrap"], "wrap", "its parts wrap into rows");
+  assert.equal(declared(".tday-live .strip-sum > *")["overflow-wrap"], "normal", "never a column of single syllables");
+});

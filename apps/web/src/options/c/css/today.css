@@ -347,7 +347,9 @@
 .tday-live.has-need .needs { margin-top: 20px; }
 .lcd-row .lcd-num.long { font-size: 44px; }
 .tday-live.has-need .lcd-row .lcd-num.long { font-size: 36px; }
-.tday-live .lcd-row .cap { line-height: 1.35; }
+/* live's captions run longer than the preview's (이전 결과 · 로그인 확인 필요): they wrap at a space inside their cell,
+   never run on into the next cell's caption */
+.tday-live .lcd-row .cap { line-height: 1.35; white-space: normal; overflow-wrap: normal; }
 /* the inbox count: digits stay pixel numerals; a Korean phrase reads in the body face */
 .inbox-h .inbox-word { font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
 .trail .live-why { line-height: 1.6; }
