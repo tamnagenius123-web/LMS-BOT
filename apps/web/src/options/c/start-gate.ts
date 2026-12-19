@@ -10,7 +10,7 @@ import { MASCOT_ART } from "../../core/mascot/art.js";
 import type { MascotPose } from "../../core/types.js";
 import { readAiKey, sendAiKey, type AiKeyState } from "../../live/ai-key.js";
 import { readModelPlan, saveModelPlan } from "../../live/model-plan.js";
-import { esc } from "./kit.js";
+import { esc, I } from "./kit.js";
 
 type Me = { status: "signed_out"; googleSignIn: boolean }
   | { status: "signed_in"; provider: "google" | "school"; email: string | null; name: string | null; googleSignIn: boolean };
@@ -84,7 +84,7 @@ export async function runStartGate(doc: Document): Promise<"done" | "later" | "n
         <p class="c-gate__lead">숭실대 API Gateway 키를 넣어 주세요. 키는 이 계정의 금고(vault)에 봉인되고, 화면·로그·브라우저에는 다시 나오지 않아요.</p>
         <form class="c-gate__vault" autocomplete="off">
           <label for="c-gate-key">Gateway API 키</label>
-          <div class="c-gate__field"><span class="lock" aria-hidden="true">🔒</span><input id="c-gate-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" inputmode="text" required minlength="8" placeholder="sk-…"></div>
+          <div class="c-gate__field"><span class="lock" aria-hidden="true">${I.lock}</span><input id="c-gate-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" inputmode="text" required minlength="8" placeholder="sk-…"></div>
           <button class="c-gate__go" type="submit" ${busy ? "disabled" : ""}>${busy ? "확인하는 중…" : "금고에 봉인"}</button>
           <p class="c-gate__fine">크레딧 조회(무료)로 키를 확인한 뒤에만 저장해요 · 키는 이 요청 한 번에만 실려 가요</p>
         </form>`;
@@ -108,14 +108,19 @@ export async function runStartGate(doc: Document): Promise<"done" | "later" | "n
         <form class="c-gate__plan">${rows}<button class="c-gate__go" type="submit" ${busy ? "disabled" : ""}>${busy ? "저장하는 중…" : "이 구성으로 가동"}</button></form>`;
     }
 
-    function paint(): void {
+    /** `keep`: the control the student just used (a level, a model), focused again in the new paint. */
+    function paint(keep?: string): void {
       const step = stepOf();
       if (!step) { close("done"); return; }
-      root.innerHTML = `<div class="c-gate__card">
-        <ol class="c-gate__rail" aria-label="시작 단계">${rail(step)}</ol>
+      const inner = `<ol class="c-gate__rail" aria-label="시작 단계">${rail(step)}</ol>
         <div class="c-gate__body" data-step="${step}">${body(step)}${note ? `<p class="c-gate__err" role="alert">${esc(note)}</p>` : ""}</div>
-        <button class="c-gate__later" type="button" data-later>나중에</button></div>`;
-      (root.querySelector<HTMLElement>("input, select, .c-gate__google") ?? root.querySelector<HTMLElement>("[data-later]"))?.focus();
+        <button class="c-gate__later" type="button" data-later>나중에</button>`;
+      // a repaint within a step keeps the card: its entrance plays when a step opens, not on every level or model picked
+      const card = root.querySelector<HTMLElement>(".c-gate__card");
+      if (card?.querySelector<HTMLElement>(".c-gate__body")?.dataset.step === step) card.innerHTML = inner;
+      else root.innerHTML = `<div class="c-gate__card">${inner}</div>`;
+      ((keep ? root.querySelector<HTMLElement>(keep) : null) ?? root.querySelector<HTMLElement>("input, select, .c-gate__google")
+        ?? root.querySelector<HTMLElement>("[data-later]"))?.focus();
     }
 
     root.addEventListener("click", e => {
@@ -126,7 +131,7 @@ export async function runStartGate(doc: Document): Promise<"done" | "later" | "n
         const tier = lv.dataset.tier as (typeof TIERS)[number];
         const base = draft ?? plan.view.plan;
         draft = { ...base, [tier]: { ...base[tier], reasoning: lv.dataset.level as ReasoningEffort } };
-        paint();
+        paint(`[data-tier="${tier}"][data-level="${lv.dataset.level}"]`);
       }
     });
     root.addEventListener("change", e => {
@@ -136,7 +141,7 @@ export async function runStartGate(doc: Document): Promise<"done" | "later" | "n
       const opt = view.options.find(o => o.modelId === sel.value), base = draft ?? view.plan;
       if (!opt) return;
       draft = { ...base, [tier]: { modelId: opt.modelId, reasoning: opt.reasoning ? base[tier].reasoning ?? "medium" : null } };
-      paint();
+      paint(`select[data-model="${tier}"]`);
     });
     root.addEventListener("submit", async e => {
       e.preventDefault();

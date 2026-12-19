@@ -1,12 +1,13 @@
 /* Option C 「크롬」 · native form controls on the live surfaces: 오늘's 알림 시간, the 결과 평가 purpose, 설정's 테마, the
-   account panel (account.css), 과목's 저장된 강의, the board quiz and core's 자료 추가 fields. They stay native (keyboard,
-   pickers, autofill, assistive tech keep working); only the dress is c's: the UA arrow gives way to c's chevron (--chev,
-   app.css) and a bare field takes c's field (--field fill, --field-edge rim, 10px corners). Each context keeps its height. */
-:is(.acct-slot .student-live, .rm-pane, .c-rate-field, .set-pane, .lms-field, section[aria-label="저장된 강의 자료"], dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]) select:not([multiple], [size]) {
+   account panel (account.css), 과목's 저장된 강의, the board quiz, core's 자료 추가 fields and the start gate's model picker.
+   They stay native (keyboard, pickers, autofill, assistive tech keep working); only the dress is c's: the UA arrow gives
+   way to c's chevron (--chev, app.css) and a bare field takes c's field (--field fill, --field-edge rim, 10px corners).
+   Each context keeps its height. */
+:is(.acct-slot .student-live, .rm-pane, .c-rate-field, .set-pane, .lms-field, .c-gate__pick, section[aria-label="저장된 강의 자료"], dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]) select:not([multiple], [size]) {
   appearance: none; padding-right: 30px; text-overflow: ellipsis; cursor: pointer;
   background-image: var(--chev); background-repeat: no-repeat; background-position: right 10px center; background-size: 12px 12px;
 }
-:is(.acct-slot .student-live, .rm-pane, .c-rate-field, .set-pane, .lms-field, section[aria-label="저장된 강의 자료"], dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]) select:disabled { cursor: not-allowed; color: var(--muted); }
+:is(.acct-slot .student-live, .rm-pane, .c-rate-field, .set-pane, .lms-field, .c-gate__pick, section[aria-label="저장된 강의 자료"], dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]) select:disabled { cursor: not-allowed; color: var(--muted); }
 
 /* 오늘 · 출석·마감 알림: the window form's 종류 and 몇 시간 전 (its own sheet in attendance-reminders.ts keeps 44px) */
 .rm-pane .rm-win :is(select, input) { padding: 0 10px; border: 1px solid var(--field-edge); border-radius: var(--r-md); background-color: var(--field); color: var(--ink); font: inherit; font-size: 14px; }

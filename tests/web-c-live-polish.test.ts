@@ -181,3 +181,40 @@ test("캘린더: a 제안's note and keys hang under their own event; 저장된 
   assert.equal(label["white-space"], "nowrap");
   assert.equal(label["overflow-wrap"], "normal");
 });
+
+// The start gate (start-gate.ts) opens option C on the real server. Walked at 1440 on a local server it drew a doubled
+// ring inside the key field, lime keys whose bevel hid the lime focus halo, the UA arrow on the model picker, a colour
+// emoji lock, 나중에 in the pixel face, 11.5px chips, and a card that replayed its entrance on every level or model picked.
+const GATE = `${dir}start-gate.ts`;
+
+test("start gate: focus is one ink ring + the lime halo — on the key field (never doubled inside it), the keys and the picker", () => {
+  const field = declared(".c-gate__field:focus-within");
+  assert.match(field.outline ?? "", /^2px solid var\(--ink\)$/);
+  assert.match(field["box-shadow"] ?? "", /0 0 0 5px var\(--acc\)$/);
+  const input = declared(".c-gate__field input:focus-visible");
+  assert.deepEqual([input.outline, input["box-shadow"]], ["none", "none"], "the input draws no second ring inside the field's");
+  const keys = declared(".c-gate :is(a, button, select):focus-visible");
+  assert.match(keys.outline ?? "", /^2px solid var\(--ink\)$/);
+  assert.equal(keys["box-shadow"], "0 0 0 5px var(--acc)", "금고에 봉인 / Google's bevel never hides the halo");
+  for (const s of [".c-gate__field:focus-within", ".c-gate :is(a, button, select):focus-visible"])
+    assert.equal(declared(`:root[data-theme="dark"] ${s}`)["outline-color"], "var(--acc)", `${s}: the lime ring on dark`);
+});
+
+test("start gate: the model picker takes c's chevron, 나중에 reads in SUIT, the task chips are ≥12px, a short step sits centred", () => {
+  const chevron = rules.find(r => /select:not\(\[multiple\], \[size\]\)/.test(r.selector) && /background-image:\s*var\(--chev\)/.test(r.body));
+  assert.ok(chevron?.selector.includes(".c-gate__pick"), "the gate's select is one of the live selects with c's chevron");
+  assert.equal(px(declared(".c-gate__pick select").padding)[1], 30, "room for the chevron at the right");
+  assert.match(declared(".c-gate__later").font ?? "", /var\(--f-ui\)$/, "a Korean word in the reading face, not the pixel tag face");
+  assert.ok(parseFloat(declared(".c-gate__tasks .chip")["font-size"] ?? "0") >= 12);
+  assert.equal(declared(".c-gate__body")["justify-content"], "center", "the one-key Google step leaves no 140px hole under it");
+});
+
+test("start gate: the lock is c's drawn icon (no colour emoji); a level or model pick keeps the card and the focus", () => {
+  const source = readFileSync(GATE, "utf8");
+  assert.doesNotMatch(source, /\p{Extended_Pictographic}/u, "no emoji glyph in the gate");
+  assert.match(source, /<span class="lock" aria-hidden="true">\$\{I\.lock\}<\/span>/);
+  assert.match(declared(".c-gate__field .lock svg").width ?? "", /^1[2-6]px$/);
+  assert.match(source, /paint\(`\[data-tier="\$\{tier\}"\]\[data-level="\$\{lv\.dataset\.level\}"\]`\)/, "a level pick refocuses that level");
+  assert.match(source, /paint\(`select\[data-model="\$\{tier\}"\]`\)/, "a model pick refocuses that picker");
+  assert.match(source, /dataset\.step === step\) card\.innerHTML = inner;/, "a repaint within a step keeps the card, so its entrance plays once per step");
+});
