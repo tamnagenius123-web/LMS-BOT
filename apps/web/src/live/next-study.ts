@@ -3,6 +3,7 @@ import { feasiblePlanGate, planStudy, type PlanStudyInput } from "../../../../pa
 import type { StudentOverview } from "../student-live.js";
 import type { CalendarPage } from "./applied-calendar.js";
 import type { DraftPage } from "./study-drafts.js";
+import { weekWords } from "./study-words.js";
 
 // SK06.1 (memo SK06.N1): what to study next, at cold start. Candidates are the student's own study pages (by course and
 // week) and deadlines come from the applied calendar the web already reads; planStudy orders them (nearest confirmed
@@ -49,7 +50,11 @@ export async function nextStudyPlan(input: PlanStudyInput): Promise<StudyPlan> {
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const DAY = ["일", "월", "화", "수", "목", "금", "토"];
 const md = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DAY[d.getUTCDay()]})`; };
-const week = (key: string) => { const m = /^\d{4}-W(\d{2})$/.exec(key); return m ? `${Number(m[1])}주차` : key; };
+/** U124: a row's line — topic · course · week, the week named as the 복습 노트 page names it (its dates for an ISO week
+ *  key, never the ISO week number as N주차; 주 모름 when the key cannot be read). */
+const entryParts = (e: StudyPlanEntry, courseName: (key: string) => string) =>
+  [e.topic, courseName(e.courseKey), weekWords(e.evidence?.weekKey ?? "")] as const;
+export const entryLine = (e: StudyPlanEntry, courseName: (key: string) => string): string => entryParts(e, courseName).join(" · ");
 
 export function deadlineLabel(entry: StudyPlanEntry, calendar: CalendarState): string {
   if (calendar === "loading") return "마감 · 캘린더 읽는 중";
@@ -59,7 +64,7 @@ export function deadlineLabel(entry: StudyPlanEntry, calendar: CalendarState): s
 }
 
 const NOTICE = ["아직 푼 문제 결과가 없어 개인 진단은 할 수 없어요.", "추천기는 연결되어 있지 않아요. 무엇을 할지는 직접 골라 주세요."];
-const ORDER = "정렬: 확정 마감이 가까운 순, 같으면 주차 순 · 고정된 순서이고 개인 진단이 아니에요";
+const ORDER = "정렬: 확정 마감이 가까운 순, 같으면 이른 주 순 · 고정된 순서이고 개인 진단이 아니에요";
 const BOXES = [25, 50, 90];
 
 // Scoped here so option C's own stylesheets (other lanes) stay untouched; colours come from the option's text and lines.
@@ -89,8 +94,8 @@ export function mountNextStudy(host: HTMLElement, state: NextStudyState, courseN
       : state.calendar === "loading" ? `<p data-next-study-calendar>캘린더를 읽는 중이라 마감은 아직 모름이에요.</p>`
       : state.calendar === "unread" ? `<p data-next-study-calendar>캘린더를 아직 읽지 않아 마감은 모름이에요.</p>` : "";
     section.innerHTML = head + NOTICE.map(t => `<p>${t}</p>`).join("") + stale + `<p data-next-study-order>${ORDER}</p>`
-      + `<ol class="next-study-list">${plan.remaining.map((e, i) => `<li data-entry="${esc(e.id)}">`
-        + `<p class="next-study-title"><b>${esc(e.topic)}</b> · ${esc(courseName(e.courseKey))} · ${esc(week(e.evidence?.weekKey ?? ""))}</p>`
+      + `<ol class="next-study-list">${plan.remaining.map((e, i) => `<li data-entry="${esc(e.id)}" data-week-key="${esc(e.evidence?.weekKey ?? "")}">`
+        + `<p class="next-study-title">${((([topic, course, wk]) => `<b>${esc(topic)}</b> · ${esc(course)} · ${esc(wk)}`)(entryParts(e, courseName)))}</p>`
         + `<p data-deadline="${e.deadline?.status ?? (state.calendar === "fresh" ? "none" : "unknown")}">${esc(deadlineLabel(e, state.calendar))}</p>`
         + `<p class="next-study-evidence">근거: 복습 노트 「${esc(e.evidence?.title ?? "")}」${e.deadline && state.calendar === "fresh" ? ` · 캘린더 일정 ${esc(md(e.deadline.date))}` : ""}</p>`
         + `<button type="button" class="btn btn-sm" data-choose="${i}">이걸로 할래요</button></li>`).join("")}</ol>`

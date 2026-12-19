@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CalendarPage } from "../apps/web/src/live/applied-calendar.js";
-import { deadlineLabel, nextStudyPlan, nextStudyState } from "../apps/web/src/live/next-study.js";
+import { deadlineLabel, entryLine, nextStudyPlan, nextStudyState } from "../apps/web/src/live/next-study.js";
 import type { DraftPage } from "../apps/web/src/live/study-drafts.js";
 import type { StudentOverview } from "../apps/web/src/student-live.js";
 
@@ -54,4 +54,16 @@ test("a pending, paged or unavailable calendar is stale: deadlines are unknown, 
   if (unread.kind === "ready") assert.ok((await nextStudyPlan(unread.input)).remaining.every(e => e.deadline === null && deadlineLabel(e, "unread") === "마감 모름"));
   const loading = nextStudyState({ overview, drafts, calendar: calendar({ state: "loading" }) }, TODAY);
   assert.equal(loading.kind === "ready" && loading.calendar, "loading");
+});
+
+// U124: a row names the course week the way the 복습 노트 page does (weekWords): an ISO week key is its Monday–Sunday
+// dates, never the ISO week number as N주차; an unreadable key is 주 모름, never the raw key.
+test("a row names its week by its dates, not the ISO week number", async () => {
+  const state = nextStudyState({ overview, drafts, calendar: calendar() }, TODAY);
+  if (state.kind !== "ready") throw new Error(state.kind);
+  const plan = await nextStudyPlan(state.input), name = (k: string) => k === "A" ? "과목 A" : "과목 B";
+  assert.deepEqual(plan.remaining.map(e => entryLine(e, name)), ["a1 복습 · 과목 A · 9/7(월)–9/13(일)",
+    "a2 복습 · 과목 A · 9/14(월)–9/20(일)", "b1 복습 · 과목 B · 9/7(월)–9/13(일)"]);
+  const odd = { ...plan.remaining[0]!, evidence: { ...plan.remaining[0]!.evidence!, weekKey: "spring" } };
+  assert.equal(entryLine(odd, name), "a1 복습 · 과목 A · 주 모름");
 });
