@@ -115,7 +115,7 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     const list = doc.createElement("ul");
     for (const course of result.courses) {
       const item = doc.createElement("li");
-      item.dataset.course = course.id; // a hook for an option's per-course word (option C's account-rows.ts); not shown
+      item.setAttribute("data-course", course.id); // a hook for an option's per-course word (option C's account-rows.ts); not shown
       item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ") + " ";
       const open = doc.createElement("button");
       open.type = "button";

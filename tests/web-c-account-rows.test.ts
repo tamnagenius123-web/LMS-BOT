@@ -53,7 +53,8 @@ test("a row the model does not know keeps its place after the known ones and kee
 });
 
 test("core's rows carry the course id as a hook; option C dresses them only on live", () => {
-  assert.match(readFileSync("apps/web/src/student-live.ts", "utf8"), /item\.dataset\.course = course\.id;/);
+  // setAttribute, the DOM subset core's panel already uses (tests/web-student-live.test.ts runs it on a fake without dataset)
+  assert.match(readFileSync("apps/web/src/student-live.ts", "utf8"), /item\.setAttribute\("data-course", course\.id\);/);
   assert.match(readFileSync("apps/web/src/options/c/index.ts", "utf8"), /if \(live\) mountAccountRows\(app\);/);
 });
 
